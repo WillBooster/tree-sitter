@@ -31,5 +31,10 @@
       "matchPackageNames": ["wasmtime-c-api"],
       "allowedVersions": "!/^50\\.0\\.0$/",
     },
+    // 9.0.0: The existing notify-debouncer-full 0.7 uses notify 8, so its watch method cannot accept the notify 9 RecursiveMode imported by xtask; resolving this requires changing code or updating the debouncer. The latter also excludes the close-write events xtask requires by default. https://github.com/notify-rs/notify/blob/notify-9.0.0/docs/UPGRADING_V8_TO_V9.md https://github.com/WillBooster/tree-sitter/pull/390#issuecomment-7240144892
+    {
+      "matchPackageNames": ["notify"],
+      "allowedVersions": "!/^9\\.0\\.0$/",
+    },
   ],
 }
