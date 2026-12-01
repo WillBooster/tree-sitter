@@ -14,7 +14,7 @@ use crate::{
     OptLevel,
     dedup::{SplitCriterion, split_state_id_groups},
     grammars::{LexicalGrammar, SyntaxGrammar, VariableType},
-    rules::{AliasMap, Symbol, SymbolType, TokenSet},
+    rules::{AliasMap, Symbol, SymbolType},
     strpool::StrPool,
     tables::{
         ActionList, ActionListId, GotoAction, ParseAction, ParseState, ParseStateEntries,
@@ -90,7 +90,6 @@ pub fn minimize_parse_table(
     lexical_grammar: &LexicalGrammar,
     simple_aliases: &AliasMap,
     token_conflict_map: &TokenConflictMap,
-    keywords: &TokenSet,
     str_pool: &StrPool,
     optimizations: OptLevel,
 ) {
@@ -100,7 +99,6 @@ pub fn minimize_parse_table(
         lexical_grammar,
         indexer: SymbolIndexer::new(syntax_grammar, lexical_grammar),
         token_conflict_map,
-        keywords,
         simple_aliases,
         str_pool,
     };
@@ -121,12 +119,8 @@ struct ConflictBits {
     state_terminals: Vec<u64>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
-    non_immediate_keywords: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
     internal_external: Vec<u64>,
-    /// The grammar's word token, as a key and as its bit in a row, if it's a terminal. An
-    /// external word token has no keywords (see `identify_keywords`).
-    word_token: Option<(SymbolKey, usize)>,
 }
 
 impl ConflictBits {
@@ -136,7 +130,6 @@ impl ConflictBits {
         // token against a whole state's terminals.
         //   - per state: which terminal indices have entries
         //   - per token: which terminal indices it lexically conflicts with
-        //   - non-immediate keywords as bits
         let n_terminals = minimizer.lexical_grammar.variables.len();
         let row_words = n_terminals.div_ceil(64);
         let set = |bits: &mut [u64], index: usize| bits[index / 64] |= 1 << (index % 64);
@@ -163,15 +156,6 @@ impl ConflictBits {
             }
         }
 
-        let mut non_immediate_keywords = vec![0u64; row_words];
-        for symbol in minimizer.keywords.iter() {
-            if let Some(index) = symbol.terminal_index()
-                && !minimizer.lexical_grammar.variables[index].is_immediate
-            {
-                set(&mut non_immediate_keywords, index);
-            }
-        }
-
         let mut internal_external = vec![0u64; row_words];
         for external in &minimizer.syntax_grammar.external_tokens {
             if !external.is_mergeable
@@ -187,12 +171,7 @@ impl ConflictBits {
             row_words,
             state_terminals,
             conflict_rows,
-            non_immediate_keywords,
             internal_external,
-            word_token: minimizer.syntax_grammar.word_token.and_then(|word| {
-                let index = word.terminal_index()?;
-                Some((SymbolKey::new(minimizer.indexer, word), index))
-            }),
         }
     }
 
@@ -634,7 +613,6 @@ struct Minimizer<'a> {
     lexical_grammar: &'a LexicalGrammar,
     indexer: SymbolIndexer,
     token_conflict_map: &'a TokenConflictMap,
-    keywords: &'a TokenSet,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
 }
@@ -1095,8 +1073,6 @@ impl Minimizer<'_> {
     }
 
     #[inline]
-    // code-gauge-allow functionCognitiveComplexity -- applies every rule that keeps a token out of a state in one place
-    // code-gauge-allow functionNcss -- applies every rule that keeps a token out of a state in one place
     fn token_conflicts(
         &self,
         right_state: &ParseState,
@@ -1118,21 +1094,6 @@ impl Minimizer<'_> {
             SymbolType::NonTerminal => unreachable!(),
         };
 
-        let is_reserved = if new_token_is_terminal {
-            right_state
-                .reserved_words
-                .contains_terminal(new_token_index)
-        } else {
-            right_state.reserved_words.contains(Symbol::end())
-        };
-        // An action for an immediate token can enable a raw lexer match even when
-        // both states already reserve that keyword.
-        let is_immediate =
-            new_token_is_terminal && self.lexical_grammar.variables[new_token_index].is_immediate;
-        if is_reserved && !is_immediate {
-            return None;
-        }
-
         // Do not add tokens which are both internal and external. Their validity could
         // influence the behavior of the external scanner. `bits.internal_external` is
         // indexed by terminal index only.
@@ -1142,26 +1103,11 @@ impl Minimizer<'_> {
             return Some(Conflict::InternalExternalToken);
         }
 
-        let new_token_is_word = bits.word_token.is_some_and(|(word, _)| word == new_token);
-        let new_token_is_non_immediate_keyword = new_token_is_terminal
-            && bits.non_immediate_keywords[new_token_index / 64] & (1 << (new_token_index % 64))
-                != 0;
-        // Do not add a token if it conflicts with an existing token. Test the candidate's
-        // conflict row against the state's terminal bits, masking out the word/keyword
-        // exemptions.
+        // A keyword action may retain a raw lexer match instead of the word token.
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
-        for (w, &row_word) in row.iter().enumerate() {
-            let mut candidates = right_terminal_bits[w] & row_word;
-            if new_token_is_non_immediate_keyword
-                && let Some((_, word)) = bits.word_token
-                && word / 64 == w
-            {
-                candidates &= !(1u64 << (word % 64));
-            }
-            if new_token_is_word {
-                candidates &= !bits.non_immediate_keywords[w];
-            }
+        for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
+            let candidates = candidate & present;
             if candidates != 0 {
                 return Some(Conflict::Lexical(
                     w * 64 + candidates.trailing_zeros() as usize,

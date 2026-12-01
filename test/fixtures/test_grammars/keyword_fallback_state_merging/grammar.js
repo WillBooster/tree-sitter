@@ -1,0 +1,26 @@
+module.exports = grammar({
+  name: 'keyword_fallback_state_merging',
+  word: $ => $.identifier,
+  reserved: {
+    global: $ => ['for'],
+    empty: _ => [],
+  },
+  rules: {
+    source: $ => repeat(choice($.a, $.b, $.c, $.d, $.for_stmt)),
+    a: $ => seq('a', $.value, choice($.label, seq($.zz, $.digits), $.other)),
+    label: $ => reserved('empty', $.identifier),
+    b: $ => seq('b', $.value, choice($.identifier, seq($.zz, $.digits), $.other, $.b_marker)),
+    c: $ => seq('c', $.value, choice($.label, seq($.zz, $.digits), $.other, seq(choice($.keyword, $.keyword_alt), $.digits), $.c_marker)),
+    d: $ => seq('d', choice($.zz, $.other)),
+    for_stmt: _ => seq('for', ';'),
+    value: _ => seq('(', ')'),
+    identifier: _ => /[a-z][a-z0-9]*/,
+    zz: _ => token(prec(2, 'zz')),
+    keyword: _ => token(prec(2, 'if')),
+    keyword_alt: _ => token(prec(2, 'as')),
+    digits: _ => /[0-9]+/,
+    other: _ => token.nonkeyword(/ZZ|qx/),
+    b_marker: _ => token(prec(1, 'C')),
+    c_marker: _ => /C+/,
+  },
+});

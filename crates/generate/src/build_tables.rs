@@ -159,7 +159,6 @@ pub fn build_tables(
         lexical_grammar,
         simple_aliases,
         &token_conflict_map,
-        &conflict_free_keywords,
         str_pool,
         optimizations,
     );
