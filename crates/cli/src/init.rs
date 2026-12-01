@@ -1062,6 +1062,7 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                            COMMENT "Generating parser.c")
         "#};
     let replaced_contents = contents
+        .replace("\n                            --abi=${TREE_SITTER_ABI_VERSION}", "")
         .replace("add_custom_target(test", "add_custom_target(ts-test")
         .replace(
             &formatdoc! {r#"
@@ -1086,7 +1087,6 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
             add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/src/parser.c"
                                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/grammar.json"
                                COMMAND "${TREE_SITTER_CLI}" generate src/grammar.json
-                                        --abi=${TREE_SITTER_ABI_VERSION}
                                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                                COMMENT "Generating parser.c")
             "#},
@@ -1111,10 +1111,6 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                                COMMENT "Generating parser.c")
             "#},
             generation_command
-        )
-        .replace(
-            "\n                            --abi=${TREE_SITTER_ABI_VERSION}",
-            "",
         )
         .replace(
             r#"SOVERSION "${TREE_SITTER_ABI_VERSION}.${PROJECT_VERSION_MAJOR}""#,
