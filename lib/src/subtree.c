@@ -323,6 +323,13 @@ MutableSubtree ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
+static const TSFieldMapEntry *ts_subtree__next_child_field(
+  const TSFieldMapEntry *entry, const TSFieldMapEntry *end, uint32_t child_index
+) {
+  while (entry != end && entry->child_index != child_index) entry++;
+  return entry;
+}
+
 static bool ts_subtree__same_inherited_fields(
   const TSLanguage *language, uint16_t left_production, uint16_t right_production, uint32_t right_index
 ) {
@@ -333,13 +340,23 @@ static bool ts_subtree__same_inherited_fields(
   ts_language_field_map(language, left_production, &left, &left_end);
   ts_language_field_map(language, right_production, &right, &right_end);
   for (;;) {
-    while (left != left_end && left->child_index != 0) left++;
-    while (right != right_end && right->child_index != right_index) right++;
+    left = ts_subtree__next_child_field(left, left_end, 0);
+    right = ts_subtree__next_child_field(right, right_end, right_index);
     if (left == left_end || right == right_end) return left == left_end && right == right_end;
     if (!left->inherited || !right->inherited || left->field_id != right->field_id) return false;
     left++;
     right++;
   }
+}
+
+static bool ts_subtree__binary_repeat_edges(MutableSubtree tree) {
+  const Subtree *children = ts_subtree_children(tree);
+  uint32_t last = tree.ptr->child_count - 1;
+  if (ts_subtree_extra(children[0]) || ts_subtree_extra(children[last])) return false;
+  for (uint32_t i = 1; i < last; i++) {
+    if (!ts_subtree_extra(children[i])) return false;
+  }
+  return true;
 }
 
 unsigned ts_subtree_compress(
@@ -370,9 +387,9 @@ unsigned ts_subtree_compress(
       ts_subtree_heap_ref_count(grandchild.ptr) > 1 ||
       grandchild.ptr->symbol != symbol ||
       !grandchild.ptr->repeat_depth ||
-      (grandchild.ptr->production_id && grandchild.ptr->child_count != 2) ||
+      (grandchild.ptr->production_id && !ts_subtree__binary_repeat_edges(grandchild)) ||
       !ts_subtree__same_inherited_fields(
-        language, child.ptr->production_id, grandchild.ptr->production_id, grandchild.ptr->child_count - 1
+        language, child.ptr->production_id, grandchild.ptr->production_id, 1
       )
     ) break;
 
