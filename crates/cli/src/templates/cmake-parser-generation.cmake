@@ -147,18 +147,13 @@ __declspec(dllexport)
 #elif defined(__GNUC__)
 __attribute__((visibility(\"default\")))
 #endif
-const TSLanguage *tree_sitter_test_language(void) {
+const TSLanguage *wb_cmake_parser_test_language(void) {
   return tree_sitter_${language_symbol}();
 }
 ")
-    add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL "${test_source}")
-    target_link_libraries("${test_parser}" PRIVATE "${target}"
-                          "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_LIBRARIES>>")
-    target_link_options("${test_parser}" PRIVATE
-                        "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_OPTIONS>>")
-    target_link_directories("${test_parser}" PRIVATE
-                            "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_DIRECTORIES>>")
-    list(APPEND test_arguments --lib-symbol tree_sitter_test_language)
+    add_library("${test_parser}" SHARED EXCLUDE_FROM_ALL "${test_source}")
+    target_link_libraries("${test_parser}" PRIVATE "${target}")
+    list(APPEND test_arguments --lib-symbol wb_cmake_parser_test_language)
   endif()
   add_custom_target(ts-test "${TREE_SITTER_CLI}" test
                     --lib-path "$<TARGET_FILE:${test_parser}>" --lang-name "${language_name}" ${test_arguments}

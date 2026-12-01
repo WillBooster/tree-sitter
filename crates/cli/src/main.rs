@@ -319,8 +319,8 @@ struct Test {
     /// The configured grammar name and the default library export name
     #[arg(long, requires = "lib_path")]
     pub lang_name: Option<String>,
-    /// Override the exported language function when loading a parser library
-    #[arg(long, requires = "lib_path")]
+    /// Override the exported language function for a named grammar
+    #[arg(long, requires_all = ["lib_path", "lang_name"])]
     pub lib_symbol: Option<String>,
     /// Update all syntax trees in corpus files with current parser output
     #[arg(long, short)]
