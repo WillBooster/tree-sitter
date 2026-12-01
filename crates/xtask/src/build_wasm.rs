@@ -816,7 +816,7 @@ pub fn run_wasm_stdlib() -> Result<()> {
     )?;
 
     let xxd = Command::new("xxd")
-        .args(["-C", "-i", "stdlib.wasm"])
+        .args(["-i", "-n", "wb_ts_stdlib_wasm", "stdlib.wasm"])
         .output()?;
 
     bail_on_err(

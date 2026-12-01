@@ -5,6 +5,24 @@ use super::helpers::fixtures::{get_language, get_test_fixture_language};
 use crate::tests::generate_parser;
 
 #[test]
+fn test_native_fork_and_upstream_runtimes_in_one_binary() {
+    let mut parser = Parser::new();
+    let language = get_test_fixture_language("basic_cst");
+    parser.set_language(&language).unwrap();
+    let tree = parser.parse("answer = 42").unwrap();
+    assert_eq!(tree.root_node().kind(), "document");
+    assert!(!tree.root_node().has_error());
+
+    let mut upstream = tree_sitter_upstream::Parser::new();
+    upstream
+        .set_language(&tree_sitter_json::LANGUAGE.into())
+        .unwrap();
+    let tree = upstream.parse(r#"{"answer":42}"#, None).unwrap();
+    assert_eq!(tree.root_node().kind(), "document");
+    assert!(!tree.root_node().has_error());
+}
+
+#[test]
 fn test_identifier_with_many_following_keywords() {
     let language = get_test_fixture_language("shared_lookahead_sets");
     let mut parser = Parser::new();

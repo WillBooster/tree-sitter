@@ -142,7 +142,7 @@ typedef struct {
   ColumnData disp;
 } TSLexDeadEndTarget;
 
-bool ts_lex_lookup_dead_end(
+bool wb_ts_lex_lookup_dead_end(
   const TSLexDeadEndCache *cache,
   const uint16_t *table,
   uint16_t state,
@@ -150,23 +150,23 @@ bool ts_lex_lookup_dead_end(
   TSLexDeadEndTarget *target
 );
 
-void ts_lex_record_dead_ends(
+void wb_ts_lex_record_dead_ends(
   Lexer *self,
   const TSLexTableView *v,
   uint16_t start_state,
   Length start_pos
 );
 
-TSLexTableView *ts_lex_select_view_cold(Lexer *self, const uint16_t *table);
+TSLexTableView *wb_ts_lex_select_view_cold(Lexer *self, const uint16_t *table);
 
 static inline TSLexTableView *ts_lex_select_view(Lexer *self, const uint16_t *table) {
   if (TS_LIKELY(self->main_lex_cache.table == table)) return &self->main_lex_cache;
-  return ts_lex_select_view_cold(self, table);
+  return wb_ts_lex_select_view_cold(self, table);
 }
 
-bool ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_state);
+bool wb_ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_state);
 
-TSLexKeywordResult ts_lexer_lookup_keyword(
+TSLexKeywordResult wb_ts_lexer_lookup_keyword(
   Lexer *self,
   const uint16_t *table,
   const uint8_t *bytes,
@@ -174,7 +174,7 @@ TSLexKeywordResult ts_lexer_lookup_keyword(
   TSInputEncoding encoding
 );
 
-uint32_t ts_lexer_validate_table(
+uint32_t wb_ts_lexer_validate_table(
   const uint16_t *table,
   uint32_t max_words,
   uint32_t symbol_count

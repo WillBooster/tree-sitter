@@ -130,73 +130,73 @@ typedef struct {
   MutableSubtreeArray tree_stack;
 } SubtreePool;
 
-void ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
-void ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self);
-void ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self);
-void ts_subtree_array_remove_trailing_extras(SubtreeArray *self, SubtreeArray *destination);
-void ts_subtree_array_reverse(SubtreeArray *self);
+void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
+void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self);
+void wb_ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self);
+void wb_ts_subtree_array_remove_trailing_extras(SubtreeArray *self, SubtreeArray *destination);
+void wb_ts_subtree_array_reverse(SubtreeArray *self);
 
-SubtreePool ts_subtree_pool_new(uint32_t capacity);
-void ts_subtree_pool_clear(SubtreePool *self);
-void ts_subtree_pool_delete(SubtreePool *self);
-TreeArenaSlab *ts_subtree_pool_take_arena(SubtreePool *self);
-void ts_tree_arena_slab_free_all(TreeArenaSlab *head);
-SubtreeHeapData *ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child_count);
+SubtreePool wb_ts_subtree_pool_new(uint32_t capacity);
+void wb_ts_subtree_pool_clear(SubtreePool *self);
+void wb_ts_subtree_pool_delete(SubtreePool *self);
+TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self);
+void wb_ts_tree_arena_slab_free_all(TreeArenaSlab *head);
+SubtreeHeapData *wb_ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child_count);
 
-Subtree ts_subtree_new_leaf(
+Subtree wb_ts_subtree_new_leaf(
   SubtreePool *pool, TSSymbol symbol, Length padding, Length size,
   bool has_external_tokens, uint32_t scanner_state_id, const TSLanguage *language
 );
-Subtree ts_subtree_new_error(
+Subtree wb_ts_subtree_new_error(
   SubtreePool *pool, int32_t lookahead_char, Length padding, Length size,
   const TSLanguage *language
 );
-Subtree ts_subtree_new_extra_group(
+Subtree wb_ts_subtree_new_extra_group(
   SubtreePool *pool, Subtree left, Subtree right, const TSLanguage *language
 );
-MutableSubtree ts_subtree_finish_node(
+MutableSubtree wb_ts_subtree_finish_node(
   SubtreeHeapData *data,
   TSSymbol symbol,
   uint32_t child_count,
   unsigned production_id,
   const TSLanguage *language
 );
-MutableSubtree ts_subtree_new_node(
+MutableSubtree wb_ts_subtree_new_node(
   SubtreePool *pool,
   TSSymbol symbol,
   SubtreeArray *children,
   unsigned production_id,
   const TSLanguage *language
 );
-MutableSubtree ts_subtree_init_scratch_node(
+MutableSubtree wb_ts_subtree_init_scratch_node(
   TSSymbol symbol,
   SubtreeArray *scratch_trees,
   unsigned production_id,
   const TSLanguage *language
 );
-Subtree ts_subtree_new_error_node(
+Subtree wb_ts_subtree_new_error_node(
   SubtreePool *pool,
   SubtreeArray *children,
   bool extra,
   const TSLanguage *language
 );
-Subtree ts_subtree_new_missing_leaf(
+Subtree wb_ts_subtree_new_missing_leaf(
   SubtreePool *pool,
   TSSymbol symbol,
   Length padding,
   const TSLanguage *language
 );
-MutableSubtree ts_subtree_make_mut(SubtreePool *pool, Subtree self);
-void ts_subtree_retain(Subtree self);
-void ts_subtree_release(SubtreePool *pool, Subtree self);
-int ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
-void ts_subtree_set_symbol(
+MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
+void wb_ts_subtree_retain(Subtree self);
+void wb_ts_subtree_release(SubtreePool *pool, Subtree self);
+int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
+void wb_ts_subtree_set_symbol(
   SubtreePool *pool, MutableSubtree *self, TSSymbol symbol, const TSLanguage *language
 );
-void ts_subtree_compress(
+void wb_ts_subtree_compress(
   MutableSubtree self, unsigned count, const TSLanguage *language, MutableSubtreeArray *stack
 );
-void ts_subtree_summarize_children(MutableSubtree self, const TSLanguage *language);
+void wb_ts_subtree_summarize_children(MutableSubtree self, const TSLanguage *language);
 
 typedef struct {
   bool include_all;
@@ -204,11 +204,11 @@ typedef struct {
   size_t initial_indent_level;
 } SubtreeStringOptions;
 
-char *ts_subtree_string(
+char *wb_ts_subtree_string(
   Subtree self, TSSymbol alias_symbol, bool alias_is_named,
   const TSLanguage *language, SubtreeStringOptions options
 );
-void ts_subtree_print_dot_graph(Subtree self, const TSLanguage *language, FILE *f);
+void wb_ts_subtree_print_dot_graph(Subtree self, const TSLanguage *language, FILE *f);
 
 static inline uint64_t ts_subtree_inline_raw(uint64_t bits) {
 #if TS_BIG_ENDIAN && TS_PTR_SIZE == 32

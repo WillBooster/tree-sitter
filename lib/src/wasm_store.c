@@ -30,7 +30,7 @@
 
 // The following symbols from the C and C++ standard libraries are available
 // for external scanners to use.
-const char *STDLIB_SYMBOLS[] = {
+const char *wb_ts_stdlib_symbols[] = {
   #include "./wasm-stdlib/imports.txt"
 };
 
@@ -227,6 +227,7 @@ static bool wasm_reader__read_uleb128(WasmReader *reader, uint32_t *result) {
   return false;
 }
 
+// code-gauge-allow functionNcss -- advances one cursor through the encoded dynamic-link metadata
 static bool wasm_dylink_info__parse(
   const uint8_t *bytes,
   size_t length,
@@ -653,7 +654,7 @@ static const uint16_t *copy_lex_table(
   }
   uint16_t *table = copy(memory, address, (size_t)total_words * sizeof(uint16_t), ok);
   if (!table) return NULL;
-  if (ts_lexer_validate_table(table, total_words, symbol_count) != total_words) {
+  if (wb_ts_lexer_validate_table(table, total_words, symbol_count) != total_words) {
     ts_free(table);
     *ok = false;
     return NULL;
@@ -749,19 +750,19 @@ static inline wasm_functype_t* wasm_functype_new_4_0(
     snprintf(*output, message_length + 1, __VA_ARGS__); \
   } while (0)
 
-WasmLanguageId *language_id_new(void) {
+WasmLanguageId *wb_ts_wasm_language_id_new(void) {
   WasmLanguageId *self = ts_malloc(sizeof(WasmLanguageId));
   self->is_language_deleted = false;
   self->ref_count = 1;
   return self;
 }
 
-WasmLanguageId *language_id_clone(WasmLanguageId *self) {
+WasmLanguageId *wb_ts_wasm_language_id_clone(WasmLanguageId *self) {
   atomic_inc(&self->ref_count);
   return self;
 }
 
-void language_id_delete(WasmLanguageId *self) {
+void wb_ts_wasm_language_id_delete(WasmLanguageId *self) {
   if (atomic_dec(&self->ref_count) == 0) {
     ts_free(self);
   }
@@ -851,7 +852,7 @@ static bool ts_wasm_store__call_module_initializer(
   }
 }
 
-TSWasmStore *ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error) {
+TSWasmStore *wb_ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error) {
   TSWasmStore *self = ts_calloc(1, sizeof(TSWasmStore));
   wasmtime_store_t *store = wasmtime_store_new(engine, self, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
@@ -1006,7 +1007,7 @@ TSWasmStore *ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error) {
   }
 
   // Compile the stdlib module.
-  error = wasmtime_module_new(engine, STDLIB_WASM, STDLIB_WASM_LEN, &stdlib_module);
+  error = wasmtime_module_new(engine, wb_ts_stdlib_wasm, wb_ts_stdlib_wasm_len, &stdlib_module);
   if (error) {
     wasmtime_error_message(error, &message);
     wasm_error->kind = TSWasmErrorKindCompile;
@@ -1078,7 +1079,7 @@ TSWasmStore *ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error) {
   wasm_tabletype_delete(table_type);
   table_type = NULL;
 
-  unsigned stdlib_symbols_len = array_len(STDLIB_SYMBOLS);
+  unsigned stdlib_symbols_len = array_len(wb_ts_stdlib_symbols);
 
   // Define globals for the stack and heap start addresses.
   wasm_globaltype_t *const_i32_type = wasm_globaltype_new(wasm_valtype_new_i32(), WASM_CONST);
@@ -1189,7 +1190,7 @@ TSWasmStore *ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error) {
       }
 
       for (unsigned j = 0; j < stdlib_symbols_len; j++) {
-        if (name_eq(name, STDLIB_SYMBOLS[j])) {
+        if (name_eq(name, wb_ts_stdlib_symbols[j])) {
           self->stdlib_fn_indices[j] = export.of.func;
           break;
         }
@@ -1212,7 +1213,7 @@ TSWasmStore *ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error) {
       format(
         &wasm_error->message,
         "missing exported symbol in Wasm stdlib: %s",
-        STDLIB_SYMBOLS[i]
+        wb_ts_stdlib_symbols[i]
       );
       goto error;
     }
@@ -1274,7 +1275,7 @@ error:
   return NULL;
 }
 
-void ts_wasm_store_delete(TSWasmStore *self) {
+void wb_ts_wasm_store_delete(TSWasmStore *self) {
   if (!self) return;
   ts_free(self->stdlib_fn_indices);
   wasm_globaltype_delete(self->const_i32_type);
@@ -1282,13 +1283,13 @@ void ts_wasm_store_delete(TSWasmStore *self) {
   wasm_engine_delete(self->engine);
   for (unsigned i = 0; i < self->language_instances.size; i++) {
     LanguageWasmInstance *instance = array_get(&self->language_instances, i);
-    language_id_delete(instance->language_id);
+    wb_ts_wasm_language_id_delete(instance->language_id);
   }
   array_delete(&self->language_instances);
   ts_free(self);
 }
 
-size_t ts_wasm_store_language_count(const TSWasmStore *self) {
+size_t wb_ts_wasm_store_language_count(const TSWasmStore *self) {
   size_t result = 0;
   for (unsigned i = 0; i < self->language_instances.size; i++) {
     const WasmLanguageId *id = array_get(&self->language_instances, i)->language_id;
@@ -1337,6 +1338,7 @@ static bool ts_wasm_store__populate_scanner_functions(
     ts_wasm_store__get_function(self, wasm_language->external_scanner.scan, &instance->scanner_scan_fn);
 }
 
+// code-gauge-allow functionParameterCount -- passes the engine, shared instance state and language allocation to the instantiator
 static bool ts_wasm_store__instantiate(
   TSWasmStore *self,
   wasmtime_module_t *module,
@@ -1400,8 +1402,8 @@ static bool ts_wasm_store__instantiate(
     }
 
     bool defined_in_stdlib = false;
-    for (unsigned j = 0; j < array_len(STDLIB_SYMBOLS); j++) {
-      if (name_eq(import_name, STDLIB_SYMBOLS[j])) {
+    for (unsigned j = 0; j < array_len(wb_ts_stdlib_symbols); j++) {
+      if (name_eq(import_name, wb_ts_stdlib_symbols[j])) {
         imports[i] = (wasmtime_extern_t) {.kind = WASMTIME_EXTERN_FUNC, .of.func = self->stdlib_fn_indices[j]};
         defined_in_stdlib = true;
         break;
@@ -1530,7 +1532,7 @@ error:
   return false;
 }
 
-const TSLanguage *ts_wasm_store_load_language(
+const TSLanguage *wb_ts_wasm_store_load_language(
   TSWasmStore *self,
   const char *language_name,
   const char *wasm,
@@ -1887,7 +1889,7 @@ const TSLanguage *ts_wasm_store_load_language(
   // reserved_word_set_id across all lex modes.
   uint16_t max_reserved_word_set_id = 0;
   for (uint32_t i = 0; i < wasm_language.state_count; i++) {
-    uint16_t id = ts_language_lex_mode_for_state(language, i).reserved_word_set_id;
+    uint16_t id = wb_ts_language_lex_mode_for_state(language, i).reserved_word_set_id;
     if (id > max_reserved_word_set_id) max_reserved_word_set_id = id;
   }
 
@@ -1939,7 +1941,7 @@ const TSLanguage *ts_wasm_store_load_language(
   name[name_len] = '\0';
 
   result->ref_count = 1;
-  result->language_id = language_id_new();
+  result->language_id = wb_ts_wasm_language_id_new();
   result->module = module;
   result->name = name;
   result->dylink_info = dylink_info;
@@ -1948,14 +1950,14 @@ const TSLanguage *ts_wasm_store_load_language(
   for (unsigned i = 0; i < self->language_instances.size; i++) {
     WasmLanguageId *id = array_get(&self->language_instances, i)->language_id;
     if (id->is_language_deleted) {
-      language_id_delete(id);
+      wb_ts_wasm_language_id_delete(id);
       array_erase(&self->language_instances, i);
       i--;
     }
   }
 
   // Store this store's instance of this language module.
-  language_instance.language_id = language_id_clone(result->language_id);
+  language_instance.language_id = wb_ts_wasm_language_id_clone(result->language_id);
   array_push(&self->language_instances, language_instance);
 
   return language;
@@ -1974,7 +1976,7 @@ error:
 }
 
 // code-gauge-allow functionNcss -- prunes deleted language instances and instantiates missing ones in one pass
-bool ts_wasm_store_add_language(
+bool wb_ts_wasm_store_add_language(
   TSWasmStore *self,
   const TSLanguage *language,
   uint32_t *index
@@ -1988,7 +1990,7 @@ bool ts_wasm_store_add_language(
   for (unsigned i = 0; i < self->language_instances.size; i++) {
     WasmLanguageId *id = array_get(&self->language_instances, i)->language_id;
     if (id->is_language_deleted) {
-      language_id_delete(id);
+      wb_ts_wasm_language_id_delete(id);
       array_erase(&self->language_instances, i);
       i--;
     } else if (id == language_data->language_id) {
@@ -2034,7 +2036,7 @@ bool ts_wasm_store_add_language(
       self->current_function_table_offset = initial_function_table_offset;
       return false;
     }
-    language_instance.language_id = language_id_clone(language_data->language_id);
+    language_instance.language_id = wb_ts_wasm_language_id_clone(language_data->language_id);
     language_instance.external_states_address = wasm_language.external_scanner.states;
     array_push(&self->language_instances, language_instance);
   }
@@ -2042,7 +2044,7 @@ bool ts_wasm_store_add_language(
   return true;
 }
 
-void ts_wasm_store_reset_heap(TSWasmStore *self) {
+void wb_ts_wasm_store_reset_heap(TSWasmStore *self) {
   wasmtime_context_t *context = wasmtime_store_context(self->store);
   wasmtime_func_t *func = &self->builtin_fn_indices.reset_heap;
   wasm_trap_t *trap = NULL;
@@ -2055,21 +2057,21 @@ void ts_wasm_store_reset_heap(TSWasmStore *self) {
   ts_assert(!trap);
 }
 
-bool ts_wasm_store_start(TSWasmStore *self, TSLexer *lexer, const TSLanguage *language) {
+bool wb_ts_wasm_store_start(TSWasmStore *self, TSLexer *lexer, const TSLanguage *language) {
   uint32_t instance_index;
-  if (!ts_wasm_store_add_language(self, language, &instance_index)) return false;
+  if (!wb_ts_wasm_store_add_language(self, language, &instance_index)) return false;
   self->current_lexer = lexer;
   self->current_instance = array_get(&self->language_instances, instance_index);
   self->has_error = false;
-  ts_wasm_store_reset_heap(self);
+  wb_ts_wasm_store_reset_heap(self);
   return true;
 }
 
-void ts_wasm_store_reset(TSWasmStore *self) {
+void wb_ts_wasm_store_reset(TSWasmStore *self) {
   self->current_lexer = NULL;
   self->current_instance = NULL;
   self->has_error = false;
-  ts_wasm_store_reset_heap(self);
+  wb_ts_wasm_store_reset_heap(self);
 }
 
 static void ts_wasm_store__call(
@@ -2113,21 +2115,21 @@ typedef struct {
   TSSymbol result_symbol;
 } TSLexerDataPrefix;
 
-uint32_t ts_wasm_store_call_scanner_create(TSWasmStore *self) {
+uint32_t wb_ts_wasm_store_call_scanner_create(TSWasmStore *self) {
   wasmtime_val_raw_t args[1] = {{.i32 = 0}};
   ts_wasm_store__call(self, &self->current_instance->scanner_create_fn, args, 1);
   if (self->has_error) return 0;
   return args[0].i32;
 }
 
-void ts_wasm_store_call_scanner_destroy(TSWasmStore *self, uint32_t scanner_address) {
+void wb_ts_wasm_store_call_scanner_destroy(TSWasmStore *self, uint32_t scanner_address) {
   if (self->current_instance) {
     wasmtime_val_raw_t args[1] = {{.i32 = scanner_address}};
     ts_wasm_store__call(self, &self->current_instance->scanner_destroy_fn, args, 1);
   }
 }
 
-bool ts_wasm_store_call_scanner_scan(
+bool wb_ts_wasm_store_call_scanner_scan(
   TSWasmStore *self,
   uint32_t scanner_address,
   uint32_t valid_tokens_ix
@@ -2160,7 +2162,7 @@ bool ts_wasm_store_call_scanner_scan(
   return args[0].i32;
 }
 
-uint32_t ts_wasm_store_call_scanner_serialize(
+uint32_t wb_ts_wasm_store_call_scanner_serialize(
   TSWasmStore *self,
   uint32_t scanner_address,
   char *buffer
@@ -2192,7 +2194,7 @@ uint32_t ts_wasm_store_call_scanner_serialize(
   return length;
 }
 
-void ts_wasm_store_call_scanner_deserialize(
+void wb_ts_wasm_store_call_scanner_deserialize(
   TSWasmStore *self,
   uint32_t scanner_address,
   const char *buffer,
@@ -2218,28 +2220,28 @@ void ts_wasm_store_call_scanner_deserialize(
   ts_wasm_store__call(self, &self->current_instance->scanner_deserialize_fn, args, 3);
 }
 
-bool ts_wasm_store_has_error(const TSWasmStore *self) {
+bool wb_ts_wasm_store_has_error(const TSWasmStore *self) {
   return self->has_error;
 }
 
-bool ts_language_is_wasm(const TSLanguage *self) {
+bool wb_ts_language_is_wasm(const TSLanguage *self) {
   return self && ts_language_has_supported_abi(self) && (self->flags & TS_LANGUAGE_FLAG_WASM) != 0;
 }
 
-void ts_wasm_language_retain(const TSLanguage *self) {
+void wb_ts_wasm_language_retain(const TSLanguage *self) {
   TSWasmLanguage *language = ts_language__wasm_language(self);
   ts_assert(language->ref_count > 0);
   atomic_inc(&language->ref_count);
 }
 
-void ts_wasm_language_release(const TSLanguage *self) {
+void wb_ts_wasm_language_release(const TSLanguage *self) {
   TSWasmLanguage *language = ts_language__wasm_language(self);
   ts_assert(language->ref_count > 0);
   if (atomic_dec(&language->ref_count) == 0) {
     // Update the language id to reflect that the language is deleted. This allows any Wasm stores
     // that hold Wasm instances for this language to delete those instances.
     atomic_inc(&language->language_id->is_language_deleted);
-    language_id_delete(language->language_id);
+    wb_ts_wasm_language_id_delete(language->language_id);
 
     ts_free((void *)language->name);
     wasmtime_module_delete(language->module);
@@ -2260,11 +2262,11 @@ void ts_wasm_language_release(const TSLanguage *self) {
 // If the Wasm feature is not enabled, define dummy versions of all of the
 // Wasm-related functions.
 
-void ts_wasm_store_delete(TSWasmStore *self) {
+void wb_ts_wasm_store_delete(TSWasmStore *self) {
   (void)self;
 }
 
-bool ts_wasm_store_start(
+bool wb_ts_wasm_store_start(
   TSWasmStore *self,
   TSLexer *lexer,
   const TSLanguage *language
@@ -2275,16 +2277,16 @@ bool ts_wasm_store_start(
   return false;
 }
 
-void ts_wasm_store_reset(TSWasmStore *self) {
+void wb_ts_wasm_store_reset(TSWasmStore *self) {
   (void)self;
 }
 
-uint32_t ts_wasm_store_call_scanner_create(TSWasmStore *self) {
+uint32_t wb_ts_wasm_store_call_scanner_create(TSWasmStore *self) {
   (void)self;
   return 0;
 }
 
-void ts_wasm_store_call_scanner_destroy(
+void wb_ts_wasm_store_call_scanner_destroy(
   TSWasmStore *self,
   uint32_t scanner_address
 ) {
@@ -2292,7 +2294,7 @@ void ts_wasm_store_call_scanner_destroy(
   (void)scanner_address;
 }
 
-bool ts_wasm_store_call_scanner_scan(
+bool wb_ts_wasm_store_call_scanner_scan(
   TSWasmStore *self,
   uint32_t scanner_address,
   uint32_t valid_tokens_ix
@@ -2303,7 +2305,7 @@ bool ts_wasm_store_call_scanner_scan(
   return false;
 }
 
-uint32_t ts_wasm_store_call_scanner_serialize(
+uint32_t wb_ts_wasm_store_call_scanner_serialize(
   TSWasmStore *self,
   uint32_t scanner_address,
   char *buffer
@@ -2314,7 +2316,7 @@ uint32_t ts_wasm_store_call_scanner_serialize(
   return 0;
 }
 
-void ts_wasm_store_call_scanner_deserialize(
+void wb_ts_wasm_store_call_scanner_deserialize(
   TSWasmStore *self,
   uint32_t scanner_address,
   const char *buffer,
@@ -2326,21 +2328,21 @@ void ts_wasm_store_call_scanner_deserialize(
   (void)length;
 }
 
-bool ts_wasm_store_has_error(const TSWasmStore *self) {
+bool wb_ts_wasm_store_has_error(const TSWasmStore *self) {
   (void)self;
   return false;
 }
 
-bool ts_language_is_wasm(const TSLanguage *self) {
+bool wb_ts_language_is_wasm(const TSLanguage *self) {
   (void)self;
   return false;
 }
 
-void ts_wasm_language_retain(const TSLanguage *self) {
+void wb_ts_wasm_language_retain(const TSLanguage *self) {
   (void)self;
 }
 
-void ts_wasm_language_release(const TSLanguage *self) {
+void wb_ts_wasm_language_release(const TSLanguage *self) {
   (void)self;
 }
 

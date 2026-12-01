@@ -14,7 +14,7 @@ keywords.workspace = true
 categories = [ "api-bindings", "external-ffi-bindings", "parsing", "text-editors" ]
 
 build = "binding_rust/build.rs"
-links = "tree-sitter"
+links = "willbooster-tree-sitter"
 
 include = [
   "/binding_rust/*",

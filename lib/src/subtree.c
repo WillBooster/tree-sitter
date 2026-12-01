@@ -29,7 +29,7 @@ _Static_assert(sizeof(SubtreeHeapData) == 56, "a heap subtree must fit in 56 byt
 
 // SubtreeArray
 
-void ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
+void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
   dest->size = self.size;
   dest->capacity = self.capacity;
   dest->contents = self.contents;
@@ -37,24 +37,24 @@ void ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
     dest->contents = ts_calloc(self.capacity, sizeof(Subtree));
     memcpy(dest->contents, self.contents, self.size * sizeof(Subtree));
     for (uint32_t i = 0; i < self.size; i++) {
-      ts_subtree_retain(*array_get(dest, i));
+      wb_ts_subtree_retain(*array_get(dest, i));
     }
   }
 }
 
-void ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self) {
+void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self) {
   for (uint32_t i = 0; i < self->size; i++) {
-    ts_subtree_release(pool, *array_get(self, i));
+    wb_ts_subtree_release(pool, *array_get(self, i));
   }
   array_clear(self);
 }
 
-void ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self) {
-  ts_subtree_array_clear(pool, self);
+void wb_ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self) {
+  wb_ts_subtree_array_clear(pool, self);
   array_delete(self);
 }
 
-void ts_subtree_array_remove_trailing_extras(
+void wb_ts_subtree_array_remove_trailing_extras(
   SubtreeArray *self,
   SubtreeArray *destination
 ) {
@@ -68,10 +68,10 @@ void ts_subtree_array_remove_trailing_extras(
       break;
     }
   }
-  ts_subtree_array_reverse(destination);
+  wb_ts_subtree_array_reverse(destination);
 }
 
-void ts_subtree_array_reverse(SubtreeArray *self) {
+void wb_ts_subtree_array_reverse(SubtreeArray *self) {
   for (uint32_t i = 0, limit = self->size / 2; i < limit; i++) {
     size_t reverse_index = self->size - 1 - i;
     Subtree swap = *array_get(self, i);
@@ -82,7 +82,7 @@ void ts_subtree_array_reverse(SubtreeArray *self) {
 
 // TreeArena & SubtreePool
 
-void ts_tree_arena_slab_free_all(TreeArenaSlab *head) {
+void wb_ts_tree_arena_slab_free_all(TreeArenaSlab *head) {
   if (!head) return;
   TreeArenaLargeBlock *large = head->large_blocks;
   while (large) {
@@ -108,7 +108,7 @@ static void ts_tree_arena_push_slab(TreeArena *arena) {
   arena->head = slab;
 }
 
-SubtreePool ts_subtree_pool_new(uint32_t capacity) {
+SubtreePool wb_ts_subtree_pool_new(uint32_t capacity) {
   (void)capacity;
   return (SubtreePool) {
     .arena = {0},
@@ -116,25 +116,25 @@ SubtreePool ts_subtree_pool_new(uint32_t capacity) {
   };
 }
 
-void ts_subtree_pool_clear(SubtreePool *self) {
-  ts_tree_arena_slab_free_all(self->arena.head);
+void wb_ts_subtree_pool_clear(SubtreePool *self) {
+  wb_ts_tree_arena_slab_free_all(self->arena.head);
   self->arena = (TreeArena) {0};
   array_clear(&self->tree_stack);
 }
 
-void ts_subtree_pool_delete(SubtreePool *self) {
-  ts_tree_arena_slab_free_all(self->arena.head);
+void wb_ts_subtree_pool_delete(SubtreePool *self) {
+  wb_ts_tree_arena_slab_free_all(self->arena.head);
   self->arena = (TreeArena) {0};
   if (self->tree_stack.contents) array_delete(&self->tree_stack);
 }
 
-TreeArenaSlab *ts_subtree_pool_take_arena(SubtreePool *self) {
+TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self) {
   TreeArenaSlab *head = self->arena.head;
   self->arena = (TreeArena) {0};
   return head;
 }
 
-SubtreeHeapData *ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child_count) {
+SubtreeHeapData *wb_ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child_count) {
   TreeArena *arena = &self->arena;
   size_t words = (size_t)child_count + SUBTREE_HEADER_WORDS;
   uint64_t *slot;
@@ -213,11 +213,11 @@ static inline Subtree ts_subtree_pack_inline(
 }
 
 // code-gauge-allow functionParameterCount -- leaf construction receives symbol, spans, and scanner state directly
-Subtree ts_subtree_new_leaf(
+Subtree wb_ts_subtree_new_leaf(
   SubtreePool *pool, TSSymbol symbol, Length padding, Length size,
   bool has_external_tokens, uint32_t scanner_state_id, const TSLanguage *language
 ) {
-  TSSymbolMetadata metadata = ts_language_symbol_metadata(language, symbol);
+  TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(language, symbol);
   bool extra = symbol == ts_builtin_sym_end;
 
   if (
@@ -231,7 +231,7 @@ Subtree ts_subtree_new_leaf(
     return ts_subtree_pack_inline(symbol, padding, size, metadata, inline_flags);
   }
 
-  SubtreeHeapData *data = ts_subtree_pool_alloc_node(pool, 0);
+  SubtreeHeapData *data = wb_ts_subtree_pool_alloc_node(pool, 0);
   uint8_t flags =
     (metadata.visible ? SUBTREE_FLAG_VISIBLE : 0u) |
     (metadata.named ? SUBTREE_FLAG_NAMED : 0u) |
@@ -253,13 +253,13 @@ Subtree ts_subtree_new_leaf(
   return ts_subtree_from_ptr(data);
 }
 
-void ts_subtree_set_symbol(
+void wb_ts_subtree_set_symbol(
   SubtreePool *pool,
   MutableSubtree *self,
   TSSymbol symbol,
   const TSLanguage *language
 ) {
-  TSSymbolMetadata metadata = ts_language_symbol_metadata(language, symbol);
+  TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(language, symbol);
   if (ts_mutable_subtree_is_inline(*self)) {
     Subtree current = ts_subtree_from_mut(*self);
     if (symbol <= TS_MAX_INLINE_TREE_SYMBOL) {
@@ -270,7 +270,7 @@ void ts_subtree_set_symbol(
       ));
       return;
     }
-    Subtree spilled = ts_subtree_new_leaf(
+    Subtree spilled = wb_ts_subtree_new_leaf(
       pool,
       symbol,
       ts_subtree_padding(current),
@@ -290,11 +290,11 @@ void ts_subtree_set_symbol(
   }
 }
 
-Subtree ts_subtree_new_error(
+Subtree wb_ts_subtree_new_error(
   SubtreePool *pool, int32_t lookahead_char, Length padding, Length size,
   const TSLanguage *language
 ) {
-  Subtree result = ts_subtree_new_leaf(
+  Subtree result = wb_ts_subtree_new_leaf(
     pool, ts_builtin_sym_error, padding, size, false, 0, language
   );
   SubtreeHeapData *data = (SubtreeHeapData *)result.ptr;
@@ -304,26 +304,26 @@ Subtree ts_subtree_new_error(
 
 static MutableSubtree ts_subtree_clone(SubtreePool *pool, Subtree self) {
   uint32_t child_count = self.ptr->child_count;
-  SubtreeHeapData *result = ts_subtree_pool_alloc_node(pool, child_count);
+  SubtreeHeapData *result = wb_ts_subtree_pool_alloc_node(pool, child_count);
   Subtree *new_children = (Subtree *)result - child_count;
   const Subtree *old_children = ts_subtree_children(self);
   memcpy(new_children, old_children, ts_subtree_alloc_size(child_count));
   for (uint32_t i = 0; i < child_count; i++) {
-    ts_subtree_retain(new_children[i]);
+    wb_ts_subtree_retain(new_children[i]);
   }
   result->ref_count = 1;
   return ts_mutable_subtree_from_ptr(result);
 }
 
-MutableSubtree ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
+MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   if (ts_subtree_is_inline(self)) return ts_subtree_to_mut_unsafe(self);
   if (ts_subtree_heap_ref_count(self.ptr) == 1) return ts_subtree_to_mut_unsafe(self);
   MutableSubtree result = ts_subtree_clone(pool, self);
-  ts_subtree_release(pool, self);
+  wb_ts_subtree_release(pool, self);
   return result;
 }
 
-void ts_subtree_compress(
+void wb_ts_subtree_compress(
   MutableSubtree self,
   unsigned count,
   const TSLanguage *language,
@@ -365,9 +365,9 @@ void ts_subtree_compress(
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(
       ts_subtree_children(child)[child.ptr->child_count - 1]
     );
-    ts_subtree_summarize_children(grandchild, language);
-    ts_subtree_summarize_children(child, language);
-    ts_subtree_summarize_children(tree, language);
+    wb_ts_subtree_summarize_children(grandchild, language);
+    wb_ts_subtree_summarize_children(child, language);
+    wb_ts_subtree_summarize_children(tree, language);
   }
 }
 
@@ -405,7 +405,7 @@ static inline bool ts_subtree__summarize_visibility(
     ? summary->alias_sequence[summary->structural_index]
     : 0;
   if (alias) {
-    named = ts_language_symbol_metadata(summary->language, alias).named;
+    named = wb_ts_language_symbol_metadata(summary->language, alias).named;
   } else if (!visible) {
     return false;
   }
@@ -546,7 +546,7 @@ static void ts_subtree__reset_child_summary_fields(SubtreeHeapData *node) {
   );
 }
 
-void ts_subtree_summarize_children(
+void wb_ts_subtree_summarize_children(
   MutableSubtree self,
   const TSLanguage *language
 ) {
@@ -584,14 +584,14 @@ void ts_subtree_summarize_children(
   }
 }
 
-Subtree ts_subtree_new_extra_group(
+Subtree wb_ts_subtree_new_extra_group(
   SubtreePool *pool,
   Subtree left,
   Subtree right,
   const TSLanguage *language
 ) {
   ts_assert(ts_subtree_extra(left) && ts_subtree_extra(right));
-  SubtreeHeapData *data = ts_subtree_pool_alloc_node(pool, 2);
+  SubtreeHeapData *data = wb_ts_subtree_pool_alloc_node(pool, 2);
   Subtree *children = (Subtree *)data - 2;
   children[0] = left;
   children[1] = right;
@@ -604,18 +604,18 @@ Subtree ts_subtree_new_extra_group(
     .stack_link_count = ts_subtree_stack_link_count(left) + ts_subtree_stack_link_count(right),
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
-  ts_subtree_summarize_children(result, language);
+  wb_ts_subtree_summarize_children(result, language);
   return ts_subtree_from_mut(result);
 }
 
-MutableSubtree ts_subtree_finish_node(
+MutableSubtree wb_ts_subtree_finish_node(
   SubtreeHeapData *data,
   TSSymbol symbol,
   uint32_t child_count,
   unsigned production_id,
   const TSLanguage *language
 ) {
-  TSSymbolMetadata metadata = ts_language_symbol_metadata(language, symbol);
+  TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(language, symbol);
   uint8_t flags =
     (metadata.visible ? SUBTREE_FLAG_VISIBLE : 0u) |
     (metadata.named ? SUBTREE_FLAG_NAMED : 0u);
@@ -627,11 +627,11 @@ MutableSubtree ts_subtree_finish_node(
     .flags = flags,
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
-  ts_subtree_summarize_children(result, language);
+  wb_ts_subtree_summarize_children(result, language);
   return result;
 }
 
-MutableSubtree ts_subtree_new_node(
+MutableSubtree wb_ts_subtree_new_node(
   SubtreePool *pool,
   TSSymbol symbol,
   SubtreeArray *children,
@@ -639,16 +639,16 @@ MutableSubtree ts_subtree_new_node(
   const TSLanguage *language
 ) {
   uint32_t child_count = children->size;
-  SubtreeHeapData *data = ts_subtree_pool_alloc_node(pool, child_count);
+  SubtreeHeapData *data = wb_ts_subtree_pool_alloc_node(pool, child_count);
   if (child_count > 0) {
     Subtree *dest = (Subtree *)data - child_count;
     memcpy(dest, children->contents, (size_t)child_count * sizeof(Subtree));
   }
   array_delete(children);
-  return ts_subtree_finish_node(data, symbol, child_count, production_id, language);
+  return wb_ts_subtree_finish_node(data, symbol, child_count, production_id, language);
 }
 
-MutableSubtree ts_subtree_init_scratch_node(
+MutableSubtree wb_ts_subtree_init_scratch_node(
   TSSymbol symbol,
   SubtreeArray *scratch_trees,
   unsigned production_id,
@@ -660,29 +660,29 @@ MutableSubtree ts_subtree_init_scratch_node(
     scratch_trees->capacity = (uint32_t)(new_byte_size / sizeof(Subtree));
   }
   SubtreeHeapData *data = (SubtreeHeapData *)&scratch_trees->contents[scratch_trees->size];
-  return ts_subtree_finish_node(data, symbol, scratch_trees->size, production_id, language);
+  return wb_ts_subtree_finish_node(data, symbol, scratch_trees->size, production_id, language);
 }
 
-Subtree ts_subtree_new_error_node(
+Subtree wb_ts_subtree_new_error_node(
   SubtreePool *pool,
   SubtreeArray *children,
   bool extra,
   const TSLanguage *language
 ) {
-  MutableSubtree result = ts_subtree_new_node(
+  MutableSubtree result = wb_ts_subtree_new_node(
     pool, ts_builtin_sym_error, children, 0, language
   );
   ts_subtree_heap_set_flag(result.ptr, SUBTREE_FLAG_EXTRA, extra);
   return ts_subtree_from_mut(result);
 }
 
-Subtree ts_subtree_new_missing_leaf(
+Subtree wb_ts_subtree_new_missing_leaf(
   SubtreePool *pool,
   TSSymbol symbol,
   Length padding,
   const TSLanguage *language
 ) {
-  Subtree result = ts_subtree_new_leaf(
+  Subtree result = wb_ts_subtree_new_leaf(
     pool, symbol, padding, length_zero(), false, 0, language
   );
   if (ts_subtree_is_inline(result)) {
@@ -694,7 +694,7 @@ Subtree ts_subtree_new_missing_leaf(
   return result;
 }
 
-void ts_subtree_retain(Subtree self) {
+void wb_ts_subtree_retain(Subtree self) {
   if (ts_subtree_is_inline(self)) return;
   SubtreeHeapData *data = (SubtreeHeapData *)self.ptr;
   ts_assert(data->ref_count > 0);
@@ -709,7 +709,7 @@ static inline bool ts_subtree_dec_is_last(SubtreeHeapData *data) {
   return --data->ref_count == 0;
 }
 
-void ts_subtree_release(SubtreePool *pool, Subtree self) {
+void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
   if (ts_subtree_is_inline(self)) return;
   if (!ts_subtree_dec_is_last((SubtreeHeapData *)self.ptr)) return;
 
@@ -731,7 +731,7 @@ void ts_subtree_release(SubtreePool *pool, Subtree self) {
   }
 }
 
-int ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
+int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left));
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right));
 
@@ -862,7 +862,7 @@ static size_t ts_subtree__write_to_string(
           cursor += ts_subtree__write_char_to_string(*writer, limit, node.ptr->lookahead_char);
         } else {
           TSSymbol symbol = frame->alias_symbol ? frame->alias_symbol : ts_subtree_symbol(node);
-          const char *symbol_name = ts_language_symbol_name(language, symbol);
+          const char *symbol_name = wb_ts_language_symbol_name(language, symbol);
           if (ts_subtree_missing(node)) {
             cursor += snprintf(*writer, limit, "(MISSING ");
             if (frame->alias_is_named || ts_subtree_named(node)) {
@@ -876,7 +876,7 @@ static size_t ts_subtree__write_to_string(
         }
       } else if (frame->is_root) {
         TSSymbol symbol = frame->alias_symbol ? frame->alias_symbol : ts_subtree_symbol(node);
-        const char *symbol_name = ts_language_symbol_name(language, symbol);
+        const char *symbol_name = wb_ts_language_symbol_name(language, symbol);
         if (ts_subtree_child_count(node) > 0) {
           cursor += snprintf(*writer, limit, "(%s", symbol_name);
         } else if (ts_subtree_named(node)) {
@@ -914,13 +914,13 @@ static size_t ts_subtree__write_to_string(
           ? frame->alias_sequence[frame->structural_child_index]
           : 0;
         bool subtree_alias_is_named = subtree_alias_symbol
-          ? ts_language_symbol_metadata(language, subtree_alias_symbol).named
+          ? wb_ts_language_symbol_metadata(language, subtree_alias_symbol).named
           : false;
 
         const char *child_field_name = frame->is_visible ? NULL : frame->field_name;
         for (const TSFieldMapEntry *map = frame->field_map; map < frame->field_map_end; map++) {
           if (!map->inherited && map->child_index == frame->structural_child_index) {
-            child_field_name = ts_language_field_name_for_id(language, map->field_id);
+            child_field_name = wb_ts_language_field_name_for_id(language, map->field_id);
             break;
           }
         }
@@ -956,7 +956,7 @@ static size_t ts_subtree__write_indent(char *string, size_t limit, size_t indent
   return size;
 }
 
-char *ts_subtree_string(
+char *wb_ts_subtree_string(
   Subtree self,
   TSSymbol alias_symbol,
   bool alias_is_named,
@@ -1082,7 +1082,7 @@ static void ts_subtree__write_dot_node(
   fprintf(f, "\"]\n");
 }
 
-void ts_subtree_print_dot_graph(Subtree self, const TSLanguage *language, FILE *f) {
+void wb_ts_subtree_print_dot_graph(Subtree self, const TSLanguage *language, FILE *f) {
   fprintf(f, "digraph tree {\n");
   fprintf(f, "edge [arrowhead=none]\n");
   ts_subtree__print_dot_graph(&self, 0, language, 0, f);

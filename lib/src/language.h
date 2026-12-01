@@ -74,7 +74,7 @@ static inline uint32_t ts_language__trailing_zeros(uint32_t bits);
 static inline uint32_t ts_language__count_ones64(uint64_t bits);
 static inline uint32_t ts_language__trailing_zeros64(uint64_t bits);
 
-uint16_t ts_language_lookup_small_compact(const TSLanguage *self, uint32_t index, TSSymbol symbol);
+uint16_t wb_ts_language_lookup_small_compact(const TSLanguage *self, uint32_t index, TSSymbol symbol);
 
 static inline uint32_t ts_language__small_offset(const uint16_t *words) {
   return words[0] | (uint32_t)words[1] << 16;
@@ -90,9 +90,9 @@ static inline bool ts_language_small_set_contains(const TSLanguage *self, uint32
 // Look up a symbol that the set of a descriptor contains.
 static inline uint16_t ts_language_lookup_described(const TSLanguage *self, const uint16_t *descriptor, TSSymbol symbol) {
   uint32_t diff = ts_language__small_offset(descriptor + 2);
-  uint16_t value = ts_language_lookup_small_compact(self, diff & ~SMALL_STATE_BASE_FLAG, symbol);
+  uint16_t value = wb_ts_language_lookup_small_compact(self, diff & ~SMALL_STATE_BASE_FLAG, symbol);
   if (!value && (diff & SMALL_STATE_BASE_FLAG)) {
-    value = ts_language_lookup_small_compact(self, ts_language__small_offset(descriptor + 4), symbol);
+    value = wb_ts_language_lookup_small_compact(self, ts_language__small_offset(descriptor + 4), symbol);
   }
   if (value || symbol < self->token_count) return value;
   return self->small_parse_table[symbol - self->token_count];
@@ -115,17 +115,17 @@ static inline uint16_t ts_language_lookup_small_row(const TSLanguage *self, uint
   if (encoding == SMALL_STATE_DESCRIPTOR_FLAG) {
     return ts_language_lookup_with_descriptor(self, index, symbol);
   }
-  return ts_language_lookup_small_compact(self, index, symbol);
+  return wb_ts_language_lookup_small_compact(self, index, symbol);
 }
 
-void ts_language_table_entry(const TSLanguage *self, TSStateId state, TSSymbol symbol, TableEntry *result);
-TSLexerMode ts_language_lex_mode_for_state(const TSLanguage *self, TSStateId state);
-bool ts_language_is_reserved_word(const TSLanguage *self, TSStateId state, TSSymbol symbol);
-TSSymbolMetadata ts_language_symbol_metadata(const TSLanguage *self, TSSymbol symbol);
-TSSymbol ts_language_public_symbol(const TSLanguage *self, TSSymbol symbol);
-const TSLanguage *ts_language_copy_without_callbacks(const TSLanguage *self);
+void wb_ts_language_table_entry(const TSLanguage *self, TSStateId state, TSSymbol symbol, TableEntry *result);
+TSLexerMode wb_ts_language_lex_mode_for_state(const TSLanguage *self, TSStateId state);
+bool wb_ts_language_is_reserved_word(const TSLanguage *self, TSStateId state, TSSymbol symbol);
+TSSymbolMetadata wb_ts_language_symbol_metadata(const TSLanguage *self, TSSymbol symbol);
+TSSymbol wb_ts_language_public_symbol(const TSLanguage *self, TSSymbol symbol);
+const TSLanguage *wb_ts_language_copy_without_callbacks(const TSLanguage *self);
 #ifdef __wasm__
-uint32_t ts_language_current_context_id(void);
+uint32_t wb_ts_language_current_context_id(void);
 #endif
 
 static inline const uint32_t *ts_language_actions(
@@ -135,7 +135,7 @@ static inline const uint32_t *ts_language_actions(
   uint32_t *count
 ) {
   TableEntry entry;
-  ts_language_table_entry(self, state, symbol, &entry);
+  wb_ts_language_table_entry(self, state, symbol, &entry);
   *count = entry.action_count;
   return entry.actions;
 }
@@ -178,7 +178,7 @@ static inline bool ts_language_has_reduce_action(
   TSSymbol symbol
 ) {
   TableEntry entry;
-  ts_language_table_entry(self, state, symbol, &entry);
+  wb_ts_language_table_entry(self, state, symbol, &entry);
   return ts_table_entry_has_reduce_action(&entry);
 }
 
@@ -437,7 +437,7 @@ static inline void ts_language_write_symbol_as_dot_string(
   FILE *f,
   TSSymbol symbol
 ) {
-  const char *name = ts_language_symbol_name(self, symbol);
+  const char *name = wb_ts_language_symbol_name(self, symbol);
   for (const char *chr = name; *chr; chr++) {
     switch (*chr) {
       case '"':

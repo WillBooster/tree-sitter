@@ -8,6 +8,11 @@
 Rust bindings to this fork of the [Tree-sitter][] parsing library. The crate keeps the library name
 `tree_sitter`, so depending on it under the name `tree-sitter` (as below) needs no code changes.
 
+To use both native runtimes, add upstream `tree-sitter` and alias the fork with
+`cargo add willbooster-tree-sitter --rename fork-tree-sitter`. Refer to the fork as
+`fork_tree_sitter` in Rust. For direct C integration, call the fork's `wb_ts_` symbols and use
+`DEP_WILLBOOSTER_TREE_SITTER_INCLUDE` in dependent Cargo build scripts.
+
 ## Basic Usage
 
 First, create a parser:

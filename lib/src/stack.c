@@ -168,7 +168,7 @@ recur:
   StackNode *first_predecessor = NULL;
   for (unsigned i = self->link_count; i > 0; i--) {
     StackLink link = links[i - 1];
-    if (link.subtree.ptr) ts_subtree_release(subtree_pool, link.subtree);
+    if (link.subtree.ptr) wb_ts_subtree_release(subtree_pool, link.subtree);
     if (i == 1) {
       first_predecessor = link.node;
     } else {
@@ -324,7 +324,7 @@ static void stack_node_add_link(
   links[index] = link;
 
   if (link.subtree.ptr) {
-    ts_subtree_retain(link.subtree);
+    wb_ts_subtree_retain(link.subtree);
     node_count += stack__subtree_node_count(link.subtree);
     dynamic_precedence += ts_subtree_dynamic_precedence(link.subtree);
   }
@@ -350,8 +350,8 @@ static bool stack_node__try_merge_link(
     ts_subtree_dynamic_precedence(link.subtree) >
     ts_subtree_dynamic_precedence(existing_link->subtree);
   if (subtree_changed) {
-    ts_subtree_retain(link.subtree);
-    ts_subtree_release(subtree_pool, existing_link->subtree);
+    wb_ts_subtree_retain(link.subtree);
+    wb_ts_subtree_release(subtree_pool, existing_link->subtree);
     stack__invalidate_extra_chains(stack, self);
     existing_link->subtree = link.subtree;
   }
@@ -396,7 +396,7 @@ static void stack_head_delete(
 ) {
   if (self->node) {
     if (self->lookahead_when_paused.subtree.ptr) {
-      ts_subtree_release(subtree_pool, self->lookahead_when_paused.subtree);
+      wb_ts_subtree_release(subtree_pool, self->lookahead_when_paused.subtree);
     }
     if (self->summary) {
       array_delete(self->summary);
@@ -617,9 +617,9 @@ static StackSliceArray stack__iter(
       } else if (should_pop) {
         SubtreeArray subtrees = iterator->subtrees;
         if (!should_stop) {
-          ts_subtree_array_copy(subtrees, &subtrees);
+          wb_ts_subtree_array_copy(subtrees, &subtrees);
         }
-        ts_subtree_array_reverse(&subtrees);
+        wb_ts_subtree_array_reverse(&subtrees);
         ts_stack__add_slice(
           self,
           version,
@@ -630,7 +630,7 @@ static StackSliceArray stack__iter(
 
       if (should_stop) {
         if (!should_pop) {
-          ts_subtree_array_delete(self->subtree_pool, &iterator->subtrees);
+          wb_ts_subtree_array_delete(self->subtree_pool, &iterator->subtrees);
         }
         array_erase(&self->iterators, i);
         i--, size--;
@@ -649,7 +649,7 @@ static StackSliceArray stack__iter(
           StackIterator current_iterator = *array_get(&self->iterators, i);
           array_push(&self->iterators, current_iterator);
           next_iterator = array_back(&self->iterators);
-          if (!compact) ts_subtree_array_copy(next_iterator->subtrees, &next_iterator->subtrees);
+          if (!compact) wb_ts_subtree_array_copy(next_iterator->subtrees, &next_iterator->subtrees);
         }
 
         next_iterator->node = link.node;
@@ -676,7 +676,7 @@ static StackSliceArray stack__iter(
               next_iterator->path = paths.size - 1;
             } else {
               array_push(&next_iterator->subtrees, link.subtree);
-              ts_subtree_retain(link.subtree);
+              wb_ts_subtree_retain(link.subtree);
             }
           }
 
@@ -692,7 +692,7 @@ static StackSliceArray stack__iter(
     if (stop_after_error_path && self->slices.size > 0) {
       // Every path in this accepted error version is invalid; retaining all of them can use quadratic memory.
       for (uint32_t i = 0; i < self->iterators.size; i++) {
-        ts_subtree_array_delete(self->subtree_pool, &array_get(&self->iterators, i)->subtrees);
+        wb_ts_subtree_array_delete(self->subtree_pool, &array_get(&self->iterators, i)->subtrees);
       }
       array_clear(&self->iterators);
       break;
@@ -773,7 +773,7 @@ static SubtreeArray stack__materialize_reduction(
         ReductionPath a = *array_get(paths, left);
         ReductionPath b = *array_get(paths, right);
         if (a.subtree.bits != b.subtree.bits) {
-          comparison = ts_subtree_compare(a.subtree, b.subtree, self->subtree_pool);
+          comparison = wb_ts_subtree_compare(a.subtree, b.subtree, self->subtree_pool);
         }
         left = a.previous;
         right = b.previous;
@@ -787,7 +787,7 @@ static SubtreeArray stack__materialize_reduction(
   while (path_index != UINT32_MAX) {
     ReductionPath path = *array_get(paths, path_index);
     array_push(&subtrees, path.subtree);
-    ts_subtree_retain(path.subtree);
+    wb_ts_subtree_retain(path.subtree);
     path_index = path.previous;
   }
   return subtrees;
@@ -795,28 +795,28 @@ static SubtreeArray stack__materialize_reduction(
 
 static void stack__clear_pop_all(Stack *self) {
   for (uint32_t i = 0; i < self->pop_all_iterators.size; i++) {
-    ts_subtree_array_delete(self->subtree_pool, &array_get(&self->pop_all_iterators, i)->subtrees);
+    wb_ts_subtree_array_delete(self->subtree_pool, &array_get(&self->pop_all_iterators, i)->subtrees);
   }
   array_clear(&self->pop_all_iterators);
   for (uint32_t i = 0; i < self->pop_all_slices.size; i++) {
-    ts_subtree_array_delete(self->subtree_pool, &array_get(&self->pop_all_slices, i)->subtrees);
+    wb_ts_subtree_array_delete(self->subtree_pool, &array_get(&self->pop_all_slices, i)->subtrees);
   }
   array_clear(&self->pop_all_slices);
   self->pop_all_started = false;
 }
 
-Stack *ts_stack_new(SubtreePool *subtree_pool) {
+Stack *wb_ts_stack_new(SubtreePool *subtree_pool) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
   self->subtree_pool = subtree_pool;
   self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, &self->node_pool);
-  ts_stack_clear(self);
+  wb_ts_stack_clear(self);
 
   return self;
 }
 
-void ts_stack_delete(Stack *self) {
+void wb_ts_stack_delete(Stack *self) {
   stack__clear_pop_all(self);
   array_delete(&self->pop_all_iterators);
   array_delete(&self->pop_all_slices);
@@ -839,11 +839,11 @@ void ts_stack_delete(Stack *self) {
   ts_free(self);
 }
 
-uint32_t ts_stack_version_count(const Stack *self) {
+uint32_t wb_ts_stack_version_count(const Stack *self) {
   return self->heads.size;
 }
 
-uint32_t ts_stack_halted_version_count(Stack *self) {
+uint32_t wb_ts_stack_halted_version_count(Stack *self) {
   uint32_t count = 0;
   for (uint32_t i = 0; i < self->heads.size; i++) {
     StackHead *head = array_get(&self->heads, i);
@@ -854,27 +854,27 @@ uint32_t ts_stack_halted_version_count(Stack *self) {
   return count;
 }
 
-TSStateId ts_stack_state(const Stack *self, StackVersion version) {
+TSStateId wb_ts_stack_state(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->state;
 }
 
-Length ts_stack_position(const Stack *self, StackVersion version) {
+Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
 }
 
-bool ts_stack_after_extra(const Stack *self, StackVersion version) {
+bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->after_extra;
 }
 
-uint32_t ts_stack_external_scanner_state_id(const Stack *self, StackVersion version) {
+uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->scanner_state_id;
 }
 
-void ts_stack_set_external_scanner_state_id(Stack *self, StackVersion version, uint32_t state_id) {
+void wb_ts_stack_set_external_scanner_state_id(Stack *self, StackVersion version, uint32_t state_id) {
   array_get(&self->heads, version)->scanner_state_id = state_id;
 }
 
-unsigned ts_stack_error_cost(const Stack *self, StackVersion version) {
+unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version) {
   StackHead *head = array_get(&self->heads, version);
   unsigned result = head->node->error_cost;
   if (
@@ -886,32 +886,32 @@ unsigned ts_stack_error_cost(const Stack *self, StackVersion version) {
   return result;
 }
 
-uint64_t ts_stack_unconfirmed_recovery(const Stack *self, StackVersion version) {
+uint64_t wb_ts_stack_unconfirmed_recovery(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->unconfirmed_recovery;
 }
 
-void ts_stack_set_unconfirmed_recovery(Stack *self, StackVersion version, bool value) {
+void wb_ts_stack_set_unconfirmed_recovery(Stack *self, StackVersion version, bool value) {
   StackHead *head = array_get(&self->heads, version);
   head->unconfirmed_recovery = value ? ++self->recovery_generation : 0;
   head->node_count_at_recovery = head->node->node_count;
 }
 
-unsigned ts_stack_node_count_since_recovery(const Stack *self, StackVersion version) {
+unsigned wb_ts_stack_node_count_since_recovery(const Stack *self, StackVersion version) {
   const StackHead *head = array_get(&self->heads, version);
   return head->node->node_count > head->node_count_at_recovery
     ? head->node->node_count - head->node_count_at_recovery
     : 0;
 }
 
-bool ts_stack_has_unconfirmed_missing_token(const Stack *self, StackVersion version) {
+bool wb_ts_stack_has_unconfirmed_missing_token(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->has_unconfirmed_missing_token;
 }
 
-void ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version, bool value) {
+void wb_ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version, bool value) {
   array_get(&self->heads, version)->has_unconfirmed_missing_token = value;
 }
 
-unsigned ts_stack_node_count_since_error(const Stack *self, StackVersion version) {
+unsigned wb_ts_stack_node_count_since_error(const Stack *self, StackVersion version) {
   StackHead *head = array_get(&self->heads, version);
   if (head->node->node_count < head->node_count_at_last_error) {
     head->node_count_at_last_error = head->node->node_count;
@@ -919,7 +919,7 @@ unsigned ts_stack_node_count_since_error(const Stack *self, StackVersion version
   return head->node->node_count - head->node_count_at_last_error;
 }
 
-void ts_stack_push_recovery(
+void wb_ts_stack_push_recovery(
   Stack *self, StackVersion version, Subtree subtree, TSStateId state,
   const TSLanguage *language
 ) {
@@ -932,8 +932,8 @@ void ts_stack_push_recovery(
          node->inline_link.node->state == state &&
          node->inline_link.subtree.ptr && ts_subtree_extra(node->inline_link.subtree)) {
     Subtree extra = node->inline_link.subtree;
-    ts_subtree_retain(extra);
-    prefix = prefix.ptr ? ts_subtree_new_extra_group(self->subtree_pool, extra, prefix, language) : extra;
+    wb_ts_subtree_retain(extra);
+    prefix = prefix.ptr ? wb_ts_subtree_new_extra_group(self->subtree_pool, extra, prefix, language) : extra;
     node = node->inline_link.node;
     extra_count++;
   }
@@ -941,15 +941,15 @@ void ts_stack_push_recovery(
     StackLink old_link = head->node->inline_link;
     stack_node_retain(node);
     head->node->inline_link = (StackLink) {.node = node, .subtree = prefix};
-    ts_subtree_release(self->subtree_pool, old_link.subtree);
+    wb_ts_subtree_release(self->subtree_pool, old_link.subtree);
     stack_node_release(old_link.node, &self->node_pool, self->subtree_pool);
   } else if (prefix.ptr) {
-    ts_subtree_release(self->subtree_pool, prefix);
+    wb_ts_subtree_release(self->subtree_pool, prefix);
   }
-  ts_stack_push(self, version, subtree, state);
+  wb_ts_stack_push(self, version, subtree, state);
 }
 
-void ts_stack_push(
+void wb_ts_stack_push(
   Stack *self,
   StackVersion version,
   Subtree subtree,
@@ -961,7 +961,7 @@ void ts_stack_push(
   head->node = new_node;
 }
 
-void ts_stack_record_ambiguous_extra(Stack *self) {
+void wb_ts_stack_record_ambiguous_extra(Stack *self) {
   self->has_ambiguous_extras = true;
 }
 
@@ -1002,18 +1002,18 @@ static bool stack__pop_count_on_single_path(Stack *self, StackVersion version, u
     Subtree subtree = node->inline_link.subtree;
     if (!subtree.ptr) continue;
     subtrees.contents[--i] = subtree;
-    ts_subtree_retain(subtree);
+    wb_ts_subtree_retain(subtree);
   }
   ts_stack__add_slice(self, version, node, &subtrees);
   return true;
 }
 
-StackSliceArray ts_stack_pop_count(Stack *self, StackVersion version, uint32_t count) {
+StackSliceArray wb_ts_stack_pop_count(Stack *self, StackVersion version, uint32_t count) {
   if (stack__pop_count_on_single_path(self, version, count)) return self->slices;
   return stack__iter(self, version, pop_count_callback, &count, (int)count, 0, NULL, NULL);
 }
 
-StackSliceArray ts_stack_pop_count_for_reduce(
+StackSliceArray wb_ts_stack_pop_count_for_reduce(
   Stack *self,
   StackVersion version,
   uint32_t count,
@@ -1031,7 +1031,7 @@ static StackNode *stack__recycle_popped_links(Stack *self, StackNode *node, Subt
 
 // Pops `count` non-extra subtrees in place when every popped StackNode is uniquely owned,
 // writing children directly into a newly allocated TreeArena node buffer.
-SubtreeHeapData *ts_stack_pop_count_in_place(
+SubtreeHeapData *wb_ts_stack_pop_count_in_place(
   Stack *self,
   StackVersion version,
   uint32_t count,
@@ -1059,7 +1059,7 @@ SubtreeHeapData *ts_stack_pop_count_in_place(
     trailing_extras->size = trailing_count;
   }
 
-  SubtreeHeapData *data = ts_subtree_pool_alloc_node(self->subtree_pool, child_count);
+  SubtreeHeapData *data = wb_ts_subtree_pool_alloc_node(self->subtree_pool, child_count);
   Subtree *children = (Subtree *)data - child_count;
   StackNode *node = stack__recycle_popped_links(self, head->node, trailing_extras->contents, trailing_count);
   head->node = stack__recycle_popped_links(self, node, children, child_count);
@@ -1090,7 +1090,7 @@ forceinline StackAction pop_error_callback(void *payload, const StackIterator *i
   return StackActionPop | StackActionStop;
 }
 
-SubtreeArray ts_stack_pop_error(Stack *self, StackVersion version) {
+SubtreeArray wb_ts_stack_pop_error(Stack *self, StackVersion version) {
   StackNode *node = array_get(&self->heads, version)->node;
   stack_node_expand_extra_groups(self, node);
   const StackLink *links = stack_node_links_const(node);
@@ -1100,7 +1100,7 @@ SubtreeArray ts_stack_pop_error(Stack *self, StackVersion version) {
       StackSliceArray pop = stack__iter(self, version, pop_error_callback, &found_error, 1, 0, NULL, NULL);
       if (pop.size > 0) {
         ts_assert(pop.size == 1);
-        ts_stack_renumber_version(self, array_get(&pop, 0)->version, version);
+        wb_ts_stack_renumber_version(self, array_get(&pop, 0)->version, version);
         return array_get(&pop, 0)->subtrees;
       }
       break;
@@ -1114,7 +1114,7 @@ forceinline StackAction pop_all_callback(void *payload, const StackIterator *ite
   return iterator->node->link_count == 0 ? StackActionPop : StackActionNone;
 }
 
-bool ts_stack_pop_all(
+bool wb_ts_stack_pop_all(
   Stack *self,
   StackVersion version,
   StackSliceArray *result,
@@ -1169,8 +1169,8 @@ forceinline StackAction summarize_stack_callback(void *payload, const StackItera
   return StackActionNone;
 }
 
-void ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_depth) {
-  StackSummary summary = ts_stack_current_summary(self, version, max_depth);
+void wb_ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_depth) {
+  StackSummary summary = wb_ts_stack_current_summary(self, version, max_depth);
   StackHead *head = array_get(&self->heads, version);
   if (head->summary) {
     array_delete(head->summary);
@@ -1180,7 +1180,7 @@ void ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_dep
   *head->summary = summary;
 }
 
-StackSummary ts_stack_current_summary(Stack *self, StackVersion version, unsigned max_depth) {
+StackSummary wb_ts_stack_current_summary(Stack *self, StackVersion version, unsigned max_depth) {
   StackSummary summary = array_new();
   SummarizeStackSession session = {
     .stack = self,
@@ -1191,15 +1191,15 @@ StackSummary ts_stack_current_summary(Stack *self, StackVersion version, unsigne
   return summary;
 }
 
-StackSummary *ts_stack_get_summary(Stack *self, StackVersion version) {
+StackSummary *wb_ts_stack_get_summary(Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->summary;
 }
 
-int ts_stack_dynamic_precedence(Stack *self, StackVersion version) {
+int wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->dynamic_precedence;
 }
 
-bool ts_stack_has_advanced_since_error(const Stack *self, StackVersion version) {
+bool wb_ts_stack_has_advanced_since_error(const Stack *self, StackVersion version) {
   const StackHead *head = array_get(&self->heads, version);
   const StackNode *node = head->node;
   if (node->error_cost == 0) return true;
@@ -1224,12 +1224,12 @@ bool ts_stack_has_advanced_since_error(const Stack *self, StackVersion version) 
   return false;
 }
 
-void ts_stack_remove_version(Stack *self, StackVersion version) {
+void wb_ts_stack_remove_version(Stack *self, StackVersion version) {
   stack_head_delete(array_get(&self->heads, version), &self->node_pool, self->subtree_pool);
   array_erase(&self->heads, version);
 }
 
-void ts_stack_renumber_version(Stack *self, StackVersion v1, StackVersion v2) {
+void wb_ts_stack_renumber_version(Stack *self, StackVersion v1, StackVersion v2) {
   if (v1 == v2) return;
   ts_assert(v2 < v1);
   ts_assert((uint32_t)v1 < self->heads.size);
@@ -1244,13 +1244,13 @@ void ts_stack_renumber_version(Stack *self, StackVersion v1, StackVersion v2) {
   array_erase(&self->heads, v1);
 }
 
-void ts_stack_swap_versions(Stack *self, StackVersion v1, StackVersion v2) {
+void wb_ts_stack_swap_versions(Stack *self, StackVersion v1, StackVersion v2) {
   StackHead temporary_head = *array_get(&self->heads, v1);
   *array_get(&self->heads, v1) = *array_get(&self->heads, v2);
   *array_get(&self->heads, v2) = temporary_head;
 }
 
-StackVersion ts_stack_copy_version(Stack *self, StackVersion version) {
+StackVersion wb_ts_stack_copy_version(Stack *self, StackVersion version) {
   ts_assert(version < self->heads.size);
   StackHead version_head = *array_get(&self->heads, version);
   array_push(&self->heads, version_head);
@@ -1260,8 +1260,8 @@ StackVersion ts_stack_copy_version(Stack *self, StackVersion version) {
   return self->heads.size - 1;
 }
 
-bool ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
-  if (!ts_stack_can_merge(self, version1, version2)) return false;
+bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
+  if (!wb_ts_stack_can_merge(self, version1, version2)) return false;
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
   stack_node_expand_extra_groups(self, head1->node);
@@ -1274,11 +1274,11 @@ bool ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
   if (head1->node->state == ERROR_STATE) {
     head1->node_count_at_last_error = head1->node->node_count;
   }
-  ts_stack_remove_version(self, version2);
+  wb_ts_stack_remove_version(self, version2);
   return true;
 }
 
-bool ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
+bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
   return
@@ -1291,30 +1291,30 @@ bool ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version
     head1->scanner_state_id == head2->scanner_state_id;
 }
 
-void ts_stack_halt(Stack *self, StackVersion version) {
+void wb_ts_stack_halt(Stack *self, StackVersion version) {
   array_get(&self->heads, version)->status = StackStatusHalted;
 }
 
-void ts_stack_pause(Stack *self, StackVersion version, LookaheadToken lookahead) {
+void wb_ts_stack_pause(Stack *self, StackVersion version, LookaheadToken lookahead) {
   StackHead *head = array_get(&self->heads, version);
   head->status = StackStatusPaused;
   head->lookahead_when_paused = lookahead;
   head->node_count_at_last_error = head->node->node_count;
 }
 
-bool ts_stack_is_active(const Stack *self, StackVersion version) {
+bool wb_ts_stack_is_active(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->status == StackStatusActive;
 }
 
-bool ts_stack_is_halted(const Stack *self, StackVersion version) {
+bool wb_ts_stack_is_halted(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->status == StackStatusHalted;
 }
 
-bool ts_stack_is_paused(const Stack *self, StackVersion version) {
+bool wb_ts_stack_is_paused(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->status == StackStatusPaused;
 }
 
-LookaheadToken ts_stack_resume(Stack *self, StackVersion version) {
+LookaheadToken wb_ts_stack_resume(Stack *self, StackVersion version) {
   StackHead *head = array_get(&self->heads, version);
   ts_assert(head->status == StackStatusPaused);
   LookaheadToken result = head->lookahead_when_paused;
@@ -1323,7 +1323,7 @@ LookaheadToken ts_stack_resume(Stack *self, StackVersion version) {
   return result;
 }
 
-void ts_stack_clear(Stack *self) {
+void wb_ts_stack_clear(Stack *self) {
   stack__clear_pop_all(self);
   self->has_ambiguous_extras = false;
   for (uint32_t i = 0; i < self->extra_chains.size; i++) {
@@ -1344,7 +1344,7 @@ void ts_stack_clear(Stack *self) {
   }));
 }
 
-bool ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *f) {
+bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *f) {
   array_reserve(&self->iterators, 32);
   if (!f) f = stderr;
 
@@ -1368,8 +1368,8 @@ bool ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *f) 
     fprintf(f,
       "label=%u, fontcolor=blue, weight=10000, labeltooltip=\"node_count: %u\nerror_cost: %u",
       i,
-      ts_stack_node_count_since_error(self, i),
-      ts_stack_error_cost(self, i)
+      wb_ts_stack_node_count_since_error(self, i),
+      wb_ts_stack_error_cost(self, i)
     );
 
     if (head->summary) {
@@ -1485,11 +1485,11 @@ static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
       stack__invalidate_extra_chains(stack, node);
       Subtree group = link->subtree;
       const Subtree *children = ts_subtree_children(group);
-      ts_subtree_retain(children[0]);
-      ts_subtree_retain(children[1]);
+      wb_ts_subtree_retain(children[0]);
+      wb_ts_subtree_retain(children[1]);
       link->node = stack_node_new(link->node, children[0], node->state, &stack->node_pool);
       link->subtree = children[1];
-      ts_subtree_release(stack->subtree_pool, group);
+      wb_ts_subtree_release(stack->subtree_pool, group);
     }
   }
 }
