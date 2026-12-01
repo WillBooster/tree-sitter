@@ -5,7 +5,7 @@ use bindgen::{
     callbacks::{ItemInfo, ItemKind, ParseCallbacks},
 };
 
-pub(crate) fn generate(header: &str, rust_version: &str) -> String {
+pub(super) fn generate(header: &str, rust_version: &str) -> String {
     let no_copy = ["TSInput", "TSLanguage", "TSLogger", "TSParser", "TSTree"];
 
     bindgen::Builder::default()
