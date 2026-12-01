@@ -24,38 +24,9 @@
     ts_parser__log(self);                                                                   \
   }
 
-#define LOG_LOOKAHEAD(symbol_name, size)                      \
-  if (self->lexer.logger.log || self->dot_graph_file) {       \
-    char *buf = self->lexer.debug_buffer;                     \
-    const char *symbol = symbol_name;                         \
-    int off = snprintf(                                       \
-      buf,                                                    \
-      TREE_SITTER_SERIALIZATION_BUFFER_SIZE,                  \
-      "lexed_lookahead sym:"                                  \
-    );                                                        \
-    for (                                                     \
-      int i = 0;                                              \
-      symbol[i] != '\0'                                       \
-      && off < TREE_SITTER_SERIALIZATION_BUFFER_SIZE;         \
-      i++                                                     \
-    ) {                                                       \
-      switch (symbol[i]) {                                    \
-      case '\t': buf[off++] = '\\'; buf[off++] = 't'; break;  \
-      case '\n': buf[off++] = '\\'; buf[off++] = 'n'; break;  \
-      case '\v': buf[off++] = '\\'; buf[off++] = 'v'; break;  \
-      case '\f': buf[off++] = '\\'; buf[off++] = 'f'; break;  \
-      case '\r': buf[off++] = '\\'; buf[off++] = 'r'; break;  \
-      case '\\': buf[off++] = '\\'; buf[off++] = '\\'; break; \
-      default:   buf[off++] = symbol[i]; break;               \
-      }                                                       \
-    }                                                         \
-    snprintf(                                                 \
-      buf + off,                                              \
-      TREE_SITTER_SERIALIZATION_BUFFER_SIZE - off,            \
-      ", size:%u",                                            \
-      size                                                    \
-    );                                                        \
-    ts_parser__log(self);                                     \
+#define LOG_LOOKAHEAD(symbol_name, size)                  \
+  if (self->lexer.logger.log || self->dot_graph_file) {   \
+    ts_parser__log_lookahead(self, symbol_name, size);    \
   }
 
 #ifdef __wasm__
@@ -221,6 +192,34 @@ static void ts_parser__log(TSParser *self) {
     }
     fprintf(self->dot_graph_file, "\"\n}\n\n");
   }
+}
+
+static char ts_parser__log_escape(char c) {
+  switch (c) {
+    case '\t': return 't';
+    case '\n': return 'n';
+    case '\v': return 'v';
+    case '\f': return 'f';
+    case '\r': return 'r';
+    case '\\': return '\\';
+    default: return 0;
+  }
+}
+
+static void ts_parser__log_lookahead(TSParser *self, const char *symbol, uint32_t size) {
+  char *buf = self->lexer.debug_buffer;
+  size_t capacity = sizeof(self->lexer.debug_buffer);
+  static const char prefix[] = "lexed_lookahead sym:";
+  size_t off = sizeof(prefix) - 1;
+  memcpy(buf, prefix, off);
+  for (; *symbol; symbol++) {
+    char escape = ts_parser__log_escape(*symbol);
+    if (off + (escape ? 2u : 1u) >= capacity) break;
+    if (escape) buf[off++] = '\\';
+    buf[off++] = escape ? escape : *symbol;
+  }
+  snprintf(buf + off, capacity - off, ", size:%" PRIu32, size);
+  ts_parser__log(self);
 }
 
 static void ts_parser__log_version_limit(
