@@ -154,7 +154,7 @@ static inline uint16_t ts_lex_apply_transition(
   Lexer *self, const TSLexTableView *v, uint16_t act, TSLexerCheckpoint *tags
 );
 
-TS_NOINLINE TSLexTableView *ts_lex_select_view_cold(Lexer *self, const uint16_t *table) {
+TS_NOINLINE TSLexTableView *wb_ts_lex_select_view_cold(Lexer *self, const uint16_t *table) {
   if (self->kw_lex_cache.table == table) return &self->kw_lex_cache;
   TSLexTableView *slot = !self->main_lex_cache.table ? &self->main_lex_cache : &self->kw_lex_cache;
   if (slot->unicode_exc) ts_free(slot->unicode_exc);
@@ -165,7 +165,7 @@ TS_NOINLINE TSLexTableView *ts_lex_select_view_cold(Lexer *self, const uint16_t 
   return slot;
 }
 
-bool ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_state) {
+bool wb_ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_state) {
   if (TS_UNLIKELY(!table)) return false;
   TSLexTableView *v = ts_lex_select_view(self, table);
   if (TS_UNLIKELY(start_state >= v->state_count)) return false;
@@ -348,7 +348,7 @@ static inline void ts_lex_maybe_record_dead_ends(
   uint32_t anchor = has_result ? self->token_end_position.bytes : self->token_start_position.bytes;
   if (TS_UNLIKELY(!self->aborted && !self->logger.log && self->current_position.bytes > anchor &&
                   self->current_position.bytes - anchor > 256u)) {
-    ts_lex_record_dead_ends(self, v, initial_state, initial_pos);
+    wb_ts_lex_record_dead_ends(self, v, initial_state, initial_pos);
   }
 }
 
@@ -365,11 +365,11 @@ static inline bool ts_lex_check_dead_end_hit(
   if (block == *last_block) return false;
   *last_block = block;
   TSLexDeadEndTarget target;
-  if (!ts_lex_lookup_dead_end(self->dead_ends, v->table, state, cur_byte, &target)) {
+  if (!wb_ts_lex_lookup_dead_end(self->dead_ends, v->table, state, cur_byte, &target)) {
     return false;
   }
   if (!has_result) {
-    ts_lexer_goto_dead_end(self, target.pos);
+    wb_ts_lexer_goto_dead_end(self, target.pos);
     if (self->track_columns) {
       self->column_data = target.col;
       self->display_column_data = target.disp;
@@ -548,12 +548,12 @@ static inline void ts_lex_commit_ascii_cursor(
   if (byte_delta == 0) return;
   self->current_position = pos;
   self->advance_count += byte_delta;
-  if (TS_UNLIKELY(self->advance_count >= 64u) && !ts_lexer_flush_operations(self)) return;
+  if (TS_UNLIKELY(self->advance_count >= 64u) && !wb_ts_lexer_flush_operations(self)) return;
   if (TS_LIKELY(!self->has_operation_limit && ptr[0] < 0x80u)) {
     self->data.lookahead = ptr[0];
     self->lookahead_size = 1u;
   } else {
-    ts_lexer_get_lookahead(self);
+    wb_ts_lexer_get_lookahead(self);
   }
 }
 
@@ -566,7 +566,7 @@ static inline void ts_lex_commit_cursor(
 ) {
   self->current_position = pos;
   self->advance_count += advanced;
-  if (self->advance_count >= 64u && !ts_lexer_flush_operations(self)) return;
+  if (self->advance_count >= 64u && !wb_ts_lexer_flush_operations(self)) return;
   if (!self->has_operation_limit) {
     if (self->input.encoding == TSInputEncodingUTF8 && ptr[0] < 0x80u) {
       self->data.lookahead = ptr[0];
@@ -580,7 +580,7 @@ static inline void ts_lex_commit_cursor(
       return;
     }
   }
-  ts_lexer_get_lookahead(self);
+  wb_ts_lexer_get_lookahead(self);
 }
 
 static inline LexFastPos ts_lex_step_one(

@@ -36,15 +36,15 @@ export class Language {
   constructor(internal: Internal, address: number) {
     assertInternal(internal);
     this[0] = address;
-    this.types = new Array<string>(C._ts_language_symbol_count(this[0]));
+    this.types = new Array<string>(C._wb_ts_language_symbol_count(this[0]));
     for (let i = 0, n = this.types.length; i < n; i++) {
-      if (C._ts_language_symbol_type(this[0], i) < 2) {
-        this.types[i] = C.UTF8ToString(C._ts_language_symbol_name(this[0], i));
+      if (C._wb_ts_language_symbol_type(this[0], i) < 2) {
+        this.types[i] = C.UTF8ToString(C._wb_ts_language_symbol_name(this[0], i));
       }
     }
-    this.fields = new Array<string>(C._ts_language_field_count(this[0]) + 1);
+    this.fields = new Array<string>(C._wb_ts_language_field_count(this[0]) + 1);
     for (let i = 0, n = this.fields.length; i < n; i++) {
-      const fieldName = C._ts_language_field_name_for_id(this[0], i);
+      const fieldName = C._wb_ts_language_field_name_for_id(this[0], i);
       if (fieldName !== 0) {
         this.fields[i] = C.UTF8ToString(fieldName);
       } else {
@@ -58,7 +58,7 @@ export class Language {
    * Gets the name of the language.
    */
   get name(): string | null {
-    const ptr = C._ts_language_name(this[0]);
+    const ptr = C._wb_ts_language_name(this[0]);
     if (ptr === 0) return null;
     return C.UTF8ToString(ptr);
   }
@@ -67,7 +67,7 @@ export class Language {
    * Gets the ABI version of the language.
    */
   get abiVersion(): number {
-    return C._ts_language_abi_version(this[0]);
+    return C._wb_ts_language_abi_version(this[0]);
   }
 
   /**
@@ -93,7 +93,7 @@ export class Language {
    * Gets the number of states in the language.
    */
   get stateCount(): number {
-    return C._ts_language_state_count(this[0]);
+    return C._wb_ts_language_state_count(this[0]);
   }
 
   /**
@@ -118,7 +118,7 @@ export class Language {
     const typeLength = C.lengthBytesUTF8(type);
     const typeAddress = C._malloc(typeLength + 1);
     C.stringToUTF8(type, typeAddress, typeLength + 1);
-    const result = C._ts_language_symbol_for_name(this[0], typeAddress, typeLength, named ? 1 : 0);
+    const result = C._wb_ts_language_symbol_for_name(this[0], typeAddress, typeLength, named ? 1 : 0);
     C._free(typeAddress);
     return result || null;
   }
@@ -127,14 +127,14 @@ export class Language {
    * Gets the number of node types in the language.
    */
   get nodeTypeCount(): number {
-    return C._ts_language_symbol_count(this[0]);
+    return C._wb_ts_language_symbol_count(this[0]);
   }
 
   /**
    * Get the node type name for a node type id.
    */
   nodeTypeForId(typeId: number): string | null {
-    const name = C._ts_language_symbol_name(this[0], typeId);
+    const name = C._wb_ts_language_symbol_name(this[0], typeId);
     return name ? C.UTF8ToString(name) : null;
   }
 

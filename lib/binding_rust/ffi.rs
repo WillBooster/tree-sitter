@@ -16,12 +16,14 @@ include!("./bindings.rs");
 #[cfg(unix)]
 #[cfg(feature = "std")]
 unsafe extern "C" {
+    #[link_name = "wb_ts_dup"]
     pub(crate) fn _ts_dup(fd: std::os::raw::c_int) -> std::os::raw::c_int;
 }
 
 #[cfg(windows)]
 #[cfg(feature = "std")]
 unsafe extern "C" {
+    #[link_name = "wb_ts_dup"]
     pub(crate) fn _ts_dup(handle: *mut std::os::raw::c_void) -> std::os::raw::c_int;
 }
 

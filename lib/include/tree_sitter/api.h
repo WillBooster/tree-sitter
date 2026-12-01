@@ -144,17 +144,17 @@ typedef struct TSLanguageMetadata {
 /**
  * Create a new parser.
  */
-TSParser *ts_parser_new(void);
+TSParser *wb_ts_parser_new(void);
 
 /**
  * Delete the parser, freeing all of the memory that it used.
  */
-void ts_parser_delete(TSParser *self);
+void wb_ts_parser_delete(TSParser *self);
 
 /**
  * Get the parser's current language.
  */
-const TSLanguage *ts_parser_language(const TSParser *self);
+const TSLanguage *wb_ts_parser_language(const TSParser *self);
 
 /**
  * Set the language that the parser should use for parsing.
@@ -163,12 +163,12 @@ const TSLanguage *ts_parser_language(const TSParser *self);
  * assigned. True means assignment succeeded. False means the language cannot
  * be used for parsing, or it was generated with an incompatible version of the
  * Tree-sitter CLI. Check whether the language can be used for parsing with
- * [`ts_language_is_parseable`]. Check the language's ABI version using
- * [`ts_language_abi_version`]; this library accepts versions from
+ * [`wb_ts_language_is_parseable`]. Check the language's ABI version using
+ * [`wb_ts_language_abi_version`]; this library accepts versions from
  * [`TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION`] to
  * [`TREE_SITTER_LANGUAGE_VERSION`].
  */
-bool ts_parser_set_language(TSParser *self, const TSLanguage *language);
+bool wb_ts_parser_set_language(TSParser *self, const TSLanguage *language);
 
 /**
  * Set the ranges of text that the parser should include when parsing.
@@ -192,7 +192,7 @@ bool ts_parser_set_language(TSParser *self, const TSLanguage *language);
  * will not be assigned, and this function will return `false`. On success,
  * this function returns `true`
  */
-bool ts_parser_set_included_ranges(
+bool wb_ts_parser_set_included_ranges(
   TSParser *self,
   const TSRange *ranges,
   uint32_t count
@@ -205,7 +205,7 @@ bool ts_parser_set_included_ranges(
  * or write to it. The length of the array will be written to the given
  * `count` pointer.
  */
-const TSRange *ts_parser_included_ranges(
+const TSRange *wb_ts_parser_included_ranges(
   const TSParser *self,
   uint32_t *count
 );
@@ -233,9 +233,9 @@ const TSRange *ts_parser_included_ranges(
  * This function returns a syntax tree on success, and `NULL` on failure. There
  * are two possible reasons for failure:
  * 1. The parser does not have a language assigned. Check for this using the
- *    [`ts_parser_language`] function.
+ *    [`wb_ts_parser_language`] function.
  * 2. Parsing was cancelled due to the progress callback returning true. This callback
- *    is passed in [`ts_parser_parse_with_options`] inside the [`TSParseOptions`] struct.
+ *    is passed in [`wb_ts_parser_parse_with_options`] inside the [`TSParseOptions`] struct.
  *
  * [`read`]: TSInput::read
  * [`payload`]: TSInput::payload
@@ -244,7 +244,7 @@ const TSRange *ts_parser_included_ranges(
  * [`decode`]: TSInput::decode
  * [`code_point`]: TSDecodeFunction::code_point
  */
-TSTree *ts_parser_parse(
+TSTree *wb_ts_parser_parse(
   TSParser *self,
   TSInput input
 );
@@ -252,11 +252,11 @@ TSTree *ts_parser_parse(
 /**
  * Use the parser to parse some source code and create a syntax tree, with some options.
  *
- * See [`ts_parser_parse`] for more details.
+ * See [`wb_ts_parser_parse`] for more details.
  *
  * See [`TSParseOptions`] for more details on the options.
  */
-TSTree* ts_parser_parse_with_options(
+TSTree* wb_ts_parser_parse_with_options(
   TSParser *self,
   TSInput input,
   TSParseOptions parse_options
@@ -264,11 +264,11 @@ TSTree* ts_parser_parse_with_options(
 
 /**
  * Use the parser to parse some source code stored in one contiguous buffer.
- * The first parameter is the same as in the [`ts_parser_parse`] function
+ * The first parameter is the same as in the [`wb_ts_parser_parse`] function
  * above. The second and third parameters indicate the location of the buffer
  * and its length in bytes.
  */
-TSTree *ts_parser_parse_string(
+TSTree *wb_ts_parser_parse_string(
   TSParser *self,
   const char *string,
   uint32_t length
@@ -277,10 +277,10 @@ TSTree *ts_parser_parse_string(
 /**
  * Use the parser to parse some source code stored in one contiguous buffer with
  * a given encoding. The first three parameters work the same as in the
- * [`ts_parser_parse_string`] method above. The final parameter indicates whether
+ * [`wb_ts_parser_parse_string`] method above. The final parameter indicates whether
  * the text is encoded as UTF8 or UTF16.
  */
-TSTree *ts_parser_parse_string_encoding(
+TSTree *wb_ts_parser_parse_string_encoding(
   TSParser *self,
   const char *string,
   uint32_t length,
@@ -292,11 +292,11 @@ TSTree *ts_parser_parse_string_encoding(
  *
  * If the parser previously failed because of the progress callback, then
  * by default, it will resume where it left off on the next call to
- * [`ts_parser_parse`] or other parsing functions. If you don't want to resume,
+ * [`wb_ts_parser_parse`] or other parsing functions. If you don't want to resume,
  * and instead intend to use this parser to parse some other document, you must
- * call [`ts_parser_reset`] first.
+ * call [`wb_ts_parser_reset`] first.
  */
-void ts_parser_reset(TSParser *self);
+void wb_ts_parser_reset(TSParser *self);
 
 /**
  * Set the logger that a parser should use during parsing.
@@ -305,12 +305,12 @@ void ts_parser_reset(TSParser *self);
  * previously assigned, the caller is responsible for releasing any memory
  * owned by the previous logger.
  */
-void ts_parser_set_logger(TSParser *self, TSLogger logger);
+void wb_ts_parser_set_logger(TSParser *self, TSLogger logger);
 
 /**
  * Get the parser's current logger.
  */
-TSLogger ts_parser_logger(const TSParser *self);
+TSLogger wb_ts_parser_logger(const TSParser *self);
 
 /**
  * Set the file descriptor to which the parser should write debugging graphs
@@ -318,7 +318,7 @@ TSLogger ts_parser_logger(const TSParser *self);
  * to pipe these graphs directly to a `dot(1)` process in order to generate
  * SVG output. You can turn off this logging by passing a negative number.
  */
-void ts_parser_print_dot_graphs(TSParser *self, int fd);
+void wb_ts_parser_print_dot_graphs(TSParser *self, int fd);
 
 /******************/
 /* Section - Tree */
@@ -330,23 +330,23 @@ void ts_parser_print_dot_graphs(TSParser *self, int fd);
  * You need to copy a syntax tree in order to use it on more than one thread at
  * a time, as syntax trees are not thread safe.
  */
-TSTree *ts_tree_copy(const TSTree *self);
+TSTree *wb_ts_tree_copy(const TSTree *self);
 
 /**
  * Delete the syntax tree, freeing all of the memory that it used.
  */
-void ts_tree_delete(TSTree *self);
+void wb_ts_tree_delete(TSTree *self);
 
 /**
  * Get the root node of the syntax tree.
  */
-TSNode ts_tree_root_node(const TSTree *self);
+TSNode wb_ts_tree_root_node(const TSTree *self);
 
 /**
  * Get the root node of the syntax tree, but with its position
  * shifted forward by the given offset.
  */
-TSNode ts_tree_root_node_with_offset(
+TSNode wb_ts_tree_root_node_with_offset(
   const TSTree *self,
   uint32_t offset_bytes,
   TSPoint offset_extent
@@ -360,19 +360,19 @@ TSNode ts_tree_root_node_with_offset(
  * that created it. Otherwise, this returns a copy of the language that can be
  * used to inspect the tree but cannot be assigned to a parser.
  */
-const TSLanguage *ts_tree_language(const TSTree *self);
+const TSLanguage *wb_ts_tree_language(const TSTree *self);
 
 /**
  * Get the array of included ranges that was used to parse the syntax tree.
  *
  * The returned pointer must be freed by the caller.
  */
-TSRange *ts_tree_included_ranges(const TSTree *self, uint32_t *length);
+TSRange *wb_ts_tree_included_ranges(const TSTree *self, uint32_t *length);
 
 /**
  * Write a DOT graph describing the syntax tree to the given file.
  */
-void ts_tree_print_dot_graph(const TSTree *self, int file_descriptor);
+void wb_ts_tree_print_dot_graph(const TSTree *self, int file_descriptor);
 
 /******************/
 /* Section - Node */
@@ -381,12 +381,12 @@ void ts_tree_print_dot_graph(const TSTree *self, int file_descriptor);
 /**
  * Get the node's type as a null-terminated string.
  */
-const char *ts_node_type(TSNode self);
+const char *wb_ts_node_type(TSNode self);
 
 /**
  * Get the node's type as a numerical id.
  */
-TSSymbol ts_node_symbol(TSNode self);
+TSSymbol wb_ts_node_symbol(TSNode self);
 
 /**
  * Get the node's language.
@@ -396,39 +396,39 @@ TSSymbol ts_node_symbol(TSNode self);
  * that created its tree. Otherwise, this returns a copy of the language that
  * can be used to inspect the tree but cannot be assigned to a parser.
  */
-const TSLanguage *ts_node_language(TSNode self);
+const TSLanguage *wb_ts_node_language(TSNode self);
 
 /**
  * Get the node's type as it appears in the grammar ignoring aliases as a
  * null-terminated string.
  */
-const char *ts_node_grammar_type(TSNode self);
+const char *wb_ts_node_grammar_type(TSNode self);
 
 /**
  * Get the node's type as a numerical id as it appears in the grammar ignoring
  * aliases.
  */
-TSSymbol ts_node_grammar_symbol(TSNode self);
+TSSymbol wb_ts_node_grammar_symbol(TSNode self);
 
 /**
  * Get the node's start byte.
  */
-uint32_t ts_node_start_byte(TSNode self);
+uint32_t wb_ts_node_start_byte(TSNode self);
 
 /**
  * Get the node's start position in terms of rows and columns.
  */
-TSPoint ts_node_start_point(TSNode self);
+TSPoint wb_ts_node_start_point(TSNode self);
 
 /**
  * Get the node's end byte.
  */
-uint32_t ts_node_end_byte(TSNode self);
+uint32_t wb_ts_node_end_byte(TSNode self);
 
 /**
  * Get the node's end position in terms of rows and columns.
  */
-TSPoint ts_node_end_point(TSNode self);
+TSPoint wb_ts_node_end_point(TSNode self);
 
 /**
  * Get an S-expression representing the node as a string.
@@ -436,99 +436,99 @@ TSPoint ts_node_end_point(TSNode self);
  * This string is allocated with `malloc` and the caller is responsible for
  * freeing it using `free`.
  */
-char *ts_node_string(TSNode self);
+char *wb_ts_node_string(TSNode self);
 
 /**
- * Check if the node is null. Functions like [`ts_node_child`] and
- * [`ts_node_next_sibling`] will return a null node to indicate that no such node
+ * Check if the node is null. Functions like [`wb_ts_node_child`] and
+ * [`wb_ts_node_next_sibling`] will return a null node to indicate that no such node
  * was found.
  */
-bool ts_node_is_null(TSNode self);
+bool wb_ts_node_is_null(TSNode self);
 
 /**
  * Check if the node is *named*. Named nodes correspond to named rules in the
  * grammar, whereas *anonymous* nodes correspond to string literals in the
  * grammar.
  */
-bool ts_node_is_named(TSNode self);
+bool wb_ts_node_is_named(TSNode self);
 
 /**
  * Check if the node is *missing*. Missing nodes are inserted by the parser in
  * order to recover from certain kinds of syntax errors.
  */
-bool ts_node_is_missing(TSNode self);
+bool wb_ts_node_is_missing(TSNode self);
 
 /**
  * Check if the node is *extra*. Extra nodes represent things like comments,
  * which are not required by the grammar, but can appear anywhere.
  */
-bool ts_node_is_extra(TSNode self);
+bool wb_ts_node_is_extra(TSNode self);
 
 /**
  * Check if the node is a syntax error or contains any syntax errors.
  */
-bool ts_node_has_error(TSNode self);
+bool wb_ts_node_has_error(TSNode self);
 
 /**
  * Check if the node is a syntax error.
 */
-bool ts_node_is_error(TSNode self);
+bool wb_ts_node_is_error(TSNode self);
 
 /**
  * Get the node's immediate parent.
- * Prefer [`ts_node_child_with_descendant`] for
+ * Prefer [`wb_ts_node_child_with_descendant`] for
  * iterating over the node's ancestors.
  */
-TSNode ts_node_parent(TSNode self);
+TSNode wb_ts_node_parent(TSNode self);
 
 /**
  * Get the node that contains `descendant`.
  *
  * Note that this can return `descendant` itself.
  */
-TSNode ts_node_child_with_descendant(TSNode self, TSNode descendant);
+TSNode wb_ts_node_child_with_descendant(TSNode self, TSNode descendant);
 
 /**
  * Get the node's child at the given index, where zero represents the first
  * child.
  */
-TSNode ts_node_child(TSNode self, uint32_t child_index);
+TSNode wb_ts_node_child(TSNode self, uint32_t child_index);
 
 /**
  * Get the field name for node's child at the given index, where zero represents
  * the first child. Returns NULL, if no field is found.
  */
-const char *ts_node_field_name_for_child(TSNode self, uint32_t child_index);
+const char *wb_ts_node_field_name_for_child(TSNode self, uint32_t child_index);
 
 /**
  * Get the field name for node's named child at the given index, where zero
  * represents the first named child. Returns NULL, if no field is found.
  */
-const char *ts_node_field_name_for_named_child(TSNode self, uint32_t named_child_index);
+const char *wb_ts_node_field_name_for_named_child(TSNode self, uint32_t named_child_index);
 
 /**
  * Get the node's number of children.
  */
-uint32_t ts_node_child_count(TSNode self);
+uint32_t wb_ts_node_child_count(TSNode self);
 
 /**
  * Get the node's *named* child at the given index.
  *
- * See also [`ts_node_is_named`].
+ * See also [`wb_ts_node_is_named`].
  */
-TSNode ts_node_named_child(TSNode self, uint32_t child_index);
+TSNode wb_ts_node_named_child(TSNode self, uint32_t child_index);
 
 /**
  * Get the node's number of *named* children.
  *
- * See also [`ts_node_is_named`].
+ * See also [`wb_ts_node_is_named`].
  */
-uint32_t ts_node_named_child_count(TSNode self);
+uint32_t wb_ts_node_named_child_count(TSNode self);
 
 /**
  * Get the node's child with the given field name.
  */
-TSNode ts_node_child_by_field_name(
+TSNode wb_ts_node_child_by_field_name(
   TSNode self,
   const char *name,
   uint32_t name_length
@@ -538,55 +538,55 @@ TSNode ts_node_child_by_field_name(
  * Get the node's child with the given numerical field id.
  *
  * You can convert a field name to an id using the
- * [`ts_language_field_id_for_name`] function.
+ * [`wb_ts_language_field_id_for_name`] function.
  */
-TSNode ts_node_child_by_field_id(TSNode self, TSFieldId field_id);
+TSNode wb_ts_node_child_by_field_id(TSNode self, TSFieldId field_id);
 
 /**
  * Get the node's next / previous sibling.
  */
-TSNode ts_node_next_sibling(TSNode self);
-TSNode ts_node_prev_sibling(TSNode self);
+TSNode wb_ts_node_next_sibling(TSNode self);
+TSNode wb_ts_node_prev_sibling(TSNode self);
 
 /**
  * Get the node's next / previous *named* sibling.
  */
-TSNode ts_node_next_named_sibling(TSNode self);
-TSNode ts_node_prev_named_sibling(TSNode self);
+TSNode wb_ts_node_next_named_sibling(TSNode self);
+TSNode wb_ts_node_prev_named_sibling(TSNode self);
 
 /**
  * Get the node's first child that contains or starts after the given byte offset.
  */
-TSNode ts_node_first_child_for_byte(TSNode self, uint32_t byte);
+TSNode wb_ts_node_first_child_for_byte(TSNode self, uint32_t byte);
 
 /**
  * Get the node's first named child that contains or starts after the given byte offset.
  */
-TSNode ts_node_first_named_child_for_byte(TSNode self, uint32_t byte);
+TSNode wb_ts_node_first_named_child_for_byte(TSNode self, uint32_t byte);
 
 /**
  * Get the node's number of descendants, including one for the node itself.
  */
-uint32_t ts_node_descendant_count(TSNode self);
+uint32_t wb_ts_node_descendant_count(TSNode self);
 
 /**
  * Get the smallest node within this node that spans the given range of bytes
  * or (row, column) positions.
  */
-TSNode ts_node_descendant_for_byte_range(TSNode self, uint32_t start, uint32_t end);
-TSNode ts_node_descendant_for_point_range(TSNode self, TSPoint start, TSPoint end);
+TSNode wb_ts_node_descendant_for_byte_range(TSNode self, uint32_t start, uint32_t end);
+TSNode wb_ts_node_descendant_for_point_range(TSNode self, TSPoint start, TSPoint end);
 
 /**
  * Get the smallest named node within this node that spans the given range of
  * bytes or (row, column) positions.
  */
-TSNode ts_node_named_descendant_for_byte_range(TSNode self, uint32_t start, uint32_t end);
-TSNode ts_node_named_descendant_for_point_range(TSNode self, TSPoint start, TSPoint end);
+TSNode wb_ts_node_named_descendant_for_byte_range(TSNode self, uint32_t start, uint32_t end);
+TSNode wb_ts_node_named_descendant_for_point_range(TSNode self, TSPoint start, TSPoint end);
 
 /**
  * Check if two nodes are identical.
  */
-bool ts_node_eq(TSNode self, TSNode other);
+bool wb_ts_node_eq(TSNode self, TSNode other);
 
 /************************/
 /* Section - TreeCursor */
@@ -602,47 +602,47 @@ bool ts_node_eq(TSNode self, TSNode other);
  * Note that the given node is considered the root of the cursor,
  * and the cursor cannot walk outside this node.
  */
-TSTreeCursor ts_tree_cursor_new(TSNode node);
+TSTreeCursor wb_ts_tree_cursor_new(TSNode node);
 
 /**
  * Delete a tree cursor, freeing all of the memory that it used.
  */
-void ts_tree_cursor_delete(TSTreeCursor *self);
+void wb_ts_tree_cursor_delete(TSTreeCursor *self);
 
 /**
  * Re-initialize a tree cursor to start at the original node that the cursor was
  * constructed with.
  */
-void ts_tree_cursor_reset(TSTreeCursor *self, TSNode node);
+void wb_ts_tree_cursor_reset(TSTreeCursor *self, TSNode node);
 
 /**
  * Re-initialize a tree cursor to the same position as another cursor.
  *
- * Unlike [`ts_tree_cursor_reset`], this will not lose parent information and
+ * Unlike [`wb_ts_tree_cursor_reset`], this will not lose parent information and
  * allows reusing already created cursors.
 */
-void ts_tree_cursor_reset_to(TSTreeCursor *dst, const TSTreeCursor *src);
+void wb_ts_tree_cursor_reset_to(TSTreeCursor *dst, const TSTreeCursor *src);
 
 /**
  * Get the tree cursor's current node.
  */
-TSNode ts_tree_cursor_current_node(const TSTreeCursor *self);
+TSNode wb_ts_tree_cursor_current_node(const TSTreeCursor *self);
 
 /**
  * Get the field name of the tree cursor's current node.
  *
  * This returns `NULL` if the current node doesn't have a field.
- * See also [`ts_node_child_by_field_name`].
+ * See also [`wb_ts_node_child_by_field_name`].
  */
-const char *ts_tree_cursor_current_field_name(const TSTreeCursor *self);
+const char *wb_ts_tree_cursor_current_field_name(const TSTreeCursor *self);
 
 /**
  * Get the field id of the tree cursor's current node.
  *
  * This returns zero if the current node doesn't have a field.
- * See also [`ts_node_child_by_field_id`], [`ts_language_field_id_for_name`].
+ * See also [`wb_ts_node_child_by_field_id`], [`wb_ts_language_field_id_for_name`].
  */
-TSFieldId ts_tree_cursor_current_field_id(const TSTreeCursor *self);
+TSFieldId wb_ts_tree_cursor_current_field_id(const TSTreeCursor *self);
 
 /**
  * Move the cursor to the parent of its current node.
@@ -653,7 +653,7 @@ TSFieldId ts_tree_cursor_current_field_id(const TSTreeCursor *self);
  * Note that the node the cursor was constructed with is considered the root
  * of the cursor, and the cursor cannot walk outside this node.
  */
-bool ts_tree_cursor_goto_parent(TSTreeCursor *self);
+bool wb_ts_tree_cursor_goto_parent(TSTreeCursor *self);
 
 /**
  * Move the cursor to the next sibling of its current node.
@@ -664,7 +664,7 @@ bool ts_tree_cursor_goto_parent(TSTreeCursor *self);
  * Note that the node the cursor was constructed with is considered the root
  * of the cursor, and the cursor cannot walk outside this node.
  */
-bool ts_tree_cursor_goto_next_sibling(TSTreeCursor *self);
+bool wb_ts_tree_cursor_goto_next_sibling(TSTreeCursor *self);
 
 /**
  * Move the cursor to the previous sibling of its current node.
@@ -673,13 +673,13 @@ bool ts_tree_cursor_goto_next_sibling(TSTreeCursor *self);
  * there was no previous sibling node.
  *
  * Note, that this function may be slower than
- * [`ts_tree_cursor_goto_next_sibling`] due to how node positions are stored. In
+ * [`wb_ts_tree_cursor_goto_next_sibling`] due to how node positions are stored. In
  * the worst case, this will need to iterate through all the children up to the
  * previous sibling node to recalculate its position. Also note that the node the cursor
  * was constructed with is considered the root of the cursor, and the cursor cannot
  * walk outside this node.
  */
-bool ts_tree_cursor_goto_previous_sibling(TSTreeCursor *self);
+bool wb_ts_tree_cursor_goto_previous_sibling(TSTreeCursor *self);
 
 /**
  * Move the cursor to the first child of its current node.
@@ -687,7 +687,7 @@ bool ts_tree_cursor_goto_previous_sibling(TSTreeCursor *self);
  * This returns `true` if the cursor successfully moved, and returns `false`
  * if there were no children.
  */
-bool ts_tree_cursor_goto_first_child(TSTreeCursor *self);
+bool wb_ts_tree_cursor_goto_first_child(TSTreeCursor *self);
 
 /**
  * Move the cursor to the last child of its current node.
@@ -695,30 +695,30 @@ bool ts_tree_cursor_goto_first_child(TSTreeCursor *self);
  * This returns `true` if the cursor successfully moved, and returns `false` if
  * there were no children.
  *
- * Note that this function may be slower than [`ts_tree_cursor_goto_first_child`]
+ * Note that this function may be slower than [`wb_ts_tree_cursor_goto_first_child`]
  * because it needs to iterate through all the children to compute the child's
  * position.
  */
-bool ts_tree_cursor_goto_last_child(TSTreeCursor *self);
+bool wb_ts_tree_cursor_goto_last_child(TSTreeCursor *self);
 
 /**
  * Move the cursor to the node that is the nth descendant of
  * the original node that the cursor was constructed with, where
  * zero represents the original node itself.
  */
-void ts_tree_cursor_goto_descendant(TSTreeCursor *self, uint32_t goal_descendant_index);
+void wb_ts_tree_cursor_goto_descendant(TSTreeCursor *self, uint32_t goal_descendant_index);
 
 /**
  * Get the index of the cursor's current node out of all of the
  * descendants of the original node that the cursor was constructed with.
  */
-uint32_t ts_tree_cursor_current_descendant_index(const TSTreeCursor *self);
+uint32_t wb_ts_tree_cursor_current_descendant_index(const TSTreeCursor *self);
 
 /**
  * Get the depth of the cursor's current node relative to the original
  * node that the cursor was constructed with.
  */
-uint32_t ts_tree_cursor_current_depth(const TSTreeCursor *self);
+uint32_t wb_ts_tree_cursor_current_depth(const TSTreeCursor *self);
 
 /**
  * Move the cursor to the first child of its current node that contains or starts after
@@ -727,10 +727,10 @@ uint32_t ts_tree_cursor_current_depth(const TSTreeCursor *self);
  * This returns the index of the child node if one was found, and returns -1
  * if no such child was found.
  */
-int64_t ts_tree_cursor_goto_first_child_for_byte(TSTreeCursor *self, uint32_t goal_byte);
-int64_t ts_tree_cursor_goto_first_child_for_point(TSTreeCursor *self, TSPoint goal_point);
+int64_t wb_ts_tree_cursor_goto_first_child_for_byte(TSTreeCursor *self, uint32_t goal_byte);
+int64_t wb_ts_tree_cursor_goto_first_child_for_point(TSTreeCursor *self, TSPoint goal_point);
 
-TSTreeCursor ts_tree_cursor_copy(const TSTreeCursor *cursor);
+TSTreeCursor wb_ts_tree_cursor_copy(const TSTreeCursor *cursor);
 
 /**********************/
 /* Section - Language */
@@ -739,13 +739,13 @@ TSTreeCursor ts_tree_cursor_copy(const TSTreeCursor *cursor);
 /**
  * Get another reference to the given language.
  */
-const TSLanguage *ts_language_copy(const TSLanguage *self);
+const TSLanguage *wb_ts_language_copy(const TSLanguage *self);
 
 /**
  * Free any dynamically-allocated resources for this language, if
  * this is the last reference.
  */
-void ts_language_delete(const TSLanguage *self);
+void wb_ts_language_delete(const TSLanguage *self);
 
 /**
  * Check whether this language can be assigned to a parser.
@@ -756,22 +756,22 @@ void ts_language_delete(const TSLanguage *self);
  * within the same WebAssembly instance that created the tree, because lexer
  * function pointers are local to a WebAssembly instance.
  */
-bool ts_language_is_parseable(const TSLanguage *self);
+bool wb_ts_language_is_parseable(const TSLanguage *self);
 
 /**
  * Get the number of distinct node types in the language.
  */
-uint32_t ts_language_symbol_count(const TSLanguage *self);
+uint32_t wb_ts_language_symbol_count(const TSLanguage *self);
 
 /**
  * Get the number of valid states in this language.
 */
-uint32_t ts_language_state_count(const TSLanguage *self);
+uint32_t wb_ts_language_state_count(const TSLanguage *self);
 
 /**
  * Get the numerical id for the given node type string.
  */
-TSSymbol ts_language_symbol_for_name(
+TSSymbol wb_ts_language_symbol_for_name(
   const TSLanguage *self,
   const char *string,
   uint32_t length,
@@ -781,31 +781,31 @@ TSSymbol ts_language_symbol_for_name(
 /**
  * Get the number of distinct field names in the language.
  */
-uint32_t ts_language_field_count(const TSLanguage *self);
+uint32_t wb_ts_language_field_count(const TSLanguage *self);
 
 /**
  * Get the field name string for the given numerical id.
  */
-const char *ts_language_field_name_for_id(const TSLanguage *self, TSFieldId id);
+const char *wb_ts_language_field_name_for_id(const TSLanguage *self, TSFieldId id);
 
 /**
  * Get the numerical id for the given field name string.
  */
-TSFieldId ts_language_field_id_for_name(const TSLanguage *self, const char *name, uint32_t name_length);
+TSFieldId wb_ts_language_field_id_for_name(const TSLanguage *self, const char *name, uint32_t name_length);
 
 /**
  * Get a list of all supertype symbols for the language. The list is empty
  * for a language with another ABI version.
 */
-const TSSymbol *ts_language_supertypes(const TSLanguage *self, uint32_t *length);
+const TSSymbol *wb_ts_language_supertypes(const TSLanguage *self, uint32_t *length);
 
 /**
  * Get a list of all subtype symbol ids for a given supertype symbol. The
  * list is empty for a language with another ABI version.
  *
- * See [`ts_language_supertypes`] for fetching all supertype symbols.
+ * See [`wb_ts_language_supertypes`] for fetching all supertype symbols.
  */
-const TSSymbol *ts_language_subtypes(
+const TSSymbol *wb_ts_language_subtypes(
   const TSLanguage *self,
   TSSymbol supertype,
   uint32_t *length
@@ -814,24 +814,24 @@ const TSSymbol *ts_language_subtypes(
 /**
  * Get a node type string for the given numerical id.
  */
-const char *ts_language_symbol_name(const TSLanguage *self, TSSymbol symbol);
+const char *wb_ts_language_symbol_name(const TSLanguage *self, TSSymbol symbol);
 
 /**
  * Check whether the given node type id belongs to named nodes, anonymous nodes,
  * or hidden nodes.
  *
- * See also [`ts_node_is_named`]. Hidden nodes are never returned from the API.
+ * See also [`wb_ts_node_is_named`]. Hidden nodes are never returned from the API.
  */
-TSSymbolType ts_language_symbol_type(const TSLanguage *self, TSSymbol symbol);
+TSSymbolType wb_ts_language_symbol_type(const TSLanguage *self, TSSymbol symbol);
 
 /**
  * Get the ABI version number for this language. The library loads only
  * languages whose number is from [`TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION`]
  * to [`TREE_SITTER_LANGUAGE_VERSION`].
  *
- * See also [`ts_parser_set_language`].
+ * See also [`wb_ts_parser_set_language`].
  */
-uint32_t ts_language_abi_version(const TSLanguage *self);
+uint32_t wb_ts_language_abi_version(const TSLanguage *self);
 
 /**
  * Get the metadata for this language. This information is generated by the
@@ -841,13 +841,13 @@ uint32_t ts_language_abi_version(const TSLanguage *self);
  *
  * See also [`TSMetadata`].
  */
-const TSLanguageMetadata *ts_language_metadata(const TSLanguage *self);
+const TSLanguageMetadata *wb_ts_language_metadata(const TSLanguage *self);
 
 /**
  * Get the name of this language. This returns `NULL` for a language with
  * another ABI version.
  */
-const char *ts_language_name(const TSLanguage *self);
+const char *wb_ts_language_name(const TSLanguage *self);
 
 /*************************************/
 /* Section - WebAssembly Integration */
@@ -872,7 +872,7 @@ typedef struct {
 /**
  * Create a Wasm store.
  */
-TSWasmStore *ts_wasm_store_new(
+TSWasmStore *wb_ts_wasm_store_new(
   TSWasmEngine *engine,
   TSWasmError *error
 );
@@ -880,7 +880,7 @@ TSWasmStore *ts_wasm_store_new(
 /**
  * Free the memory associated with the given Wasm store.
  */
-void ts_wasm_store_delete(TSWasmStore *);
+void wb_ts_wasm_store_delete(TSWasmStore *);
 
 /**
  * Create a language from a buffer of Wasm. The resulting language behaves
@@ -889,7 +889,7 @@ void ts_wasm_store_delete(TSWasmStore *);
  * can be used with any Wasm store, it doesn't need to be the same store that
  * was used to originally load it.
  */
-const TSLanguage *ts_wasm_store_load_language(
+const TSLanguage *wb_ts_wasm_store_load_language(
   TSWasmStore *,
   const char *name,
   const char *wasm,
@@ -900,25 +900,25 @@ const TSLanguage *ts_wasm_store_load_language(
 /**
  * Get the number of languages instantiated in the given Wasm store.
  */
-size_t ts_wasm_store_language_count(const TSWasmStore *);
+size_t wb_ts_wasm_store_language_count(const TSWasmStore *);
 
 /**
  * Check if the language came from a Wasm module. If so, then in order to use
  * this language with a Parser, that parser must have a Wasm store assigned.
  */
-bool ts_language_is_wasm(const TSLanguage *);
+bool wb_ts_language_is_wasm(const TSLanguage *);
 
 /**
  * Assign the given Wasm store to the parser. A parser must have a Wasm store
  * in order to use Wasm languages.
  */
-void ts_parser_set_wasm_store(TSParser *, TSWasmStore *);
+void wb_ts_parser_set_wasm_store(TSParser *, TSWasmStore *);
 
 /**
  * Remove the parser's current Wasm store and return it. This returns NULL if
  * the parser doesn't have a Wasm store.
  */
-TSWasmStore *ts_parser_take_wasm_store(TSParser *);
+TSWasmStore *wb_ts_parser_take_wasm_store(TSParser *);
 
 /**********************************/
 /* Section - Global Configuration */
@@ -940,7 +940,7 @@ TSWasmStore *ts_parser_take_wasm_store(TSParser *);
  *  2. The new allocator shares its state with the old one, so it is capable
  *     of freeing memory that was allocated by the old allocator.
  */
-void ts_set_allocator(
+void wb_ts_set_allocator(
   void *(*new_malloc)(size_t),
 	void *(*new_calloc)(size_t, size_t),
 	void *(*new_realloc)(void *, size_t),

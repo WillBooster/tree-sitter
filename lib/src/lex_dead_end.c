@@ -53,15 +53,15 @@ static void ts_lex_insert_dead_slot(
 static void ts_lex_grow_dead_slots(TSLexDeadEndCache *cache);
 static inline uint32_t ts_lex_dead_hash(uint16_t state, uint32_t byte);
 
-void ts_lexer_clear_cache(Lexer *self) {
+void wb_ts_lexer_clear_cache(Lexer *self) {
   if (self->main_lex_cache.unicode_exc) ts_free(self->main_lex_cache.unicode_exc);
   if (self->kw_lex_cache.unicode_exc) ts_free(self->kw_lex_cache.unicode_exc);
   self->main_lex_cache = (TSLexTableView){0};
   self->kw_lex_cache = (TSLexTableView){0};
-  ts_lexer_clear_dead_ends(self);
+  wb_ts_lexer_clear_dead_ends(self);
 }
 
-void ts_lexer_clear_dead_ends(Lexer *self) {
+void wb_ts_lexer_clear_dead_ends(Lexer *self) {
   ts_lex_free_dead_cache(self);
   self->ext_eof_guard = (TSLexExtEofGuard){0};
   memset(self->ext_scan_cache, 0, sizeof(self->ext_scan_cache));
@@ -75,7 +75,7 @@ static void ts_lex_free_dead_cache(Lexer *self) {
   self->dead_ends = NULL;
 }
 
-bool ts_lex_lookup_dead_end(
+bool wb_ts_lex_lookup_dead_end(
   const TSLexDeadEndCache *cache,
   const uint16_t *table,
   uint16_t state,
@@ -97,7 +97,7 @@ bool ts_lex_lookup_dead_end(
   }
 }
 
-TS_NOINLINE void ts_lex_record_dead_ends(
+TS_NOINLINE void wb_ts_lex_record_dead_ends(
   Lexer *self,
   const TSLexTableView *v,
   uint16_t start_state,
@@ -107,7 +107,7 @@ TS_NOINLINE void ts_lex_record_dead_ends(
   ColumnData saved_col = self->column_data;
   ColumnData saved_disp = self->display_column_data;
 
-  ts_lexer_goto_dead_end(self, start_pos);
+  wb_ts_lexer_goto_dead_end(self, start_pos);
   if (self->track_columns && self->start_column_checkpoint.position.bytes == start_pos.bytes) {
     self->column_data = self->start_column_checkpoint.column;
     self->display_column_data = self->start_column_checkpoint.display_column;
@@ -126,7 +126,7 @@ TS_NOINLINE void ts_lex_record_dead_ends(
   }
   ts_free(list.items);
   if (!self->aborted) {
-    ts_lexer_goto_dead_end(self, final_pos);
+    wb_ts_lexer_goto_dead_end(self, final_pos);
     self->column_data = saved_col;
     self->display_column_data = saved_disp;
   }
@@ -173,7 +173,7 @@ static bool ts_lex_sample_dead_block(
   uint32_t cur_byte = self->current_position.bytes;
   uint32_t block = cur_byte >> 6;
   if (block == list->last_block) return false;
-  if (ts_lex_lookup_dead_end(self->dead_ends, v->table, state, cur_byte, cached)) return true;
+  if (wb_ts_lex_lookup_dead_end(self->dead_ends, v->table, state, cur_byte, cached)) return true;
   list->last_block = block;
   ts_lex_push_dead_sample(list, cur_byte, state);
   return false;

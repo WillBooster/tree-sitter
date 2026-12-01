@@ -34,7 +34,7 @@ export function getCallbackText(
 }
 
 const finalizer = newFinalizer((address: number) => {
-  C._ts_tree_delete(address);
+  C._wb_ts_tree_delete(address);
 });
 
 /** A tree that represents the syntactic structure of a source code file. */
@@ -59,14 +59,14 @@ export class Tree {
 
   /** Create a shallow copy of the syntax tree. This is very fast. */
   copy(): Tree {
-    const address = C._ts_tree_copy(this[0]);
+    const address = C._wb_ts_tree_copy(this[0]);
     return new Tree(INTERNAL, address, this.language, this.textSource);
   }
 
   /** Delete the syntax tree, freeing its resources. */
   delete(): void {
     finalizer?.unregister(this);
-    C._ts_tree_delete(this[0]);
+    C._wb_ts_tree_delete(this[0]);
     this[0] = 0;
   }
 

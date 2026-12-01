@@ -6,7 +6,7 @@
 #include "./subtree.h"
 #include "./tree.h"
 
-TSTree *ts_tree_new(
+TSTree *wb_ts_tree_new(
   Subtree root,
   const TSLanguage *language,
   const TSRange *included_ranges,
@@ -16,15 +16,15 @@ TSTree *ts_tree_new(
   TSTree *result = ts_malloc(sizeof(TSTree));
   result->root = root;
   result->arena = arena;
-  result->language = ts_language_copy(language);
+  result->language = wb_ts_language_copy(language);
 #ifdef __wasm__
-  result->language_context_id = ts_language_current_context_id();
+  result->language_context_id = wb_ts_language_current_context_id();
   result->unparseable_language = NULL;
 #endif
   if (
     included_range_count == 1 &&
-    (included_ranges == &TS_DEFAULT_RANGE ||
-     memcmp(included_ranges, &TS_DEFAULT_RANGE, sizeof(TSRange)) == 0)
+    (included_ranges == &wb_ts_default_range ||
+     memcmp(included_ranges, &wb_ts_default_range, sizeof(TSRange)) == 0)
   ) {
     result->included_ranges = NULL;
   } else {
@@ -35,14 +35,14 @@ TSTree *ts_tree_new(
   return result;
 }
 
-TSTree *ts_tree_copy(const TSTree *self) {
+TSTree *wb_ts_tree_copy(const TSTree *self) {
   if (self->arena) {
     atomic_refcount_inc(&self->arena->ref_count);
   }
-  TSTree *result = ts_tree_new(
+  TSTree *result = wb_ts_tree_new(
     self->root,
     self->language,
-    self->included_ranges ? self->included_ranges : &TS_DEFAULT_RANGE,
+    self->included_ranges ? self->included_ranges : &wb_ts_default_range,
     self->included_range_count,
     self->arena
   );
@@ -52,43 +52,43 @@ TSTree *ts_tree_copy(const TSTree *self) {
   return result;
 }
 
-void ts_tree_delete(TSTree *self) {
+void wb_ts_tree_delete(TSTree *self) {
   if (!self) return;
 
   if (self->arena && atomic_refcount_dec_is_last(&self->arena->ref_count)) {
-    ts_tree_arena_slab_free_all(self->arena);
+    wb_ts_tree_arena_slab_free_all(self->arena);
   }
 #ifdef __wasm__
-  ts_language_delete(__atomic_load_n(&self->unparseable_language, __ATOMIC_ACQUIRE));
+  wb_ts_language_delete(__atomic_load_n(&self->unparseable_language, __ATOMIC_ACQUIRE));
 #endif
-  ts_language_delete(self->language);
+  wb_ts_language_delete(self->language);
   ts_free(self->included_ranges);
   ts_free(self);
 }
 
-TSNode ts_tree_root_node(const TSTree *self) {
-  return ts_node_new(self, &self->root, ts_subtree_padding(self->root), 0);
+TSNode wb_ts_tree_root_node(const TSTree *self) {
+  return wb_ts_node_new(self, &self->root, ts_subtree_padding(self->root), 0);
 }
 
-TSNode ts_tree_root_node_with_offset(
+TSNode wb_ts_tree_root_node_with_offset(
   const TSTree *self,
   uint32_t offset_bytes,
   TSPoint offset_extent
 ) {
   Length offset = {offset_bytes, offset_extent};
-  return ts_node_new(self, &self->root, length_add(offset, ts_subtree_padding(self->root)), 0);
+  return wb_ts_node_new(self, &self->root, length_add(offset, ts_subtree_padding(self->root)), 0);
 }
 
-const TSLanguage *ts_tree_language(const TSTree *self) {
+const TSLanguage *wb_ts_tree_language(const TSTree *self) {
 #ifdef __wasm__
-  if (self->language_context_id != ts_language_current_context_id()) {
+  if (self->language_context_id != wb_ts_language_current_context_id()) {
     TSTree *tree = (TSTree *)self;
     const TSLanguage *result = __atomic_load_n(
       &tree->unparseable_language,
       __ATOMIC_ACQUIRE
     );
     if (!result) {
-      const TSLanguage *candidate = ts_language_copy_without_callbacks(self->language);
+      const TSLanguage *candidate = wb_ts_language_copy_without_callbacks(self->language);
       if (__atomic_compare_exchange_n(
         &tree->unparseable_language,
         &result,
@@ -99,7 +99,7 @@ const TSLanguage *ts_tree_language(const TSTree *self) {
       )) {
         result = candidate;
       } else {
-        ts_language_delete(candidate);
+        wb_ts_language_delete(candidate);
       }
     }
     return result;
@@ -108,13 +108,13 @@ const TSLanguage *ts_tree_language(const TSTree *self) {
   return self->language;
 }
 
-TSRange *ts_tree_included_ranges(const TSTree *self, uint32_t *length) {
+TSRange *wb_ts_tree_included_ranges(const TSTree *self, uint32_t *length) {
   *length = self->included_range_count;
   TSRange *ranges = ts_calloc(self->included_range_count, sizeof(TSRange));
   if (self->included_ranges) {
     memcpy(ranges, self->included_ranges, self->included_range_count * sizeof(TSRange));
   } else {
-    ranges[0] = TS_DEFAULT_RANGE;
+    ranges[0] = wb_ts_default_range;
   }
   return ranges;
 }
@@ -124,7 +124,7 @@ TSRange *ts_tree_included_ranges(const TSTree *self, uint32_t *length) {
 #include <io.h>
 #include <windows.h>
 
-int _ts_dup(HANDLE handle) {
+int wb_ts_dup(HANDLE handle) {
   HANDLE dup_handle;
   if (!DuplicateHandle(
     GetCurrentProcess(), handle,
@@ -135,9 +135,9 @@ int _ts_dup(HANDLE handle) {
   return _open_osfhandle((intptr_t)dup_handle, 0);
 }
 
-void ts_tree_print_dot_graph(const TSTree *self, int fd) {
-  FILE *file = _fdopen(_ts_dup((HANDLE)_get_osfhandle(fd)), "a");
-  ts_subtree_print_dot_graph(self->root, self->language, file);
+void wb_ts_tree_print_dot_graph(const TSTree *self, int fd) {
+  FILE *file = _fdopen(wb_ts_dup((HANDLE)_get_osfhandle(fd)), "a");
+  wb_ts_subtree_print_dot_graph(self->root, self->language, file);
   fclose(file);
 }
 
@@ -145,19 +145,19 @@ void ts_tree_print_dot_graph(const TSTree *self, int fd) {
 
 #include <unistd.h>
 
-int _ts_dup(int file_descriptor) {
+int wb_ts_dup(int file_descriptor) {
   return dup(file_descriptor);
 }
 
-void ts_tree_print_dot_graph(const TSTree *self, int file_descriptor) {
-  FILE *file = fdopen(_ts_dup(file_descriptor), "a");
-  ts_subtree_print_dot_graph(self->root, self->language, file);
+void wb_ts_tree_print_dot_graph(const TSTree *self, int file_descriptor) {
+  FILE *file = fdopen(wb_ts_dup(file_descriptor), "a");
+  wb_ts_subtree_print_dot_graph(self->root, self->language, file);
   fclose(file);
 }
 
 #else
 
-void ts_tree_print_dot_graph(const TSTree *self, int file_descriptor) {
+void wb_ts_tree_print_dot_graph(const TSTree *self, int file_descriptor) {
   (void)self;
   (void)file_descriptor;
 }

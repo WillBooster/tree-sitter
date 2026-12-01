@@ -30,7 +30,7 @@
 static const int32_t BYTE_ORDER_MARK = 0xFEFF;
 static const uint32_t LEXER_ADVANCES_PER_OPERATION = 64;
 
-const TSRange TS_DEFAULT_RANGE = {
+const TSRange wb_ts_default_range = {
   .start_point = {0, 0},
   .end_point = {UINT32_MAX, UINT32_MAX},
   .start_byte = 0,
@@ -247,7 +247,7 @@ static void ts_lexer__decode_split_lookahead(
   );
 }
 
-void ts_lexer_get_lookahead(Lexer *self) {
+void wb_ts_lexer_get_lookahead(Lexer *self) {
   uint32_t position_in_chunk = self->current_position.bytes - self->chunk_start;
   uint32_t size = self->chunk_size - position_in_chunk;
 
@@ -433,7 +433,7 @@ static void ts_lexer__advance_position(Lexer *self) {
 static void ts_lexer__do_advance(Lexer *self, bool skip) {
   ts_lexer__advance_position(self);
   self->advance_count++;
-  if (!ts_lexer_flush_operations(self)) return;
+  if (!wb_ts_lexer_flush_operations(self)) return;
 
   const TSRange *current_range = &self->included_ranges[self->current_included_range_index];
   while (
@@ -461,7 +461,7 @@ static void ts_lexer__do_advance(Lexer *self, bool skip) {
     ) {
       ts_lexer__get_chunk(self);
     }
-    ts_lexer_get_lookahead(self);
+    wb_ts_lexer_get_lookahead(self);
   } else {
     ts_lexer__clear_chunk(self);
     self->data.lookahead = '\0';
@@ -601,7 +601,7 @@ static void ts_lexer__advance_units(TSLexer *_self, uint32_t count, uint32_t lin
   }
   self->current_position.bytes += count * stride;
   self->advance_count += count;
-  ts_lexer_get_lookahead(self);
+  wb_ts_lexer_get_lookahead(self);
 }
 
 static void ts_lexer__get_position(const TSLexer *_self, TSLexerPosition *position) {
@@ -685,7 +685,7 @@ static void ts_lexer__replay_columns(Lexer *self, bool display) {
   }
   if (!self->chunk) ts_lexer__get_chunk(self);
   if (!ts_lexer__eof(&self->data)) {
-    ts_lexer_get_lookahead(self);
+    wb_ts_lexer_get_lookahead(self);
     while (self->current_position.bytes < goal_byte && !ts_lexer__eof(&self->data) && self->chunk) {
       ts_lexer__do_advance(self, false);
     }
@@ -744,7 +744,7 @@ static void ts_lexer__log(const TSLexer *_self, const char *fmt, ...) {
   va_end(args);
 }
 
-void ts_lexer_init(Lexer *self) {
+void wb_ts_lexer_init(Lexer *self) {
   *self = (Lexer) {
     .data = {
       // The lexer's methods are stored as struct fields so that generated
@@ -767,34 +767,34 @@ void ts_lexer_init(Lexer *self) {
       .log = ts_lexer__log,
     },
   };
-  ts_lexer_set_included_ranges(self, NULL, 0);
+  wb_ts_lexer_set_included_ranges(self, NULL, 0);
 }
 
-void ts_lexer_delete(Lexer *self) {
-  ts_lexer_clear_cache(self);
-  if (self->included_ranges != &TS_DEFAULT_RANGE) ts_free((void *)self->included_ranges);
+void wb_ts_lexer_delete(Lexer *self) {
+  wb_ts_lexer_clear_cache(self);
+  if (self->included_ranges != &wb_ts_default_range) ts_free((void *)self->included_ranges);
 }
 
-void ts_lexer_set_input(Lexer *self, TSInput input) {
-  ts_lexer_clear_dead_ends(self);
+void wb_ts_lexer_set_input(Lexer *self, TSInput input) {
+  wb_ts_lexer_clear_dead_ends(self);
   self->input = input;
   self->ascii_stride =
     input.encoding == TSInputEncodingUTF8 ? 1 :
     input.encoding == TSInputEncodingUTF16LE || input.encoding == TSInputEncodingUTF16BE ? 2 : 0;
-  self->track_columns = self->included_ranges != &TS_DEFAULT_RANGE;
+  self->track_columns = self->included_ranges != &wb_ts_default_range;
   ts_lexer__select_advance(self);
   ts_lexer__clear_column_checkpoints(self);
   ts_lexer__clear_chunk(self);
   ts_lexer_goto(self, self->current_position);
 }
 
-void ts_lexer_set_logger(Lexer *self, TSLogger logger) {
+void wb_ts_lexer_set_logger(Lexer *self, TSLogger logger) {
   self->logger = logger;
   ts_lexer__select_advance(self);
   ts_lexer__update_ascii_limit(self);
 }
 
-void ts_lexer_set_progress_callback(
+void wb_ts_lexer_set_progress_callback(
   Lexer *self,
   bool (*check_progress)(void *payload, unsigned operations),
   void *payload
@@ -803,21 +803,21 @@ void ts_lexer_set_progress_callback(
   self->progress_payload = payload;
 }
 
-void ts_lexer_reset(Lexer *self, Length position) {
+void wb_ts_lexer_reset(Lexer *self, Length position) {
   if (position.bytes != self->current_position.bytes) {
     ts_lexer_goto(self, position);
   }
 }
 
-void ts_lexer_goto_dead_end(Lexer *self, Length position) {
-  ts_lexer_reset(self, position);
+void wb_ts_lexer_goto_dead_end(Lexer *self, Length position) {
+  wb_ts_lexer_reset(self, position);
   if (!ts_lexer__eof(&self->data)) {
     if (!self->chunk_size) ts_lexer__get_chunk(self);
-    if (!self->lookahead_size) ts_lexer_get_lookahead(self);
+    if (!self->lookahead_size) wb_ts_lexer_get_lookahead(self);
   }
 }
 
-void ts_lexer_start(Lexer *self) {
+void wb_ts_lexer_start(Lexer *self) {
   self->token_start_position = self->current_position;
   self->token_end_position = LENGTH_UNDEFINED;
   self->marked_start_position = LENGTH_UNDEFINED;
@@ -827,7 +827,7 @@ void ts_lexer_start(Lexer *self) {
   self->token_has_decode_error = false;
   if (!ts_lexer__eof(&self->data)) {
     if (!self->chunk_size) ts_lexer__get_chunk(self);
-    if (!self->lookahead_size) ts_lexer_get_lookahead(self);
+    if (!self->lookahead_size) wb_ts_lexer_get_lookahead(self);
     if (self->current_position.bytes == 0) {
       if (self->data.lookahead == BYTE_ORDER_MARK) {
         ts_lexer__advance_slow(self, true);
@@ -841,8 +841,8 @@ void ts_lexer_start(Lexer *self) {
   }
 }
 
-void ts_lexer_finish(Lexer *self) {
-  if (!self->has_operation_limit) ts_lexer_flush_operations(self);
+void wb_ts_lexer_finish(Lexer *self) {
+  if (!self->has_operation_limit) wb_ts_lexer_flush_operations(self);
   if (!length_is_undefined(self->marked_start_position)) {
     self->token_start_position = self->marked_start_position;
   }
@@ -852,7 +852,7 @@ void ts_lexer_finish(Lexer *self) {
   }
 }
 
-bool ts_lexer_flush_operations(Lexer *self) {
+bool wb_ts_lexer_flush_operations(Lexer *self) {
   if (self->advance_count < LEXER_ADVANCES_PER_OPERATION) return true;
   unsigned operations = self->advance_count / LEXER_ADVANCES_PER_OPERATION;
   self->advance_count %= LEXER_ADVANCES_PER_OPERATION;
@@ -867,7 +867,7 @@ bool ts_lexer_flush_operations(Lexer *self) {
   return false;
 }
 
-void ts_lexer_mark_end(Lexer *self) {
+void wb_ts_lexer_mark_end(Lexer *self) {
   ts_lexer__mark_end(&self->data);
 }
 
@@ -882,40 +882,40 @@ static bool ts_lexer__ranges_are_valid(const TSRange *ranges, uint32_t count) {
   return true;
 }
 
-bool ts_lexer_set_included_ranges(
+bool wb_ts_lexer_set_included_ranges(
   Lexer *self,
   const TSRange *ranges,
   uint32_t count
 ) {
   if (count == 0 || !ranges) {
-    ranges = &TS_DEFAULT_RANGE;
+    ranges = &wb_ts_default_range;
     count = 1;
   } else if (!ts_lexer__ranges_are_valid(ranges, count)) {
     return false;
   }
 
-  if (count == 1 && (ranges == &TS_DEFAULT_RANGE || memcmp(ranges, &TS_DEFAULT_RANGE, sizeof(TSRange)) == 0)) {
-    if (self->included_ranges != &TS_DEFAULT_RANGE) {
+  if (count == 1 && (ranges == &wb_ts_default_range || memcmp(ranges, &wb_ts_default_range, sizeof(TSRange)) == 0)) {
+    if (self->included_ranges != &wb_ts_default_range) {
       ts_free((void *)self->included_ranges);
-      self->included_ranges = &TS_DEFAULT_RANGE;
+      self->included_ranges = &wb_ts_default_range;
     }
   } else {
     size_t size = count * sizeof(TSRange);
-    TSRange *allocated = self->included_ranges == &TS_DEFAULT_RANGE
+    TSRange *allocated = self->included_ranges == &wb_ts_default_range
       ? ts_malloc(size)
       : ts_realloc((void *)self->included_ranges, size);
     memcpy(allocated, ranges, size);
     self->included_ranges = allocated;
   }
   self->included_range_count = count;
-  self->track_columns = self->included_ranges != &TS_DEFAULT_RANGE;
-  ts_lexer_clear_dead_ends(self);
+  self->track_columns = self->included_ranges != &wb_ts_default_range;
+  wb_ts_lexer_clear_dead_ends(self);
   ts_lexer__clear_column_checkpoints(self);
   ts_lexer_goto(self, self->current_position);
   return true;
 }
 
-const TSRange *ts_lexer_included_ranges(const Lexer *self, uint32_t *count) {
+const TSRange *wb_ts_lexer_included_ranges(const Lexer *self, uint32_t *count) {
   *count = self->included_range_count;
   return self->included_ranges;
 }

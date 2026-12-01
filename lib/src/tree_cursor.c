@@ -166,27 +166,27 @@ static inline bool ts_tree_cursor_child_is_visible(
 
 // TSTreeCursor - lifecycle
 
-TSTreeCursor ts_tree_cursor_new(TSNode node) {
+TSTreeCursor wb_ts_tree_cursor_new(TSNode node) {
   TreeCursor cursor = {0};
-  ts_tree_cursor_init(&cursor, node);
+  wb_ts_tree_cursor_init(&cursor, node);
   TSTreeCursor self = {0};
   memcpy(&self, &cursor, sizeof(cursor));
   return self;
 }
 
-void ts_tree_cursor_reset(TSTreeCursor *_self, TSNode node) {
-  ts_tree_cursor_init((TreeCursor *)_self, node);
+void wb_ts_tree_cursor_reset(TSTreeCursor *_self, TSNode node) {
+  wb_ts_tree_cursor_init((TreeCursor *)_self, node);
 }
 
-void ts_tree_cursor_init(TreeCursor *self, TSNode node) {
+void wb_ts_tree_cursor_init(TreeCursor *self, TSNode node) {
   self->tree = node.tree;
   self->root_alias_symbol = node.context[3];
   array_clear(&self->stack);
   array_push(&self->stack, ((TreeCursorEntry) {
     .subtree = (const Subtree *)node.id,
     .position = {
-      ts_node_start_byte(node),
-      ts_node_start_point(node)
+      wb_ts_node_start_byte(node),
+      wb_ts_node_start_point(node)
     },
     .child_index = 0,
     .structural_child_index = 0,
@@ -194,14 +194,14 @@ void ts_tree_cursor_init(TreeCursor *self, TSNode node) {
   }));
 }
 
-void ts_tree_cursor_delete(TSTreeCursor *_self) {
+void wb_ts_tree_cursor_delete(TSTreeCursor *_self) {
   TreeCursor *self = (TreeCursor *)_self;
   array_delete(&self->stack);
 }
 
 // TSTreeCursor - walking the tree
 
-TreeCursorStep ts_tree_cursor_goto_first_child_internal(TSTreeCursor *_self) {
+TreeCursorStep wb_ts_tree_cursor_goto_first_child_internal(TSTreeCursor *_self) {
   TreeCursor *self = (TreeCursor *)_self;
   bool visible;
   TreeCursorEntry entry;
@@ -219,9 +219,9 @@ TreeCursorStep ts_tree_cursor_goto_first_child_internal(TSTreeCursor *_self) {
   return TreeCursorStepNone;
 }
 
-bool ts_tree_cursor_goto_first_child(TSTreeCursor *self) {
+bool wb_ts_tree_cursor_goto_first_child(TSTreeCursor *self) {
   for (;;) {
-    switch (ts_tree_cursor_goto_first_child_internal(self)) {
+    switch (wb_ts_tree_cursor_goto_first_child_internal(self)) {
       case TreeCursorStepHidden:
         continue;
       case TreeCursorStepVisible:
@@ -232,7 +232,7 @@ bool ts_tree_cursor_goto_first_child(TSTreeCursor *self) {
   }
 }
 
-TreeCursorStep ts_tree_cursor_goto_last_child_internal(TSTreeCursor *_self) {
+TreeCursorStep wb_ts_tree_cursor_goto_last_child_internal(TSTreeCursor *_self) {
   TreeCursor *self = (TreeCursor *)_self;
   bool visible;
   TreeCursorEntry entry;
@@ -259,9 +259,9 @@ TreeCursorStep ts_tree_cursor_goto_last_child_internal(TSTreeCursor *_self) {
   return TreeCursorStepNone;
 }
 
-bool ts_tree_cursor_goto_last_child(TSTreeCursor *self) {
+bool wb_ts_tree_cursor_goto_last_child(TSTreeCursor *self) {
   for (;;) {
-    switch (ts_tree_cursor_goto_last_child_internal(self)) {
+    switch (wb_ts_tree_cursor_goto_last_child_internal(self)) {
       case TreeCursorStepHidden:
         continue;
       case TreeCursorStepVisible:
@@ -272,6 +272,7 @@ bool ts_tree_cursor_goto_last_child(TSTreeCursor *self) {
   }
 }
 
+// code-gauge-allow functionCognitiveComplexity -- descends hidden children to find the first visible child for the goal
 static inline int64_t ts_tree_cursor_goto_first_child_for_byte_and_point(
   TSTreeCursor *_self,
   uint32_t goal_byte,
@@ -314,15 +315,15 @@ static inline int64_t ts_tree_cursor_goto_first_child_for_byte_and_point(
   return -1;
 }
 
-int64_t ts_tree_cursor_goto_first_child_for_byte(TSTreeCursor *self, uint32_t goal_byte) {
+int64_t wb_ts_tree_cursor_goto_first_child_for_byte(TSTreeCursor *self, uint32_t goal_byte) {
   return ts_tree_cursor_goto_first_child_for_byte_and_point(self, goal_byte, POINT_ZERO);
 }
 
-int64_t ts_tree_cursor_goto_first_child_for_point(TSTreeCursor *self, TSPoint goal_point) {
+int64_t wb_ts_tree_cursor_goto_first_child_for_point(TSTreeCursor *self, TSPoint goal_point) {
   return ts_tree_cursor_goto_first_child_for_byte_and_point(self, 0, goal_point);
 }
 
-TreeCursorStep ts_tree_cursor_goto_sibling_internal(
+TreeCursorStep wb_ts_tree_cursor_goto_sibling_internal(
   TSTreeCursor *_self,
   bool (*advance)(CursorChildIterator *, TreeCursorEntry *, bool *)
 ) {
@@ -358,14 +359,14 @@ TreeCursorStep ts_tree_cursor_goto_sibling_internal(
   return TreeCursorStepNone;
 }
 
-TreeCursorStep ts_tree_cursor_goto_next_sibling_internal(TSTreeCursor *_self) {
-  return ts_tree_cursor_goto_sibling_internal(_self, ts_tree_cursor_child_iterator_next);
+TreeCursorStep wb_ts_tree_cursor_goto_next_sibling_internal(TSTreeCursor *_self) {
+  return wb_ts_tree_cursor_goto_sibling_internal(_self, ts_tree_cursor_child_iterator_next);
 }
 
-bool ts_tree_cursor_goto_next_sibling(TSTreeCursor *self) {
-  switch (ts_tree_cursor_goto_next_sibling_internal(self)) {
+bool wb_ts_tree_cursor_goto_next_sibling(TSTreeCursor *self) {
+  switch (wb_ts_tree_cursor_goto_next_sibling_internal(self)) {
     case TreeCursorStepHidden:
-      ts_tree_cursor_goto_first_child(self);
+      wb_ts_tree_cursor_goto_first_child(self);
       return true;
     case TreeCursorStepVisible:
       return true;
@@ -374,13 +375,13 @@ bool ts_tree_cursor_goto_next_sibling(TSTreeCursor *self) {
   }
 }
 
-TreeCursorStep ts_tree_cursor_goto_previous_sibling_internal(TSTreeCursor *_self) {
+TreeCursorStep wb_ts_tree_cursor_goto_previous_sibling_internal(TSTreeCursor *_self) {
   // since subtracting across row loses column information, we may have to
   // restore it
   TreeCursor *self = (TreeCursor *)_self;
 
   // for that, save current position before traversing
-  TreeCursorStep step = ts_tree_cursor_goto_sibling_internal(
+  TreeCursorStep step = wb_ts_tree_cursor_goto_sibling_internal(
       _self, ts_tree_cursor_child_iterator_previous);
   if (step == TreeCursorStepNone)
     return step;
@@ -409,10 +410,10 @@ TreeCursorStep ts_tree_cursor_goto_previous_sibling_internal(TSTreeCursor *_self
   return step;
 }
 
-bool ts_tree_cursor_goto_previous_sibling(TSTreeCursor *self) {
-  switch (ts_tree_cursor_goto_previous_sibling_internal(self)) {
+bool wb_ts_tree_cursor_goto_previous_sibling(TSTreeCursor *self) {
+  switch (wb_ts_tree_cursor_goto_previous_sibling_internal(self)) {
     case TreeCursorStepHidden:
-      ts_tree_cursor_goto_last_child(self);
+      wb_ts_tree_cursor_goto_last_child(self);
       return true;
     case TreeCursorStepVisible:
       return true;
@@ -421,7 +422,7 @@ bool ts_tree_cursor_goto_previous_sibling(TSTreeCursor *self) {
   }
 }
 
-bool ts_tree_cursor_goto_parent(TSTreeCursor *_self) {
+bool wb_ts_tree_cursor_goto_parent(TSTreeCursor *_self) {
   TreeCursor *self = (TreeCursor *)_self;
   for (unsigned i = self->stack.size - 2; i + 1 > 0; i--) {
     if (ts_tree_cursor_is_entry_visible(self, i)) {
@@ -432,7 +433,8 @@ bool ts_tree_cursor_goto_parent(TSTreeCursor *_self) {
   return false;
 }
 
-void ts_tree_cursor_goto_descendant(
+// code-gauge-allow functionCognitiveComplexity -- ascends to the containing subtree before descending by visible indices
+void wb_ts_tree_cursor_goto_descendant(
   TSTreeCursor *_self,
   uint32_t goal_descendant_index
 ) {
@@ -483,13 +485,13 @@ void ts_tree_cursor_goto_descendant(
   } while (did_descend);
 }
 
-uint32_t ts_tree_cursor_current_descendant_index(const TSTreeCursor *_self) {
+uint32_t wb_ts_tree_cursor_current_descendant_index(const TSTreeCursor *_self) {
   const TreeCursor *self = (const TreeCursor *)_self;
   TreeCursorEntry *last_entry = array_back(&self->stack);
   return last_entry->descendant_index;
 }
 
-TSNode ts_tree_cursor_current_node(const TSTreeCursor *_self) {
+TSNode wb_ts_tree_cursor_current_node(const TSTreeCursor *_self) {
   const TreeCursor *self = (const TreeCursor *)_self;
   TreeCursorEntry *last_entry = array_back(&self->stack);
   bool is_extra = ts_subtree_extra(*last_entry->subtree);
@@ -502,7 +504,7 @@ TSNode ts_tree_cursor_current_node(const TSTreeCursor *_self) {
       last_entry->structural_child_index
     );
   }
-  return ts_node_new(
+  return wb_ts_node_new(
     self->tree,
     last_entry->subtree,
     last_entry->position,
@@ -510,7 +512,7 @@ TSNode ts_tree_cursor_current_node(const TSTreeCursor *_self) {
   );
 }
 
-uint32_t ts_tree_cursor_current_depth(const TSTreeCursor *_self) {
+uint32_t wb_ts_tree_cursor_current_depth(const TSTreeCursor *_self) {
   const TreeCursor *self = (const TreeCursor *)_self;
   uint32_t depth = 0;
   for (unsigned i = 1; i < self->stack.size; i++) {
@@ -521,7 +523,7 @@ uint32_t ts_tree_cursor_current_depth(const TSTreeCursor *_self) {
   return depth;
 }
 
-TSNode ts_tree_cursor_parent_node(const TSTreeCursor *_self) {
+TSNode wb_ts_tree_cursor_parent_node(const TSTreeCursor *_self) {
   const TreeCursor *self = (const TreeCursor *)_self;
   for (int i = (int)self->stack.size - 2; i >= 0; i--) {
     TreeCursorEntry *entry = array_get(&self->stack, i);
@@ -540,7 +542,7 @@ TSNode ts_tree_cursor_parent_node(const TSTreeCursor *_self) {
       is_visible = (alias_symbol != 0) || ts_subtree_visible(*entry->subtree);
     }
     if (is_visible) {
-      return ts_node_new(
+      return wb_ts_node_new(
         self->tree,
         entry->subtree,
         entry->position,
@@ -548,10 +550,10 @@ TSNode ts_tree_cursor_parent_node(const TSTreeCursor *_self) {
       );
     }
   }
-  return ts_node_new(NULL, NULL, length_zero(), 0);
+  return wb_ts_node_new(NULL, NULL, length_zero(), 0);
 }
 
-TSFieldId ts_tree_cursor_current_field_id(const TSTreeCursor *_self) {
+TSFieldId wb_ts_tree_cursor_current_field_id(const TSTreeCursor *_self) {
   const TreeCursor *self = (const TreeCursor *)_self;
 
   // Walk up the tree, visiting the current node and its invisible ancestors.
@@ -582,17 +584,17 @@ TSFieldId ts_tree_cursor_current_field_id(const TSTreeCursor *_self) {
   return 0;
 }
 
-const char *ts_tree_cursor_current_field_name(const TSTreeCursor *_self) {
-  TSFieldId id = ts_tree_cursor_current_field_id(_self);
+const char *wb_ts_tree_cursor_current_field_name(const TSTreeCursor *_self) {
+  TSFieldId id = wb_ts_tree_cursor_current_field_id(_self);
   if (id) {
     const TreeCursor *self = (const TreeCursor *)_self;
-    return ts_language_field_name_for_id(self->tree->language, id);
+    return wb_ts_language_field_name_for_id(self->tree->language, id);
   } else {
     return NULL;
   }
 }
 
-TSTreeCursor ts_tree_cursor_copy(const TSTreeCursor *_cursor) {
+TSTreeCursor wb_ts_tree_cursor_copy(const TSTreeCursor *_cursor) {
   const TreeCursor *cursor = (const TreeCursor *)_cursor;
   TreeCursor copy = {0};
   copy.tree = cursor->tree;
@@ -604,7 +606,7 @@ TSTreeCursor ts_tree_cursor_copy(const TSTreeCursor *_cursor) {
   return res;
 }
 
-void ts_tree_cursor_reset_to(TSTreeCursor *_dst, const TSTreeCursor *_src) {
+void wb_ts_tree_cursor_reset_to(TSTreeCursor *_dst, const TSTreeCursor *_src) {
   const TreeCursor *cursor = (const TreeCursor *)_src;
   TreeCursor *copy = (TreeCursor *)_dst;
   if (copy == cursor) return;
