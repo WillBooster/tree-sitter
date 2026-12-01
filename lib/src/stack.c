@@ -27,7 +27,6 @@ typedef struct {
   Subtree subtree;
 } StackLink;
 
-// Fits within a single 64-byte cache line on 64-bit targets.
 struct StackNode {
   Length position;
   uint32_t ref_count;
@@ -38,21 +37,22 @@ struct StackNode {
   uint8_t link_count;
   bool after_extra;
   union {
-    StackLink inline_links[2];
+    StackLink inline_link;
     StackLink *overflow_links;
+    StackNode *next_free;
   };
 };
 
 #if TS_PTR_SIZE == 64
-_Static_assert(sizeof(StackNode) == 64, "StackNode must fit in a 64-byte cache line");
+_Static_assert(sizeof(StackNode) == 48, "a single-link stack node must fit in 48 bytes");
 #endif
 
 forceinline StackLink *stack_node_links(StackNode *self) {
-  return self->link_count > 2 ? self->overflow_links : self->inline_links;
+  return self->link_count > 1 ? self->overflow_links : &self->inline_link;
 }
 
 forceinline const StackLink *stack_node_links_const(const StackNode *self) {
-  return self->link_count > 2 ? self->overflow_links : self->inline_links;
+  return self->link_count > 1 ? self->overflow_links : &self->inline_link;
 }
 
 typedef struct {
@@ -68,7 +68,10 @@ typedef struct {
   uint32_t path;
 } StackIterator;
 
-typedef Array(StackNode *) StackNodeArray;
+typedef struct {
+  StackNode *head;
+  unsigned size;
+} StackNodePool;
 
 typedef struct {
   StackNode *start;
@@ -125,7 +128,7 @@ struct Stack {
   Array(StackIterator) pop_all_iterators;
   StackSliceArray pop_all_slices;
   bool pop_all_started;
-  StackNodeArray node_pool;
+  StackNodePool node_pool;
   StackNode *base_node;
   SubtreePool *subtree_pool;
   uint64_t recovery_generation;
@@ -149,12 +152,14 @@ static void stack_node_retain(StackNode *self) {
   ts_assert(self->ref_count != 0);
 }
 
+static inline void stack_node_recycle(StackNodePool *pool, StackNode *node);
+
 static void stack_node_release(
   StackNode *self,
-  StackNodeArray *pool,
+  StackNodePool *pool,
   SubtreePool *subtree_pool
 ) {
-  StackNodeArray pending = array_new();
+  Array(StackNode *) pending = array_new();
 recur:
   ts_assert(self->ref_count != 0);
   if (--self->ref_count > 0) goto next;
@@ -170,12 +175,8 @@ recur:
       array_push(&pending, link.node);
     }
   }
-  if (self->link_count > 2) ts_free(self->overflow_links);
-  if (pool->size < MAX_NODE_POOL_SIZE) {
-    array_push(pool, self);
-  } else {
-    ts_free(self);
-  }
+  if (self->link_count > 1) ts_free(self->overflow_links);
+  stack_node_recycle(pool, self);
   if (first_predecessor) {
     self = first_predecessor;
     goto recur;
@@ -187,6 +188,16 @@ next:
     goto recur;
   }
   array_delete(&pending);
+}
+
+static inline void stack_node_recycle(StackNodePool *pool, StackNode *node) {
+  if (pool->size < MAX_NODE_POOL_SIZE) {
+    node->next_free = pool->head;
+    pool->head = node;
+    pool->size++;
+  } else {
+    ts_free(node);
+  }
 }
 
 /// Get the number of nodes in the subtree, for the purpose of measuring
@@ -207,17 +218,22 @@ static StackNode *stack_node_new(
   StackNode *previous_node,
   Subtree subtree,
   TSStateId state,
-  StackNodeArray *pool
+  StackNodePool *pool
 ) {
-  StackNode *node = pool->size > 0 ? array_pop(pool) : ts_malloc(sizeof(StackNode));
+  StackNode *node = pool->head;
+  if (node) {
+    pool->head = node->next_free;
+    pool->size--;
+  } else {
+    node = ts_malloc(sizeof(StackNode));
+  }
   if (!previous_node) {
-    memset(node, 0, offsetof(StackNode, inline_links));
+    memset(node, 0, offsetof(StackNode, inline_link));
     node->ref_count = 1;
     node->state = state;
     return node;
   }
 
-  bool is_extra = subtree.ptr && ts_subtree_extra(subtree);
   node->position = previous_node->position;
   node->ref_count = 1;
   node->error_cost = previous_node->error_cost;
@@ -226,14 +242,15 @@ static StackNode *stack_node_new(
   node->state = state;
   node->link_count = 1;
   node->after_extra = previous_node->after_extra;
-  node->inline_links[0] = (StackLink) {.node = previous_node, .subtree = subtree};
+  node->inline_link = (StackLink) {.node = previous_node, .subtree = subtree};
 
   if (subtree.ptr) {
-    if (is_extra || ts_subtree_total_bytes(subtree) || ts_subtree_has_external_tokens(subtree)) {
+    Length size = ts_subtree_total_size(subtree);
+    if (size.bytes || ts_subtree_extra(subtree) || ts_subtree_has_external_tokens(subtree)) {
       node->after_extra = ts_subtree_trailing_extra(subtree);
     }
     node->error_cost += ts_subtree_error_cost(subtree);
-    node->position = length_add(node->position, ts_subtree_total_size(subtree));
+    node->position = length_add(node->position, size);
     node->node_count += stack__subtree_node_count(subtree);
     node->dynamic_precedence += ts_subtree_dynamic_precedence(subtree);
   }
@@ -297,10 +314,9 @@ static void stack_node_add_link(
   unsigned node_count = link.node->node_count;
   int dynamic_precedence = link.node->dynamic_precedence;
   stack__invalidate_extra_chains(stack, self);
-  if (self->link_count == 2) {
+  if (self->link_count == 1) {
     StackLink *overflow = ts_malloc(MAX_LINK_COUNT * sizeof(StackLink));
-    overflow[0] = self->inline_links[0];
-    overflow[1] = self->inline_links[1];
+    overflow[0] = self->inline_link;
     self->overflow_links = overflow;
     links = overflow;
   }
@@ -375,7 +391,7 @@ static void stack_node_update_node_count(StackNode *self) {
 
 static void stack_head_delete(
   StackHead *self,
-  StackNodeArray *pool,
+  StackNodePool *pool,
   SubtreePool *subtree_pool
 ) {
   if (self->node) {
@@ -436,8 +452,8 @@ static StackNode *stack__skip_extra_chains(Stack *self, StackNode *node) {
   StackNode *start = node;
   uint32_t cached_index = UINT32_MAX;
   unsigned steps = 0;
-  while (node->link_count == 1 && node->inline_links[0].subtree.ptr &&
-         ts_subtree_extra(node->inline_links[0].subtree) && node->state == node->inline_links[0].node->state) {
+  while (node->link_count == 1 && node->inline_link.subtree.ptr &&
+         ts_subtree_extra(node->inline_link.subtree) && node->state == node->inline_link.node->state) {
     for (uint32_t i = 0; i < self->extra_chains.size; i++) {
       ExtraChain chain = *array_get(&self->extra_chains, i);
       if (node == chain.start) {
@@ -447,7 +463,7 @@ static StackNode *stack__skip_extra_chains(Stack *self, StackNode *node) {
       }
     }
     if (cached_index != UINT32_MAX) break;
-    node = node->inline_links[0].node;
+    node = node->inline_link.node;
     steps++;
   }
   // Single links do not save traversal and can evict useful directive chains.
@@ -792,9 +808,6 @@ static void stack__clear_pop_all(Stack *self) {
 Stack *ts_stack_new(SubtreePool *subtree_pool) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
-  array_reserve(&self->slices, 4);
-  array_reserve(&self->iterators, 4);
-  array_reserve(&self->node_pool, MAX_NODE_POOL_SIZE);
 
   self->subtree_pool = subtree_pool;
   self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, &self->node_pool);
@@ -818,10 +831,11 @@ void ts_stack_delete(Stack *self) {
     stack_head_delete(array_get(&self->heads, i), &self->node_pool, self->subtree_pool);
   }
   array_delete(&self->heads);
-  for (uint32_t i = 0; i < self->node_pool.size; i++) {
-    ts_free(*array_get(&self->node_pool, i));
+  while (self->node_pool.head) {
+    StackNode *node = self->node_pool.head;
+    self->node_pool.head = node->next_free;
+    ts_free(node);
   }
-  array_delete(&self->node_pool);
   ts_free(self);
 }
 
@@ -915,18 +929,18 @@ void ts_stack_push_recovery(
   Subtree prefix = NULL_SUBTREE;
   unsigned extra_count = 0;
   while (node->state == state && node->link_count == 1 &&
-         node->inline_links[0].node->state == state &&
-         node->inline_links[0].subtree.ptr && ts_subtree_extra(node->inline_links[0].subtree)) {
-    Subtree extra = node->inline_links[0].subtree;
+         node->inline_link.node->state == state &&
+         node->inline_link.subtree.ptr && ts_subtree_extra(node->inline_link.subtree)) {
+    Subtree extra = node->inline_link.subtree;
     ts_subtree_retain(extra);
     prefix = prefix.ptr ? ts_subtree_new_extra_group(self->subtree_pool, extra, prefix, language) : extra;
-    node = node->inline_links[0].node;
+    node = node->inline_link.node;
     extra_count++;
   }
   if (extra_count > 1) {
-    StackLink old_link = head->node->inline_links[0];
+    StackLink old_link = head->node->inline_link;
     stack_node_retain(node);
-    head->node->inline_links[0] = (StackLink) {.node = node, .subtree = prefix};
+    head->node->inline_link = (StackLink) {.node = node, .subtree = prefix};
     ts_subtree_release(self->subtree_pool, old_link.subtree);
     stack_node_release(old_link.node, &self->node_pool, self->subtree_pool);
   } else if (prefix.ptr) {
@@ -964,14 +978,14 @@ static bool stack__pop_count_on_single_path(Stack *self, StackVersion version, u
   StackNode *head_node = array_get(&self->heads, version)->node;
   uint32_t link_steps = 0;
   uint32_t total_subtrees = 0;
-  for (const StackNode *scan = head_node; count > 0; scan = scan->inline_links[0].node, link_steps++) {
+  for (const StackNode *scan = head_node; count > 0; scan = scan->inline_link.node, link_steps++) {
     if (scan->link_count > 1) return false;
     if (scan->link_count == 0) {
       array_clear(&self->slices);
       array_clear(&self->iterators);
       return true;
     }
-    Subtree subtree = scan->inline_links[0].subtree;
+    Subtree subtree = scan->inline_link.subtree;
     total_subtrees += subtree.ptr != NULL;
     count -= !subtree.ptr || !ts_subtree_extra(subtree);
   }
@@ -984,8 +998,8 @@ static bool stack__pop_count_on_single_path(Stack *self, StackVersion version, u
     subtrees.size = total_subtrees;
   }
   StackNode *node = head_node;
-  for (uint32_t i = total_subtrees; link_steps > 0; link_steps--, node = node->inline_links[0].node) {
-    Subtree subtree = node->inline_links[0].subtree;
+  for (uint32_t i = total_subtrees; link_steps > 0; link_steps--, node = node->inline_link.node) {
+    Subtree subtree = node->inline_link.subtree;
     if (!subtree.ptr) continue;
     subtrees.contents[--i] = subtree;
     ts_subtree_retain(subtree);
@@ -1028,9 +1042,9 @@ SubtreeHeapData *ts_stack_pop_count_in_place(
   StackHead *head = array_get(&self->heads, version);
   uint32_t trailing_count = 0;
   uint32_t child_count = 0;
-  for (const StackNode *scan = head->node; count > 0; scan = scan->inline_links[0].node) {
+  for (const StackNode *scan = head->node; count > 0; scan = scan->inline_link.node) {
     if (scan->link_count != 1 || scan->ref_count != 1) return NULL;
-    Subtree subtree = scan->inline_links[0].subtree;
+    Subtree subtree = scan->inline_link.subtree;
     if (!subtree.ptr) return NULL;
     bool is_extra = ts_subtree_extra(subtree);
     bool before_children = child_count == 0 && is_extra;
@@ -1060,13 +1074,9 @@ static StackNode *stack__recycle_popped_links(
   uint32_t count
 ) {
   for (uint32_t i = count; i > 0; i--) {
-    StackLink link = node->inline_links[0];
+    StackLink link = node->inline_link;
     dest[i - 1] = link.subtree;
-    if (self->node_pool.size < MAX_NODE_POOL_SIZE) {
-      self->node_pool.contents[self->node_pool.size++] = node;
-    } else {
-      ts_free(node);
-    }
+    stack_node_recycle(&self->node_pool, node);
     node = link.node;
   }
   return node;

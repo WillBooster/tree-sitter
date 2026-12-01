@@ -800,44 +800,47 @@ impl Generator {
     }
 
     fn build_string_tables(&self) -> (Vec<u8>, Vec<(String, u32)>, Vec<u32>) {
-        let mut string_data = Vec::<u8>::new();
-        let mut offsets_by_str = FxHashMap::<Vec<u8>, u32>::default();
-        let mut intern = |raw: &str| -> u32 {
-            let trimmed = raw.as_bytes().split(|&b| b == 0).next().unwrap_or(&[]);
-            let mut key = Vec::with_capacity(trimmed.len() + 1);
-            key.extend_from_slice(trimmed);
-            key.push(0);
-            if let Some(&offset) = offsets_by_str.get(&key) {
-                return offset;
-            }
-            let offset = string_data.len() as u32;
-            string_data.extend_from_slice(&key);
-            offsets_by_str.insert(key, offset);
-            offset
+        let symbol_names = self.symbol_and_alias_entries(
+            |symbol| {
+                self.default_aliases
+                    .get(&symbol)
+                    .map_or_else(|| self.metadata_for_symbol(symbol).0, |alias| alias.value)
+            },
+            |alias| alias.value,
+        );
+        let name = |id| {
+            let raw = self.str_pool.resolve(id);
+            raw.split_once('\0').map_or(raw, |(prefix, _)| prefix)
         };
-        let symbol_offsets = self
-            .parse_table
-            .symbols
+        let mut names: Vec<_> = symbol_names
             .iter()
-            .map(|symbol| {
-                let name_id = self
-                    .default_aliases
-                    .get(symbol)
-                    .map_or_else(|| self.metadata_for_symbol(*symbol).0, |alias| alias.value);
-                (self.symbol_ids[symbol].clone(), name_id)
-            })
-            .chain(
-                self.unique_aliases
-                    .iter()
-                    .map(|alias| (self.alias_ids[alias].clone(), alias.value)),
-            )
-            .map(|(id, name_id)| (id, intern(self.str_pool.resolve(name_id))))
-            .collect::<Vec<_>>();
+            .map(|&(_, id)| name(id))
+            .chain(self.field_names.iter().map(|&id| name(id)))
+            .collect();
+        // In descending order of reversed bytes, each suffix follows the names that end with it.
+        names.sort_unstable_by(|a, b| b.bytes().rev().cmp(a.bytes().rev()));
+        names.dedup();
+
+        let mut string_data = Vec::new();
+        let mut offsets = FxHashMap::default();
+        let mut last_stored: Option<&str> = None;
+        for text in names {
+            if !last_stored.is_some_and(|previous| previous.ends_with(text)) {
+                string_data.extend_from_slice(text.as_bytes());
+                string_data.push(0);
+                last_stored = Some(text);
+            }
+            offsets.insert(text, (string_data.len() - 1 - text.len()) as u32);
+        }
+        let symbol_offsets = symbol_names
+            .into_iter()
+            .map(|(symbol, id)| (symbol, offsets[name(id)]))
+            .collect();
         let field_offsets = self
             .field_names
             .iter()
-            .map(|&field| intern(self.str_pool.resolve(field)))
-            .collect::<Vec<_>>();
+            .map(|&id| offsets[name(id)])
+            .collect();
         (string_data, symbol_offsets, field_offsets)
     }
 

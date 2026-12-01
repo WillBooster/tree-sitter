@@ -356,7 +356,7 @@ static inline Length ts_subtree_total_size(Subtree self) {
 }
 
 static inline uint32_t ts_subtree_total_bytes(Subtree self) {
-  return ts_subtree_total_size(self).bytes;
+  return ts_subtree_padding(self).bytes + ts_subtree_size(self).bytes;
 }
 
 static inline uint32_t ts_subtree_child_count(Subtree self) {
