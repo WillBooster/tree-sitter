@@ -151,14 +151,13 @@ const TSLanguage *wb_cmake_parser_test_language(void) {
   return tree_sitter_${language_symbol}();
 }
 ")
-    add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL "${test_source}")
-    target_link_libraries("${test_parser}" PRIVATE "$<TARGET_FILE:${target}>"
-                          "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},INTERFACE_LINK_LIBRARIES>>")
-    target_link_options("${test_parser}" PRIVATE
-                        "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},INTERFACE_LINK_OPTIONS>>")
-    target_link_directories("${test_parser}" PRIVATE
-                            "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},INTERFACE_LINK_DIRECTORIES>>")
-    add_dependencies("${test_parser}" "${target}")
+    set(TREE_SITTER_STATIC_TEST_LIBRARY_TYPE SHARED CACHE STRING "CMake consumer type for the static parser's test library")
+    set_property(CACHE TREE_SITTER_STATIC_TEST_LIBRARY_TYPE PROPERTY STRINGS SHARED MODULE)
+    if(NOT TREE_SITTER_STATIC_TEST_LIBRARY_TYPE MATCHES "^(SHARED|MODULE)$")
+      message(FATAL_ERROR "TREE_SITTER_STATIC_TEST_LIBRARY_TYPE must be SHARED or MODULE")
+    endif()
+    add_library("${test_parser}" "${TREE_SITTER_STATIC_TEST_LIBRARY_TYPE}" EXCLUDE_FROM_ALL "${test_source}")
+    target_link_libraries("${test_parser}" PRIVATE "${target}")
     list(APPEND test_arguments --lib-symbol wb_cmake_parser_test_language)
   endif()
   add_custom_target(ts-test "${TREE_SITTER_CLI}" test
