@@ -1049,7 +1049,11 @@ fn update_c_makefile(path: &Path, language_name: &str, opts: &GenerateOpts) -> R
 
 fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
     let target_name = format!("tree-sitter-{}", language_name.to_kebab_case());
-    let contents = fs::read_to_string(path)?;
+    let original = fs::read_to_string(path)?;
+    let uses_crlf = original
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'));
+    let contents = original.replace("\r\n", "\n");
     let generation_command = indoc! {r#"
         add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/src/parser.c"
                                   "${CMAKE_CURRENT_SOURCE_DIR}/src/grammar.json"
@@ -1169,6 +1173,11 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
     .into_owned();
     if !replaced_contents.eq(&contents) {
         info!("Updating CMakeLists.txt");
+        let replaced_contents = if uses_crlf {
+            replaced_contents.replace('\n', "\r\n")
+        } else {
+            replaced_contents
+        };
         write_file(path, replaced_contents)?;
     }
     Ok(())
