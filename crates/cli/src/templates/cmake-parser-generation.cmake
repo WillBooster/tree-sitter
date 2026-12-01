@@ -1,7 +1,4 @@
 option(TREE_SITTER_GENERATE "Require the Tree-sitter CLI and regenerate the parser" OFF)
-if(NOT DEFINED TREE_SITTER_GRAMMAR_DEPENDS)
-  set(TREE_SITTER_GRAMMAR_DEPENDS "" CACHE STRING "Additional grammar source files")
-endif()
 
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.1)
   find_program(TREE_SITTER_CLI tree-sitter DOC "Tree-sitter CLI" OPTIONAL)
