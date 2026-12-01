@@ -323,17 +323,23 @@ MutableSubtree ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
-static bool ts_subtree__can_move_children(
-  const SubtreeHeapData *node, const TSLanguage *language, bool first_only
+static bool ts_subtree__same_inherited_fields(
+  const TSLanguage *language, uint16_t left_production, uint16_t right_production, uint32_t right_index
 ) {
-  if (node->production_id == 0) return true;
-  if (ts_language_alias_sequence(language, node->production_id)) return false;
-  const TSFieldMapEntry *entry, *end;
-  ts_language_field_map(language, node->production_id, &entry, &end);
-  for (; entry != end; entry++) {
-    if (!entry->inherited && (!first_only || entry->child_index == 0)) return false;
+  if (!left_production && !right_production) return true;
+  if (ts_language_alias_sequence(language, left_production) ||
+      ts_language_alias_sequence(language, right_production)) return false;
+  const TSFieldMapEntry *left, *left_end, *right, *right_end;
+  ts_language_field_map(language, left_production, &left, &left_end);
+  ts_language_field_map(language, right_production, &right, &right_end);
+  for (;;) {
+    while (left != left_end && left->child_index != 0) left++;
+    while (right != right_end && right->child_index != right_index) right++;
+    if (left == left_end || right == right_end) return left == left_end && right == right_end;
+    if (!left->inherited || !right->inherited || left->field_id != right->field_id) return false;
+    left++;
+    right++;
   }
-  return true;
 }
 
 unsigned ts_subtree_compress(
@@ -355,7 +361,7 @@ unsigned ts_subtree_compress(
       !child.ptr->repeat_depth ||
       ts_subtree_heap_ref_count(child.ptr) > 1 ||
       child.ptr->symbol != symbol ||
-      !ts_subtree__can_move_children(child.ptr, language, true)
+      !ts_subtree__same_inherited_fields(language, tree.ptr->production_id, child.ptr->production_id, 0)
     ) break;
 
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(ts_subtree_children(child)[0]);
@@ -364,7 +370,10 @@ unsigned ts_subtree_compress(
       ts_subtree_heap_ref_count(grandchild.ptr) > 1 ||
       grandchild.ptr->symbol != symbol ||
       !grandchild.ptr->repeat_depth ||
-      !ts_subtree__can_move_children(grandchild.ptr, language, false)
+      (grandchild.ptr->production_id && grandchild.ptr->child_count != 2) ||
+      !ts_subtree__same_inherited_fields(
+        language, child.ptr->production_id, grandchild.ptr->production_id, grandchild.ptr->child_count - 1
+      )
     ) break;
 
     ts_subtree_children(tree)[0] = ts_subtree_from_mut(grandchild);
