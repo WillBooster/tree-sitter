@@ -21,7 +21,7 @@ use self::{
     coincident_tokens::CoincidentTokenIndex,
     item::ItemKeyMap,
     item_set_builder::ParseItemSetBuilder,
-    minimize_parse_table::minimize_parse_table,
+    minimize_parse_table::{KeywordMergeConstraints, minimize_parse_table},
     token_conflicts::TokenConflictMap,
 };
 use crate::{
@@ -100,6 +100,7 @@ impl SymbolIndexer {
     reason = "all parameters are required for table building"
 )]
 // code-gauge-allow functionParameterCount -- table builder entry point takes separated grammar components
+// code-gauge-allow functionNcss -- prepares the parse table and applies the same keyword classification to its lexer
 pub fn build_tables(
     syntax_grammar: &SyntaxGrammar,
     lexical_grammar: &LexicalGrammar,
@@ -162,13 +163,21 @@ pub fn build_tables(
     } else {
         TokenSet::new()
     };
+    let keyword_constraints = KeywordMergeConstraints {
+        always_substituted: always_substituted_keywords,
+        context_dependent: unsafe_keyword_pairs
+            .iter()
+            .map(|&(keyword, _)| keyword)
+            .chain(immediate_keywords.iter())
+            .collect(),
+    };
     minimize_parse_table(
         &mut parse_table,
         syntax_grammar,
         lexical_grammar,
         simple_aliases,
         &token_conflict_map,
-        &always_substituted_keywords,
+        &keyword_constraints,
         str_pool,
         optimizations,
     );

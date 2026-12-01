@@ -80,17 +80,22 @@ impl<T> StateLists<T> {
     }
 }
 
+pub(super) struct KeywordMergeConstraints {
+    pub(super) always_substituted: TokenSet,
+    pub(super) context_dependent: TokenSet,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all parameters are required for parse table minimization"
 )]
-pub fn minimize_parse_table(
+pub(super) fn minimize_parse_table(
     parse_table: &mut ParseTable,
     syntax_grammar: &SyntaxGrammar,
     lexical_grammar: &LexicalGrammar,
     simple_aliases: &AliasMap,
     token_conflict_map: &TokenConflictMap,
-    always_substituted_keywords: &TokenSet,
+    keyword_constraints: &KeywordMergeConstraints,
     str_pool: &StrPool,
     optimizations: OptLevel,
 ) {
@@ -100,7 +105,7 @@ pub fn minimize_parse_table(
         lexical_grammar,
         indexer: SymbolIndexer::new(syntax_grammar, lexical_grammar),
         token_conflict_map,
-        always_substituted_keywords,
+        keyword_constraints,
         simple_aliases,
         str_pool,
     };
@@ -119,6 +124,7 @@ struct ConflictBits {
     row_words: usize,
     /// Per state: which terminals have entries
     state_terminals: Vec<u64>,
+    states_with_context_dependent_keywords: Vec<bool>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
@@ -171,6 +177,19 @@ impl ConflictBits {
         Self {
             row_words,
             state_terminals,
+            states_with_context_dependent_keywords: minimizer
+                .parse_table
+                .states
+                .iter()
+                .map(|state| {
+                    state.terminal_entries.keys().any(|&symbol| {
+                        minimizer
+                            .keyword_constraints
+                            .context_dependent
+                            .contains(symbol)
+                    })
+                })
+                .collect(),
             conflict_rows,
             internal_external,
         }
@@ -602,6 +621,7 @@ enum Conflict {
     EndOfNonTerminalExtra,
     ExternalToken,
     InternalExternalToken,
+    KeywordLexMode,
     Lexical(usize),
 }
 
@@ -611,7 +631,7 @@ struct Minimizer<'a> {
     lexical_grammar: &'a LexicalGrammar,
     indexer: SymbolIndexer,
     token_conflict_map: &'a TokenConflictMap,
-    always_substituted_keywords: &'a TokenSet,
+    keyword_constraints: &'a KeywordMergeConstraints,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
 }
@@ -1071,6 +1091,7 @@ impl Minimizer<'_> {
     }
 
     #[inline]
+    // code-gauge-allow functionNcss -- compares a candidate token against the complete lexical state
     fn token_conflicts(
         &self,
         right_state: &ParseState,
@@ -1103,6 +1124,13 @@ impl Minimizer<'_> {
             return Some(Conflict::InternalExternalToken);
         }
 
+        let word = self.syntax_grammar.word_token;
+        if word == Some(symbol)
+            && bits.states_with_context_dependent_keywords[right_state.id as usize]
+        {
+            return Some(Conflict::KeywordLexMode);
+        }
+
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
         for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
@@ -1110,12 +1138,14 @@ impl Minimizer<'_> {
             while candidates != 0 {
                 let index = w * 64 + candidates.trailing_zeros() as usize;
                 let existing = Symbol::terminal(index);
-                let word = self.syntax_grammar.word_token;
                 let interchangeable = new_token_is_terminal
                     && ((word == Some(symbol)
-                        && self.always_substituted_keywords.contains(existing))
+                        && self
+                            .keyword_constraints
+                            .always_substituted
+                            .contains(existing))
                         || (word == Some(existing)
-                            && self.always_substituted_keywords.contains(symbol)))
+                            && self.keyword_constraints.always_substituted.contains(symbol)))
                     && self
                         .parse_table
                         .action_lists
@@ -1169,6 +1199,11 @@ impl Minimizer<'_> {
                 "split states {id1} {id2} - internal/external token {}",
                 self.symbol_name(token.symbol(self.indexer)),
             ),
+            Conflict::KeywordLexMode => {
+                debug!(
+                    "split states {id1} {id2} - adding word token changes deferred keyword lexing"
+                );
+            }
             Conflict::Lexical(terminal) => debug!(
                 "split states {id1} {id2} - token {} conflicts with {}",
                 self.symbol_name(token.symbol(self.indexer)),
