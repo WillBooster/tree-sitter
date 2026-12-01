@@ -121,8 +121,7 @@ struct ConflictBits {
     state_terminals: Vec<u64>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
-    /// The keyword set.
-    keywords: Vec<u64>,
+    non_immediate_keywords: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
     internal_external: Vec<u64>,
     /// The grammar's word token, as a key and as its bit in a row, if it's a terminal. An
@@ -137,7 +136,7 @@ impl ConflictBits {
         // token against a whole state's terminals.
         //   - per state: which terminal indices have entries
         //   - per token: which terminal indices it lexically conflicts with
-        //   - the keyword set as bits
+        //   - non-immediate keywords as bits
         let n_terminals = minimizer.lexical_grammar.variables.len();
         let row_words = n_terminals.div_ceil(64);
         let set = |bits: &mut [u64], index: usize| bits[index / 64] |= 1 << (index % 64);
@@ -164,10 +163,12 @@ impl ConflictBits {
             }
         }
 
-        let mut keywords = vec![0u64; row_words];
+        let mut non_immediate_keywords = vec![0u64; row_words];
         for symbol in minimizer.keywords.iter() {
-            if let Some(index) = symbol.terminal_index() {
-                set(&mut keywords, index);
+            if let Some(index) = symbol.terminal_index()
+                && !minimizer.lexical_grammar.variables[index].is_immediate
+            {
+                set(&mut non_immediate_keywords, index);
             }
         }
 
@@ -186,7 +187,7 @@ impl ConflictBits {
             row_words,
             state_terminals,
             conflict_rows,
-            keywords,
+            non_immediate_keywords,
             internal_external,
             word_token: minimizer.syntax_grammar.word_token.and_then(|word| {
                 let index = word.terminal_index()?;
@@ -1138,12 +1139,9 @@ impl Minimizer<'_> {
         }
 
         let new_token_is_word = bits.word_token.is_some_and(|(word, _)| word == new_token);
-        let new_token_is_keyword = bits.word_token.is_some()
-            && if new_token_is_terminal {
-                bits.keywords[new_token_index / 64] & (1 << (new_token_index % 64)) != 0
-            } else {
-                self.keywords.contains(Symbol::end())
-            };
+        let new_token_is_non_immediate_keyword = new_token_is_terminal
+            && bits.non_immediate_keywords[new_token_index / 64] & (1 << (new_token_index % 64))
+                != 0;
         // Do not add a token if it conflicts with an existing token. Test the candidate's
         // conflict row against the state's terminal bits, masking out the word/keyword
         // exemptions.
@@ -1151,14 +1149,14 @@ impl Minimizer<'_> {
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
         for (w, &row_word) in row.iter().enumerate() {
             let mut candidates = right_terminal_bits[w] & row_word;
-            if new_token_is_keyword
+            if new_token_is_non_immediate_keyword
                 && let Some((_, word)) = bits.word_token
                 && word / 64 == w
             {
                 candidates &= !(1u64 << (word % 64));
             }
             if new_token_is_word {
-                candidates &= !bits.keywords[w];
+                candidates &= !bits.non_immediate_keywords[w];
             }
             if candidates != 0 {
                 return Some(Conflict::Lexical(
