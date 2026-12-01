@@ -175,7 +175,7 @@ describe('Language', () => {
   describe('with another ABI version', () => {
     it('is rejected by parsers', () => {
       // A grammar with another ABI version would have to come from another CLI, so the reported version is replaced.
-      const abiVersion = vi.spyOn(C, '_ts_language_abi_version').mockReturnValue(16);
+      const abiVersion = vi.spyOn(C, '_wb_ts_language_abi_version').mockReturnValue(16);
       const parser = new Parser();
       try {
         const message = 'Incompatible language version 0x10. Expected 0x5742000d to 0x5742000e.';

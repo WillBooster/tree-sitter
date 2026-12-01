@@ -55,7 +55,7 @@ fn check_wasm_exports() -> Result<()> {
         .lines()
         .map(|s| s.replace("_wasm", "").replace("byte", "index"))
         // remove leading and trailing quotes, trailing comma
-        .map(|s| s[1..s.len() - 2].to_string())
+        .map(|s| unprefixed_symbol(&s[1..s.len() - 2]).to_string())
         .collect::<HashSet<_>>();
 
     // Run wasm-objdump to see symbols used internally in binding.c but not exposed in any way.
@@ -81,6 +81,7 @@ fn check_wasm_exports() -> Result<()> {
                     && let Some(function) = line.split_whitespace().nth(2).map(String::from)
                 {
                     let trimmed = function.trim_start_matches('<').trim_end_matches('>');
+                    let trimmed = unprefixed_symbol(trimmed);
                     if trimmed.starts_with("ts") && !trimmed.contains("__") {
                         return Some(trimmed.to_string());
                     }
@@ -105,7 +106,11 @@ fn check_wasm_exports() -> Result<()> {
         .filter(|line| line.contains(" T "));
 
     let exports = export_reader
-        .filter_map(|line| line.split_whitespace().nth(2).map(String::from))
+        .filter_map(|line| {
+            line.split_whitespace()
+                .nth(2)
+                .map(|symbol| unprefixed_symbol(symbol).to_string())
+        })
         .filter(|symbol| !EXCLUDES.contains(&symbol.as_str()))
         .collect::<HashSet<_>>();
 
@@ -124,4 +129,8 @@ fn check_wasm_exports() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn unprefixed_symbol(symbol: &str) -> &str {
+    symbol.strip_prefix("wb_").unwrap_or(symbol)
 }

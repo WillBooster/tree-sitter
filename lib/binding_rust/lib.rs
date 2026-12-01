@@ -1849,7 +1849,9 @@ pub fn wasm_stdlib_symbols() -> impl Iterator<Item = &'static str> {
 }
 
 unsafe extern "C" {
+    #[link_name = "wb_ts_node_string_pretty"]
     fn ts_node_string_pretty(node: ffi::TSNode, initial_indent_level: usize) -> *mut c_char;
+    #[link_name = "wb_ts_current_free"]
     static mut ts_current_free: unsafe extern "C" fn(ptr: *mut c_void);
 }
 

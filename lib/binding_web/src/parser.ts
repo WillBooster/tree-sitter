@@ -105,7 +105,7 @@ export let MIN_COMPATIBLE_VERSION: number;
  * Throws unless the CLI of this fork generated the language.
  */
 export function assertSupportedLanguage(language: Language): void {
-  const version = C._ts_language_abi_version(language[0]);
+  const version = C._wb_ts_language_abi_version(language[0]);
   if (version < MIN_COMPATIBLE_VERSION || version > LANGUAGE_VERSION) {
     throw new Error(
       `Incompatible language version 0x${(version >>> 0).toString(16)}. ` +
@@ -115,7 +115,7 @@ export function assertSupportedLanguage(language: Language): void {
 }
 
 const finalizer = newFinalizer((addresses: number[]) => {
-  C._ts_parser_delete(addresses[0]);
+  C._wb_ts_parser_delete(addresses[0]);
   C._free(addresses[1]);
 });
 
@@ -180,7 +180,7 @@ export class Parser {
   /** Delete the parser, freeing its resources. */
   delete() {
     finalizer?.unregister(this);
-    C._ts_parser_delete(this[0]);
+    C._wb_ts_parser_delete(this[0]);
     C._free(this[1]);
     this[0] = 0;
     this[1] = 0;
@@ -208,7 +208,7 @@ export class Parser {
       throw new Error('Argument must be a Language');
     }
 
-    C._ts_parser_set_language(this[0], address);
+    C._wb_ts_parser_set_language(this[0], address);
     return this;
   }
 
@@ -323,7 +323,7 @@ export class Parser {
    * parse some other document, you must call `reset` first.
    */
   reset(): void {
-    C._ts_parser_reset(this[0]);
+    C._wb_ts_parser_reset(this[0]);
   }
 
   /** Get the ranges of text that the parser will include when parsing. */

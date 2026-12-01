@@ -10,7 +10,7 @@ static bool ts_lex_validate_ext_accept_body(
 static bool ts_lex_validate_action(const TSLexTableView *v, uint16_t act);
 static bool ts_lex_validate_ext_action(const TSLexTableView *v, uint32_t off);
 
-uint32_t ts_lexer_validate_table(
+uint32_t wb_ts_lexer_validate_table(
   const uint16_t *table,
   uint32_t max_words,
   uint32_t symbol_count
