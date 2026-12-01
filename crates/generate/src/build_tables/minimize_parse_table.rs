@@ -143,6 +143,18 @@ struct WordSubstitutionConflicts {
 impl WordSubstitutionConflicts {
     fn new(minimizer: &Minimizer, row_words: usize) -> Option<Self> {
         let word = minimizer.syntax_grammar.word_token?.terminal_index()?;
+        // Only explicit raw-token fallbacks can change the effective word
+        // matcher for every keyword when the merge imports a single entry.
+        if !minimizer
+            .keyword_constraints
+            .conflicting_pairs
+            .iter()
+            .any(|&(_, other)| {
+                minimizer.lexical_grammar.variables[other.index as usize].is_nonkeyword
+            })
+        {
+            return None;
+        }
         let mut word_shadows = vec![0; row_words];
         let mut shadows_word = vec![0; row_words];
         for index in 0..minimizer.lexical_grammar.variables.len() {
@@ -180,20 +192,20 @@ impl WordSubstitutionConflicts {
 
     fn state_lexes_word(minimizer: &Minimizer, state: &ParseState, word: Symbol) -> bool {
         let entries = &state.terminal_entries;
-        if entries.contains_key(&word) {
+        if entries.contains_key(word) {
             return true;
         }
         let pairs = minimizer.keyword_constraints.conflicting_pairs;
         let retained = |keyword| {
             pairs.iter().any(|&(candidate, other)| {
                 candidate == keyword
-                    && entries.contains_key(&candidate)
-                    && entries.contains_key(&other)
+                    && entries.contains_key(candidate)
+                    && entries.contains_key(other)
             })
         };
         let fallback = pairs.iter().any(|&(candidate, other)| {
-            entries.contains_key(&candidate)
-                && entries.contains_key(&other)
+            entries.contains_key(candidate)
+                && entries.contains_key(other)
                 && minimizer.lexical_grammar.variables[other.index as usize].is_nonkeyword
         });
         !fallback
@@ -206,7 +218,7 @@ impl WordSubstitutionConflicts {
                         .keyword_constraints
                         .word_substitutable
                         .contains(symbol)
-                        && !(entries.contains_key(&symbol)
+                        && !(entries.contains_key(symbol)
                             && minimizer.lexical_grammar.variables[symbol.index as usize]
                                 .is_immediate)
                         && !retained(symbol)
