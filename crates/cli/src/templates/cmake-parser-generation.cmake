@@ -151,7 +151,7 @@ const TSLanguage *wb_cmake_parser_test_language(void) {
   return tree_sitter_${language_symbol}();
 }
 ")
-    add_library("${test_parser}" SHARED EXCLUDE_FROM_ALL "${test_source}")
+    add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL "${test_source}")
     target_link_libraries("${test_parser}" PRIVATE "${target}")
     list(APPEND test_arguments --lib-symbol wb_cmake_parser_test_language)
   endif()
