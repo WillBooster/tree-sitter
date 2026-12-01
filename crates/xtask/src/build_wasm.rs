@@ -815,16 +815,15 @@ pub fn run_wasm_stdlib() -> Result<()> {
         "Failed to optimize the Tree-sitter Wasm stdlib",
     )?;
 
-    let xxd = Command::new("xxd")
-        .args(["-i", "-n", "wb_ts_stdlib_wasm", "stdlib.wasm"])
-        .output()?;
+    let xxd = Command::new("xxd").args(["-i", "stdlib.wasm"]).output()?;
 
     bail_on_err(
         &xxd,
         "Failed to run xxd on the compiled Tree-sitter Wasm stdlib",
     )?;
 
-    fs::write("lib/src/wasm-stdlib/external_scanner_stdlib.h", xxd.stdout)?;
+    let header = String::from_utf8(xxd.stdout)?.replace("stdlib_wasm", "wb_ts_stdlib_wasm");
+    fs::write("lib/src/wasm-stdlib/external_scanner_stdlib.h", header)?;
 
     fs::rename("stdlib.wasm", "target/stdlib.wasm")?;
 
