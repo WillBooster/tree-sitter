@@ -27,7 +27,7 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
 
 // TSNode - constructors
 
-TSNode ts_node_new(
+TSNode wb_ts_node_new(
   const TSTree *tree,
   const Subtree *subtree,
   Length position,
@@ -41,16 +41,16 @@ TSNode ts_node_new(
 }
 
 static inline TSNode ts_node__null(void) {
-  return ts_node_new(NULL, NULL, length_zero(), 0);
+  return wb_ts_node_new(NULL, NULL, length_zero(), 0);
 }
 
 // TSNode - accessors
 
-uint32_t ts_node_start_byte(TSNode self) {
+uint32_t wb_ts_node_start_byte(TSNode self) {
   return self.context[0];
 }
 
-TSPoint ts_node_start_point(TSNode self) {
+TSPoint wb_ts_node_start_point(TSNode self) {
   return (TSPoint) {self.context[1], self.context[2]};
 }
 
@@ -76,7 +76,7 @@ static inline NodeChildIterator ts_node_iterate_children(const TSNode *node) {
   return (NodeChildIterator) {
     .tree = node->tree,
     .parent = subtree,
-    .position = {ts_node_start_byte(*node), ts_node_start_point(*node)},
+    .position = {wb_ts_node_start_byte(*node), wb_ts_node_start_point(*node)},
     .child_index = 0,
     .structural_child_index = 0,
     .alias_sequence = alias_sequence,
@@ -103,7 +103,7 @@ static inline bool ts_node_child_iterator_next(
   if (self->child_index > 0) {
     self->position = length_add(self->position, ts_subtree_padding(*child));
   }
-  *result = ts_node_new(
+  *result = wb_ts_node_new(
     self->tree,
     child,
     self->position,
@@ -123,7 +123,7 @@ static inline bool ts_node__is_relevant(TSNode self, bool include_anonymous) {
   } else {
     TSSymbol alias = ts_node__alias(&self);
     if (alias) {
-      return ts_language_symbol_metadata(self.tree->language, alias).named;
+      return wb_ts_language_symbol_metadata(self.tree->language, alias).named;
     } else {
       return ts_subtree_visible(tree) && ts_subtree_named(tree);
     }
@@ -218,13 +218,13 @@ static bool ts_subtree_has_trailing_empty_descendant(
 static inline TSNode ts_node__prev_sibling(TSNode self, bool include_anonymous) {
   Subtree self_subtree = ts_node__subtree(self);
   bool self_is_empty = ts_subtree_total_bytes(self_subtree) == 0;
-  uint32_t target_end_byte = ts_node_end_byte(self);
+  uint32_t target_end_byte = wb_ts_node_end_byte(self);
 
-  TSNode node = ts_node_parent(self);
+  TSNode node = wb_ts_node_parent(self);
   TSNode earlier_node = ts_node__null();
   bool earlier_node_is_relevant = false;
 
-  while (!ts_node_is_null(node)) {
+  while (!wb_ts_node_is_null(node)) {
     TSNode earlier_child = ts_node__null();
     bool earlier_child_is_relevant = false;
     bool found_child_containing_target = false;
@@ -255,14 +255,14 @@ static inline TSNode ts_node__prev_sibling(TSNode self, bool include_anonymous) 
     }
 
     if (found_child_containing_target) {
-      if (!ts_node_is_null(earlier_child)) {
+      if (!wb_ts_node_is_null(earlier_child)) {
         earlier_node = earlier_child;
         earlier_node_is_relevant = earlier_child_is_relevant;
       }
       node = child;
     } else if (earlier_child_is_relevant) {
       return earlier_child;
-    } else if (!ts_node_is_null(earlier_child)) {
+    } else if (!wb_ts_node_is_null(earlier_child)) {
       node = earlier_child;
     } else if (earlier_node_is_relevant) {
       return earlier_node;
@@ -279,13 +279,13 @@ static inline TSNode ts_node__prev_sibling(TSNode self, bool include_anonymous) 
 // code-gauge-allow functionCognitiveComplexity -- cursor-free sibling ascent tracks candidate nodes across hidden wrappers
 // code-gauge-allow functionNcss -- cursor-free sibling ascent tracks candidate nodes across hidden wrappers
 static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) {
-  uint32_t target_end_byte = ts_node_end_byte(self);
+  uint32_t target_end_byte = wb_ts_node_end_byte(self);
 
-  TSNode node = ts_node_parent(self);
+  TSNode node = wb_ts_node_parent(self);
   TSNode later_node = ts_node__null();
   bool later_node_is_relevant = false;
 
-  while (!ts_node_is_null(node)) {
+  while (!wb_ts_node_is_null(node)) {
     TSNode later_child = ts_node__null();
     bool later_child_is_relevant = false;
     TSNode child_containing_target = ts_node__null();
@@ -294,8 +294,8 @@ static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) 
     NodeChildIterator iterator = ts_node_iterate_children(&node);
     while (ts_node_child_iterator_next(&iterator, &child)) {
       if (iterator.position.bytes <= target_end_byte) continue;
-      uint32_t start_byte = ts_node_start_byte(self);
-      uint32_t child_start_byte = ts_node_start_byte(child);
+      uint32_t start_byte = wb_ts_node_start_byte(self);
+      uint32_t child_start_byte = wb_ts_node_start_byte(child);
 
       bool is_empty = start_byte == target_end_byte;
       bool contains_target = is_empty ?
@@ -317,15 +317,15 @@ static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) 
       }
     }
 
-    if (!ts_node_is_null(child_containing_target)) {
-      if (!ts_node_is_null(later_child)) {
+    if (!wb_ts_node_is_null(child_containing_target)) {
+      if (!wb_ts_node_is_null(later_child)) {
         later_node = later_child;
         later_node_is_relevant = later_child_is_relevant;
       }
       node = child_containing_target;
     } else if (later_child_is_relevant) {
       return later_child;
-    } else if (!ts_node_is_null(later_child)) {
+    } else if (!wb_ts_node_is_null(later_child)) {
       node = later_child;
     } else if (later_node_is_relevant) {
       return later_node;
@@ -337,6 +337,7 @@ static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) 
   return ts_node__null();
 }
 
+// code-gauge-allow functionCognitiveComplexity -- retains pending sibling iterators while descending hidden children
 static inline TSNode ts_node__first_child_for_byte(
   TSNode self,
   uint32_t goal,
@@ -354,7 +355,7 @@ static inline TSNode ts_node__first_child_for_byte(
     NodeChildIterator iterator = ts_node_iterate_children(&node);
   loop:
     while (ts_node_child_iterator_next(&iterator, &child)) {
-      if (ts_node_end_byte(child) > goal) {
+      if (wb_ts_node_end_byte(child) > goal) {
         if (ts_node__is_relevant(child, include_anonymous)) {
           array_delete(&iterators);
           return child;
@@ -384,19 +385,20 @@ static inline bool ts_node__length_matches(Length a, Length b, bool use_points) 
 }
 
 static inline bool ts_node__starts_at(TSNode self, Length position, bool use_points) {
-  Length start = {ts_node_start_byte(self), ts_node_start_point(self)};
+  Length start = {wb_ts_node_start_byte(self), wb_ts_node_start_point(self)};
   return ts_node__length_matches(start, position, use_points);
 }
 
 // Hidden children ending at this node's end may contain empty visible children.
 // Track the public child index so exhausted hidden branches retain later siblings.
+// code-gauge-allow functionCognitiveComplexity -- tracks public child indices while crossing zero-width hidden nodes
 static TSNode ts_node__first_empty_child_at_end(
   TSNode self,
   bool use_points
 ) {
   TSNode node = self;
   uint32_t child_index = 0;
-  Length end = {ts_node_end_byte(self), ts_node_end_point(self)};
+  Length end = {wb_ts_node_end_byte(self), wb_ts_node_end_point(self)};
   bool did_descend = true;
 
   while (did_descend) {
@@ -419,12 +421,14 @@ static TSNode ts_node__first_empty_child_at_end(
   }
 
   TSNode child = ts_node__child(self, child_index, true);
-  if (ts_node_is_null(child) || !ts_node__starts_at(child, end, use_points)) {
+  if (wb_ts_node_is_null(child) || !ts_node__starts_at(child, end, use_points)) {
     return ts_node__null();
   }
   return child;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- walks byte ranges across visible and hidden children
+// code-gauge-allow duplicateLines -- specialized byte comparisons mirror the point-range traversal
 static inline TSNode ts_node__descendant_for_byte_range(
   TSNode self,
   uint32_t range_start,
@@ -444,18 +448,18 @@ static inline TSNode ts_node__descendant_for_byte_range(
     TSNode child;
     NodeChildIterator iterator = ts_node_iterate_children(&node);
     while (ts_node_child_iterator_next(&iterator, &child)) {
-      if (!ts_node__is_relevant(child, true) && ts_node_child_count(child) == 0) continue;
+      if (!ts_node__is_relevant(child, true) && wb_ts_node_child_count(child) == 0) continue;
       uint32_t node_end = iterator.position.bytes;
 
       if (node_end < range_end) continue;
 
-      if (node_end == range_start && ts_node_start_byte(child) != node_end) {
+      if (node_end == range_start && wb_ts_node_start_byte(child) != node_end) {
         if (ts_node__is_relevant(child, true)) continue;
         child = ts_node__first_empty_child_at_end(child, false);
-        if (ts_node_is_null(child)) continue;
+        if (wb_ts_node_is_null(child)) continue;
       }
 
-      if (range_start < ts_node_start_byte(child)) break;
+      if (range_start < wb_ts_node_start_byte(child)) break;
 
       node = child;
       if (ts_node__is_relevant(node, include_anonymous)) {
@@ -469,6 +473,8 @@ static inline TSNode ts_node__descendant_for_byte_range(
   return last_visible_node;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- walks point ranges across visible and hidden children
+// code-gauge-allow duplicateLines -- specialized point comparisons mirror the byte-range traversal
 static inline TSNode ts_node__descendant_for_point_range(
   TSNode self,
   TSPoint range_start,
@@ -488,18 +494,18 @@ static inline TSNode ts_node__descendant_for_point_range(
     TSNode child;
     NodeChildIterator iterator = ts_node_iterate_children(&node);
     while (ts_node_child_iterator_next(&iterator, &child)) {
-      if (!ts_node__is_relevant(child, true) && ts_node_child_count(child) == 0) continue;
+      if (!ts_node__is_relevant(child, true) && wb_ts_node_child_count(child) == 0) continue;
       TSPoint node_end = iterator.position.extent;
 
       if (point_lt(node_end, range_end)) continue;
 
-      if (point_eq(node_end, range_start) && !point_eq(ts_node_start_point(child), node_end)) {
+      if (point_eq(node_end, range_start) && !point_eq(wb_ts_node_start_point(child), node_end)) {
         if (ts_node__is_relevant(child, true)) continue;
         child = ts_node__first_empty_child_at_end(child, true);
-        if (ts_node_is_null(child)) continue;
+        if (wb_ts_node_is_null(child)) continue;
       }
 
-      if (point_lt(range_start, ts_node_start_point(child))) break;
+      if (point_lt(range_start, wb_ts_node_start_point(child))) break;
 
       node = child;
       if (ts_node__is_relevant(node, include_anonymous)) {
@@ -515,104 +521,104 @@ static inline TSNode ts_node__descendant_for_point_range(
 
 // TSNode - public
 
-uint32_t ts_node_end_byte(TSNode self) {
-  return ts_node_start_byte(self) + ts_subtree_size(ts_node__subtree(self)).bytes;
+uint32_t wb_ts_node_end_byte(TSNode self) {
+  return wb_ts_node_start_byte(self) + ts_subtree_size(ts_node__subtree(self)).bytes;
 }
 
-TSPoint ts_node_end_point(TSNode self) {
-  return point_add(ts_node_start_point(self), ts_subtree_size(ts_node__subtree(self)).extent);
+TSPoint wb_ts_node_end_point(TSNode self) {
+  return point_add(wb_ts_node_start_point(self), ts_subtree_size(ts_node__subtree(self)).extent);
 }
 
-TSSymbol ts_node_symbol(TSNode self) {
+TSSymbol wb_ts_node_symbol(TSNode self) {
   TSSymbol symbol = ts_node__alias(&self);
   if (!symbol) symbol = ts_subtree_symbol(ts_node__subtree(self));
-  return ts_language_public_symbol(self.tree->language, symbol);
+  return wb_ts_language_public_symbol(self.tree->language, symbol);
 }
 
-const char *ts_node_type(TSNode self) {
+const char *wb_ts_node_type(TSNode self) {
   TSSymbol symbol = ts_node__alias(&self);
   if (!symbol) symbol = ts_subtree_symbol(ts_node__subtree(self));
-  return ts_language_symbol_name(self.tree->language, symbol);
+  return wb_ts_language_symbol_name(self.tree->language, symbol);
 }
 
-const TSLanguage *ts_node_language(TSNode self) {
-  return ts_tree_language(self.tree);
+const TSLanguage *wb_ts_node_language(TSNode self) {
+  return wb_ts_tree_language(self.tree);
 }
 
-TSSymbol ts_node_grammar_symbol(TSNode self) {
+TSSymbol wb_ts_node_grammar_symbol(TSNode self) {
   return ts_subtree_symbol(ts_node__subtree(self));
 }
 
-const char *ts_node_grammar_type(TSNode self) {
+const char *wb_ts_node_grammar_type(TSNode self) {
   TSSymbol symbol = ts_subtree_symbol(ts_node__subtree(self));
-  return ts_language_symbol_name(self.tree->language, symbol);
+  return wb_ts_language_symbol_name(self.tree->language, symbol);
 }
 
-char *ts_node_string(TSNode self) {
+char *wb_ts_node_string(TSNode self) {
   TSSymbol alias_symbol = ts_node__alias(&self);
-  return ts_subtree_string(
+  return wb_ts_subtree_string(
     ts_node__subtree(self),
     alias_symbol,
-    ts_language_symbol_metadata(self.tree->language, alias_symbol).visible,
+    wb_ts_language_symbol_metadata(self.tree->language, alias_symbol).visible,
     self.tree->language,
     (SubtreeStringOptions) {0}
   );
 }
 
-char *ts_node_string_pretty(TSNode self, size_t initial_indent_level) {
+char *wb_ts_node_string_pretty(TSNode self, size_t initial_indent_level) {
   TSSymbol alias_symbol = ts_node__alias(&self);
-  return ts_subtree_string(
+  return wb_ts_subtree_string(
     ts_node__subtree(self),
     alias_symbol,
-    ts_language_symbol_metadata(self.tree->language, alias_symbol).visible,
+    wb_ts_language_symbol_metadata(self.tree->language, alias_symbol).visible,
     self.tree->language,
     (SubtreeStringOptions) {.pretty = true, .initial_indent_level = initial_indent_level}
   );
 }
 
-bool ts_node_eq(TSNode self, TSNode other) {
+bool wb_ts_node_eq(TSNode self, TSNode other) {
   return self.tree == other.tree && self.id == other.id;
 }
 
-bool ts_node_is_null(TSNode self) {
+bool wb_ts_node_is_null(TSNode self) {
   return self.id == 0;
 }
 
-bool ts_node_is_extra(TSNode self) {
+bool wb_ts_node_is_extra(TSNode self) {
   return ts_subtree_extra(ts_node__subtree(self));
 }
 
-bool ts_node_is_named(TSNode self) {
+bool wb_ts_node_is_named(TSNode self) {
   TSSymbol alias = ts_node__alias(&self);
   return alias
-    ? ts_language_symbol_metadata(self.tree->language, alias).named
+    ? wb_ts_language_symbol_metadata(self.tree->language, alias).named
     : ts_subtree_named(ts_node__subtree(self));
 }
 
-bool ts_node_is_missing(TSNode self) {
+bool wb_ts_node_is_missing(TSNode self) {
   return ts_subtree_missing(ts_node__subtree(self));
 }
 
-bool ts_node_has_error(TSNode self) {
+bool wb_ts_node_has_error(TSNode self) {
   Subtree subtree = ts_node__subtree(self);
   return ts_subtree_is_error(subtree) || ts_subtree_error_cost(subtree) > 0;
 }
 
-bool ts_node_is_error(TSNode self) {
-  TSSymbol symbol = ts_node_symbol(self);
+bool wb_ts_node_is_error(TSNode self) {
+  TSSymbol symbol = wb_ts_node_symbol(self);
   return symbol == ts_builtin_sym_error;
 }
 
-uint32_t ts_node_descendant_count(TSNode self) {
+uint32_t wb_ts_node_descendant_count(TSNode self) {
   return ts_subtree_visible_descendant_count(ts_node__subtree(self)) + 1;
 }
 
-TSNode ts_node_parent(TSNode self) {
-  TSNode node = ts_tree_root_node(self.tree);
+TSNode wb_ts_node_parent(TSNode self) {
+  TSNode node = wb_ts_tree_root_node(self.tree);
   if (node.id == self.id) return ts_node__null();
-  if (ts_node_start_byte(self) == ts_node_end_byte(self)) {
+  if (wb_ts_node_start_byte(self) == wb_ts_node_end_byte(self)) {
     TSNode parent = ts_node__find_descendant(node, self, true).parent;
-    if (ts_node_is_null(parent)) {
+    if (wb_ts_node_is_null(parent)) {
       // Offset-root nodes can lie outside their ancestors' unshifted ranges.
       parent = ts_node__find_descendant(node, self, false).parent;
     }
@@ -621,22 +627,22 @@ TSNode ts_node_parent(TSNode self) {
 
   while (true) {
     TSNode next_node = ts_node__child_with_descendant_unchecked(node, self);
-    if (next_node.id == self.id || ts_node_is_null(next_node)) break;
+    if (next_node.id == self.id || wb_ts_node_is_null(next_node)) break;
     node = next_node;
   }
 
   return node;
 }
 
-TSNode ts_node_child_with_descendant(TSNode self, TSNode descendant) {
+TSNode wb_ts_node_child_with_descendant(TSNode self, TSNode descendant) {
   if (self.tree != descendant.tree || self.id == descendant.id) {
     return ts_node__null();
   }
-  uint32_t start_byte = ts_node_start_byte(descendant);
-  uint32_t end_byte = ts_node_end_byte(descendant);
+  uint32_t start_byte = wb_ts_node_start_byte(descendant);
+  uint32_t end_byte = wb_ts_node_end_byte(descendant);
   if (
     start_byte == end_byte
-    || (start_byte == ts_node_start_byte(self) && end_byte == ts_node_end_byte(self))
+    || (start_byte == wb_ts_node_start_byte(self) && end_byte == wb_ts_node_end_byte(self))
   ) {
     return ts_node__child_with_descendant_checked(self, descendant);
   }
@@ -644,8 +650,8 @@ TSNode ts_node_child_with_descendant(TSNode self, TSNode descendant) {
 }
 
 static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode descendant) {
-  uint32_t start_byte = ts_node_start_byte(descendant);
-  uint32_t end_byte = ts_node_end_byte(descendant);
+  uint32_t start_byte = wb_ts_node_start_byte(descendant);
+  uint32_t end_byte = wb_ts_node_end_byte(descendant);
   if (start_byte == end_byte) {
     return ts_node__child_with_descendant_checked(self, descendant);
   }
@@ -655,7 +661,7 @@ static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode desce
     do {
       if (
         !ts_node_child_iterator_next(&iter, &self)
-        || ts_node_start_byte(self) > start_byte
+        || wb_ts_node_start_byte(self) > start_byte
       ) {
         return ts_node__null();
       }
@@ -663,7 +669,7 @@ static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode desce
         return self;
       }
 
-    } while (iter.position.bytes < end_byte || ts_node_child_count(self) == 0);
+    } while (iter.position.bytes < end_byte || wb_ts_node_child_count(self) == 0);
   } while (!ts_node__is_relevant(self, true));
 
   return self;
@@ -673,6 +679,8 @@ static TSNode ts_node__child_with_descendant_checked(TSNode self, TSNode descend
   return ts_node__find_descendant(self, descendant, true).child;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- tracks visible ancestry along each pending descendant search path
+// code-gauge-allow functionNcss -- owns the iterative traversal stack until the search ends
 static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range) {
   typedef struct {
     NodeChildIterator iterator;
@@ -681,8 +689,8 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
   } Entry;
   Array(Entry) stack = array_new();
   array_push(&stack, ((Entry) {ts_node_iterate_children(&root), root, ts_node__null()}));
-  uint32_t start_byte = ts_node_start_byte(descendant);
-  uint32_t end_byte = ts_node_end_byte(descendant);
+  uint32_t start_byte = wb_ts_node_start_byte(descendant);
+  uint32_t end_byte = wb_ts_node_end_byte(descendant);
   NodeAncestry result = {ts_node__null(), ts_node__null()};
 
   while (stack.size) {
@@ -692,12 +700,12 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
       stack.size--;
       continue;
     }
-    if (check_range && (ts_node_start_byte(node) > start_byte || ts_node_end_byte(node) < end_byte)) {
+    if (check_range && (wb_ts_node_start_byte(node) > start_byte || wb_ts_node_end_byte(node) < end_byte)) {
       continue;
     }
     bool visible = ts_node__is_relevant(node, true);
     TSNode first_child = entry->child;
-    if (visible && ts_node_is_null(first_child)) first_child = node;
+    if (visible && wb_ts_node_is_null(first_child)) first_child = node;
     if (node.id == descendant.id) {
       result = (NodeAncestry) {entry->parent, first_child};
       break;
@@ -716,15 +724,15 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
   return result;
 }
 
-TSNode ts_node_child(TSNode self, uint32_t child_index) {
+TSNode wb_ts_node_child(TSNode self, uint32_t child_index) {
   return ts_node__child(self, child_index, true);
 }
 
-TSNode ts_node_named_child(TSNode self, uint32_t child_index) {
+TSNode wb_ts_node_named_child(TSNode self, uint32_t child_index) {
   return ts_node__child(self, child_index, false);
 }
 
-TSNode ts_node_child_by_field_id(TSNode self, TSFieldId field_id) {
+TSNode wb_ts_node_child_by_field_id(TSNode self, TSFieldId field_id) {
   typedef struct {
     TSNode parent;
     NodeChildIterator iterator;
@@ -741,7 +749,7 @@ TSNode ts_node_child_by_field_id(TSNode self, TSFieldId field_id) {
   TSNode child;
 
 descend:
-  if (ts_node_child_count(self) == 0) goto not_found;
+  if (wb_ts_node_child_count(self) == 0) goto not_found;
 
   ts_language_field_map(
     self.tree->language,
@@ -799,24 +807,24 @@ scan:
         return child;
       }
 
-      else if (ts_node_child_count(child) > 0) {
+      else if (wb_ts_node_child_count(child) > 0) {
         TSNode first_child = ts_node__first_child_without_fields(child);
         if (first_child.id) {
           array_delete(&stack);
           return first_child;
         }
-        TSTreeCursor cursor = ts_tree_cursor_new(self);
+        TSTreeCursor cursor = wb_ts_tree_cursor_new(self);
         TSNode result = ts_node__null();
-        if (ts_tree_cursor_goto_first_child(&cursor)) {
+        if (wb_ts_tree_cursor_goto_first_child(&cursor)) {
           do {
-            if (ts_tree_cursor_current_field_id(&cursor) == field_id) {
-              result = ts_tree_cursor_current_node(&cursor);
+            if (wb_ts_tree_cursor_current_field_id(&cursor) == field_id) {
+              result = wb_ts_tree_cursor_current_node(&cursor);
               break;
             }
-          } while (ts_tree_cursor_goto_next_sibling(&cursor));
+          } while (wb_ts_tree_cursor_goto_next_sibling(&cursor));
         }
-        ts_tree_cursor_delete(&cursor);
-        if (ts_node_is_null(result)) goto not_found;
+        wb_ts_tree_cursor_delete(&cursor);
+        if (wb_ts_node_is_null(result)) goto not_found;
         array_delete(&stack);
         return result;
       }
@@ -860,7 +868,7 @@ static TSNode ts_node__first_child_without_fields(TSNode self) {
     bool descended = false;
     while (ts_node_child_iterator_next(&iterator, &child)) {
       bool visible = ts_node__is_relevant(child, true);
-      if (!visible && ts_node_child_count(child) == 0) continue;
+      if (!visible && wb_ts_node_child_count(child) == 0) continue;
       if (ts_subtree_extra(ts_node__subtree(child))) return ts_node__null();
       if (visible) return child;
       self = child;
@@ -881,7 +889,7 @@ static inline const char *ts_node__field_name_from_language(TSNode self, uint32_
     );
     for (; field_map != field_map_end; field_map++) {
       if (!field_map->inherited && field_map->child_index == structural_child_index) {
-        return ts_language_field_name_for_id(self.tree->language, field_map->field_id);
+        return wb_ts_language_field_name_for_id(self.tree->language, field_map->field_id);
       }
     }
     return NULL;
@@ -896,12 +904,14 @@ static const char *ts_node__field_name_inherited_by(
 ) {
   // An extra takes no structural index, and the cursor gives the nodes inside
   // one no field from outside it.
-  if (ts_node_is_extra(child)) return NULL;
+  if (wb_ts_node_is_extra(child)) return NULL;
   const char *field_name = ts_node__field_name_from_language(parent, next_structural_child_index - 1);
   return field_name ? field_name : inherited_field_name;
 }
 
-const char *ts_node_field_name_for_child(TSNode self, uint32_t child_index) {
+// code-gauge-allow functionCognitiveComplexity -- walks inherited fields through children counted in visible order
+// code-gauge-allow duplicateLines -- all-child index handling mirrors the named-child walk
+const char *wb_ts_node_field_name_for_child(TSNode self, uint32_t child_index) {
   TSNode result = self;
   bool did_descend = true;
   const char *inherited_field_name = NULL;
@@ -915,7 +925,7 @@ const char *ts_node_field_name_for_child(TSNode self, uint32_t child_index) {
     while (ts_node_child_iterator_next(&iterator, &child)) {
       if (ts_node__is_relevant(child, true)) {
         if (index == child_index) {
-          if (ts_node_is_extra(child)) {
+          if (wb_ts_node_is_extra(child)) {
             return NULL;
           }
           const char *field_name = ts_node__field_name_from_language(result, iterator.structural_child_index - 1);
@@ -944,7 +954,9 @@ const char *ts_node_field_name_for_child(TSNode self, uint32_t child_index) {
   return NULL;
 }
 
-const char *ts_node_field_name_for_named_child(TSNode self, uint32_t named_child_index) {
+// code-gauge-allow functionCognitiveComplexity -- walks inherited fields through children counted in named order
+// code-gauge-allow duplicateLines -- named-child index handling mirrors the all-child walk
+const char *wb_ts_node_field_name_for_named_child(TSNode self, uint32_t named_child_index) {
   TSNode result = self;
   bool did_descend = true;
   const char *inherited_field_name = NULL;
@@ -958,7 +970,7 @@ const char *ts_node_field_name_for_named_child(TSNode self, uint32_t named_child
     while (ts_node_child_iterator_next(&iterator, &child)) {
       if (ts_node__is_relevant(child, false)) {
         if (index == named_child_index) {
-          if (ts_node_is_extra(child)) {
+          if (wb_ts_node_is_extra(child)) {
             return NULL;
           }
           const char *field_name = ts_node__field_name_from_language(result, iterator.structural_child_index - 1);
@@ -987,20 +999,20 @@ const char *ts_node_field_name_for_named_child(TSNode self, uint32_t named_child
   return NULL;
 }
 
-TSNode ts_node_child_by_field_name(
+TSNode wb_ts_node_child_by_field_name(
   TSNode self,
   const char *name,
   uint32_t name_length
 ) {
-  TSFieldId field_id = ts_language_field_id_for_name(
+  TSFieldId field_id = wb_ts_language_field_id_for_name(
     self.tree->language,
     name,
     name_length
   );
-  return ts_node_child_by_field_id(self, field_id);
+  return wb_ts_node_child_by_field_id(self, field_id);
 }
 
-uint32_t ts_node_child_count(TSNode self) {
+uint32_t wb_ts_node_child_count(TSNode self) {
   Subtree tree = ts_node__subtree(self);
   if (ts_subtree_child_count(tree) > 0) {
     return tree.ptr->visible_child_count;
@@ -1009,7 +1021,7 @@ uint32_t ts_node_child_count(TSNode self) {
   }
 }
 
-uint32_t ts_node_named_child_count(TSNode self) {
+uint32_t wb_ts_node_named_child_count(TSNode self) {
   Subtree tree = ts_node__subtree(self);
   if (ts_subtree_child_count(tree) > 0) {
     return tree.ptr->named_child_count;
@@ -1018,31 +1030,31 @@ uint32_t ts_node_named_child_count(TSNode self) {
   }
 }
 
-TSNode ts_node_next_sibling(TSNode self) {
+TSNode wb_ts_node_next_sibling(TSNode self) {
   return ts_node__next_sibling(self, true);
 }
 
-TSNode ts_node_next_named_sibling(TSNode self) {
+TSNode wb_ts_node_next_named_sibling(TSNode self) {
   return ts_node__next_sibling(self, false);
 }
 
-TSNode ts_node_prev_sibling(TSNode self) {
+TSNode wb_ts_node_prev_sibling(TSNode self) {
   return ts_node__prev_sibling(self, true);
 }
 
-TSNode ts_node_prev_named_sibling(TSNode self) {
+TSNode wb_ts_node_prev_named_sibling(TSNode self) {
   return ts_node__prev_sibling(self, false);
 }
 
-TSNode ts_node_first_child_for_byte(TSNode self, uint32_t byte) {
+TSNode wb_ts_node_first_child_for_byte(TSNode self, uint32_t byte) {
   return ts_node__first_child_for_byte(self, byte, true);
 }
 
-TSNode ts_node_first_named_child_for_byte(TSNode self, uint32_t byte) {
+TSNode wb_ts_node_first_named_child_for_byte(TSNode self, uint32_t byte) {
   return ts_node__first_child_for_byte(self, byte, false);
 }
 
-TSNode ts_node_descendant_for_byte_range(
+TSNode wb_ts_node_descendant_for_byte_range(
   TSNode self,
   uint32_t start,
   uint32_t end
@@ -1050,7 +1062,7 @@ TSNode ts_node_descendant_for_byte_range(
   return ts_node__descendant_for_byte_range(self, start, end, true);
 }
 
-TSNode ts_node_named_descendant_for_byte_range(
+TSNode wb_ts_node_named_descendant_for_byte_range(
   TSNode self,
   uint32_t start,
   uint32_t end
@@ -1058,7 +1070,7 @@ TSNode ts_node_named_descendant_for_byte_range(
   return ts_node__descendant_for_byte_range(self, start, end, false);
 }
 
-TSNode ts_node_descendant_for_point_range(
+TSNode wb_ts_node_descendant_for_point_range(
   TSNode self,
   TSPoint start,
   TSPoint end
@@ -1066,7 +1078,7 @@ TSNode ts_node_descendant_for_point_range(
   return ts_node__descendant_for_point_range(self, start, end, true);
 }
 
-TSNode ts_node_named_descendant_for_point_range(
+TSNode wb_ts_node_named_descendant_for_point_range(
   TSNode self,
   TSPoint start,
   TSPoint end

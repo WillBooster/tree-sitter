@@ -79,7 +79,7 @@ export class TreeCursor {
    * node that the cursor was constructed with.
    */
   get currentDepth(): number {
-    return C._ts_tree_cursor_current_depth(this[0]) >>> 0;
+    return C._wb_ts_tree_cursor_current_depth(this[0]) >>> 0;
   }
 
   /**
@@ -87,7 +87,7 @@ export class TreeCursor {
    * descendants of the original node that the cursor was constructed with.
    */
   get currentDescendantIndex(): number {
-    return C._ts_tree_cursor_current_descendant_index(this[0]) >>> 0;
+    return C._wb_ts_tree_cursor_current_descendant_index(this[0]) >>> 0;
   }
 
   /** Get the type of the cursor's current node. */

@@ -18,7 +18,7 @@ __attribute__((noreturn)) void abort(void) {
 }
 
 void *ts_init() {
-  ts_set_allocator(web_malloc, web_calloc, web_realloc, web_free);
+  wb_ts_set_allocator(web_malloc, web_calloc, web_realloc, web_free);
   TRANSFER_BUFFER[0] = (const void *)TREE_SITTER_LANGUAGE_VERSION;
   TRANSFER_BUFFER[1] = (const void *)TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION;
   return (void*)TRANSFER_BUFFER;
@@ -39,17 +39,17 @@ static inline void marshal_node(const void **buffer, TSNode node) {
   buffer[2] = (const void *)(uintptr_t)node.context[1];
   buffer[3] = (const void *)(uintptr_t)byte_to_code_unit(node.context[2]);
   buffer[4] = (const void *)(uintptr_t)node.context[3];
-  TSPoint end_point = ts_node_end_point(node);
-  buffer[5] = (const void *)(uintptr_t)byte_to_code_unit(ts_node_end_byte(node));
+  TSPoint end_point = wb_ts_node_end_point(node);
+  buffer[5] = (const void *)(uintptr_t)byte_to_code_unit(wb_ts_node_end_byte(node));
   buffer[6] = (const void *)(uintptr_t)end_point.row;
   buffer[7] = (const void *)(uintptr_t)byte_to_code_unit(end_point.column);
   uint32_t flags =
-    (uint32_t)ts_node_symbol(node) |
-    ((uint32_t)(ts_node_is_named(node) ? 1u : 0u) << 16) |
-    ((uint32_t)(ts_node_is_extra(node) ? 1u : 0u) << 17) |
-    ((uint32_t)(ts_node_is_missing(node) ? 1u : 0u) << 18) |
-    ((uint32_t)(ts_node_has_error(node) ? 1u : 0u) << 19) |
-    ((uint32_t)(ts_node_is_error(node) ? 1u : 0u) << 20);
+    (uint32_t)wb_ts_node_symbol(node) |
+    ((uint32_t)(wb_ts_node_is_named(node) ? 1u : 0u) << 16) |
+    ((uint32_t)(wb_ts_node_is_extra(node) ? 1u : 0u) << 17) |
+    ((uint32_t)(wb_ts_node_is_missing(node) ? 1u : 0u) << 18) |
+    ((uint32_t)(wb_ts_node_has_error(node) ? 1u : 0u) << 19) |
+    ((uint32_t)(wb_ts_node_is_error(node) ? 1u : 0u) << 20);
   buffer[8] = (const void *)(uintptr_t)flags;
 }
 
@@ -70,12 +70,12 @@ static inline TSNode unmarshal_node(const TSTree *tree) {
 }
 
 static inline void marshal_cursor_node(const TSTreeCursor *cursor) {
-  TSNode node = ts_tree_cursor_current_node(cursor);
-  TRANSFER_BUFFER[0] = (const void *)(uintptr_t)ts_node_symbol(node);
-  TRANSFER_BUFFER[1] = (const void *)(uintptr_t)ts_tree_cursor_current_field_id(cursor);
-  TRANSFER_BUFFER[2] = (const void *)(uintptr_t)byte_to_code_unit(ts_node_start_byte(node));
-  TRANSFER_BUFFER[3] = (const void *)(uintptr_t)byte_to_code_unit(ts_node_end_byte(node));
-  uint32_t flags = (ts_node_is_named(node) ? 1u : 0u) | (ts_node_is_missing(node) ? 2u : 0u);
+  TSNode node = wb_ts_tree_cursor_current_node(cursor);
+  TRANSFER_BUFFER[0] = (const void *)(uintptr_t)wb_ts_node_symbol(node);
+  TRANSFER_BUFFER[1] = (const void *)(uintptr_t)wb_ts_tree_cursor_current_field_id(cursor);
+  TRANSFER_BUFFER[2] = (const void *)(uintptr_t)byte_to_code_unit(wb_ts_node_start_byte(node));
+  TRANSFER_BUFFER[3] = (const void *)(uintptr_t)byte_to_code_unit(wb_ts_node_end_byte(node));
+  uint32_t flags = (wb_ts_node_is_named(node) ? 1u : 0u) | (wb_ts_node_is_missing(node) ? 2u : 0u);
   TRANSFER_BUFFER[4] = (const void *)(uintptr_t)flags;
 }
 
@@ -145,11 +145,11 @@ extern bool tree_sitter_progress_callback(
   bool has_error
 );
 
-extern void ts_parser_abandon_after_alloc_failure(TSParser *parser);
-extern void ts_parser_swap_table_cache(TSParser *self, TSParser *other);
-extern void *ts_parser_reserve_table_cache(TSParser *self);
-extern void ts_parser_set_max_operations(TSParser *parser, uint64_t max_operations);
-extern uint64_t ts_parser_last_parse_operations(const TSParser *parser);
+extern void wb_ts_parser_abandon_after_alloc_failure(TSParser *parser);
+extern void wb_ts_parser_swap_table_cache(TSParser *self, TSParser *other);
+extern void *wb_ts_parser_reserve_table_cache(TSParser *self);
+extern void wb_ts_parser_set_max_operations(TSParser *parser, uint64_t max_operations);
+extern uint64_t wb_ts_parser_last_parse_operations(const TSParser *parser);
 
 void ts_free_wasm(void *pointer) {
   ts_free(pointer);
@@ -210,7 +210,7 @@ static bool progress_callback(
 }
 
 void ts_parser_new_wasm() {
-  TSParser *parser = ts_parser_new();
+  TSParser *parser = wb_ts_parser_new();
   char *input_buffer = calloc(INPUT_BUFFER_SIZE, sizeof(char));
   TRANSFER_BUFFER[0] = parser;
   TRANSFER_BUFFER[1] = input_buffer;
@@ -218,7 +218,7 @@ void ts_parser_new_wasm() {
 
 void ts_parser_enable_logger_wasm(TSParser *self, bool should_log) {
   TSLogger logger = {self, should_log ? call_log_callback : NULL};
-  ts_parser_set_logger(self, logger);
+  wb_ts_parser_set_logger(self, logger);
 }
 
 typedef struct {
@@ -230,7 +230,7 @@ typedef struct {
 
 static bool has_default_included_range(const TSParser *self) {
   uint32_t count = 0;
-  const TSRange *ranges = ts_parser_included_ranges(self, &count);
+  const TSRange *ranges = wb_ts_parser_included_ranges(self, &count);
   return count == 1 &&
     ranges[0].start_byte == 0 &&
     ranges[0].end_byte == UINT32_MAX &&
@@ -250,9 +250,9 @@ static void apply_included_ranges(
     for (uint32_t i = 0; i < range_count; i++) {
       unmarshal_range(&ranges[i]);
     }
-    ts_parser_set_included_ranges(self, ranges, range_count);
+    wb_ts_parser_set_included_ranges(self, ranges, range_count);
   } else if (!has_default_included_range(self)) {
-    ts_parser_set_included_ranges(self, NULL, 0);
+    wb_ts_parser_set_included_ranges(self, NULL, 0);
   }
   *ranges_ptr = NULL;
   free(ranges);
@@ -275,7 +275,7 @@ static TSTree *parse_with_callback(
     .payload = NULL,
     .progress_callback = has_progress_callback ? progress_callback : NULL,
   };
-  return ts_parser_parse_with_options(self, input, options);
+  return wb_ts_parser_parse_with_options(self, input, options);
 }
 
 TSTree *ts_parser_parse_wasm(
@@ -285,15 +285,15 @@ TSTree *ts_parser_parse_wasm(
   WasmParseInputs parsed;
   unmarshal_parse_inputs(&parsed);
   apply_included_ranges(self, &parsed.ranges, parsed.range_count);
-  ts_parser_set_max_operations(self, parsed.max_operations);
+  wb_ts_parser_set_max_operations(self, parsed.max_operations);
   TSTree *tree = parse_with_callback(self, input_buffer, parsed.has_progress_callback);
-  marshal_u64(ts_parser_last_parse_operations(self));
+  marshal_u64(wb_ts_parser_last_parse_operations(self));
   return tree;
 }
 
 static void return_table_cache(WebParseBudget *budget) {
   if (!budget->lender) return;
-  ts_parser_swap_table_cache(budget->parser, budget->lender);
+  wb_ts_parser_swap_table_cache(budget->parser, budget->lender);
   budget->lender = NULL;
 }
 
@@ -303,19 +303,20 @@ static TSParser *create_limited_parser(
   const WasmParseInputs *parsed
 ) {
   // An allocation failure can leave a stack half-updated, so the caller's parser is not used for a limited parse.
-  TSParser *limited_parser = ts_parser_new();
+  TSParser *limited_parser = wb_ts_parser_new();
   budget->parser = limited_parser;
   // Only one of the two parsers parses at a time, and the caller's cache lies outside the budget, which
   // frees only allocations made under it.
-  ts_parser_swap_table_cache(limited_parser, self);
+  wb_ts_parser_swap_table_cache(limited_parser, self);
   budget->lender = self;
-  ts_parser_set_language(limited_parser, ts_parser_language(self));
-  ts_parser_set_logger(limited_parser, ts_parser_logger(self));
+  wb_ts_parser_set_language(limited_parser, wb_ts_parser_language(self));
+  wb_ts_parser_set_logger(limited_parser, wb_ts_parser_logger(self));
   apply_included_ranges(limited_parser, (TSRange **)&budget->ranges, parsed->range_count);
-  ts_parser_set_max_operations(limited_parser, parsed->max_operations);
+  wb_ts_parser_set_max_operations(limited_parser, parsed->max_operations);
   return limited_parser;
 }
 
+// code-gauge-allow functionNcss -- keeps the parse budget and table-cache cleanup in the setjmp frame
 TSTree *ts_parser_parse_limited_wasm(
   TSParser *self,
   char *input_buffer
@@ -329,9 +330,9 @@ TSTree *ts_parser_parse_limited_wasm(
   }
   if (setjmp(budget->jump)) {
     current_parse_budget = NULL;
-    uint64_t operations = budget->parser ? ts_parser_last_parse_operations(budget->parser) : 0;
+    uint64_t operations = budget->parser ? wb_ts_parser_last_parse_operations(budget->parser) : 0;
     return_table_cache(budget);
-    if (budget->parser) ts_parser_abandon_after_alloc_failure(budget->parser);
+    if (budget->parser) wb_ts_parser_abandon_after_alloc_failure(budget->parser);
     web_budget_discard(budget);
     marshal_u64(operations);
     return NULL;
@@ -340,18 +341,18 @@ TSTree *ts_parser_parse_limited_wasm(
   current_parse_budget = budget;
   // The memory limit already applies here, so the caller's cache is allocated under the budget, where a failure
   // returns NULL instead of aborting, and is then detached from it so that a failed parse does not free it.
-  void *reserved_cache = ts_parser_reserve_table_cache(self);
+  void *reserved_cache = wb_ts_parser_reserve_table_cache(self);
   if (reserved_cache) web_budget_remove(budget, reserved_cache);
   TSParser *limited_parser = create_limited_parser(self, budget, &parsed);
   TSTree *tree = parse_with_callback(limited_parser, input_buffer, parsed.has_progress_callback);
-  uint64_t operations = ts_parser_last_parse_operations(limited_parser);
+  uint64_t operations = wb_ts_parser_last_parse_operations(limited_parser);
   if (parsed.range_count || !has_default_included_range(self)) {
     uint32_t included_range_count;
-    const TSRange *included_ranges = ts_parser_included_ranges(limited_parser, &included_range_count);
-    ts_parser_set_included_ranges(self, included_ranges, included_range_count);
+    const TSRange *included_ranges = wb_ts_parser_included_ranges(limited_parser, &included_range_count);
+    wb_ts_parser_set_included_ranges(self, included_ranges, included_range_count);
   }
   return_table_cache(budget);
-  ts_parser_delete(limited_parser);
+  wb_ts_parser_delete(limited_parser);
   budget->parser = NULL;
   web_budget_finish(budget);
   marshal_u64(operations);
@@ -359,7 +360,7 @@ TSTree *ts_parser_parse_limited_wasm(
 }
 
 void ts_parser_last_parse_operations_wasm(const TSParser *self) {
-  marshal_u64(ts_parser_last_parse_operations(self));
+  marshal_u64(wb_ts_parser_last_parse_operations(self));
 }
 
 void ts_parser_abort_limited_wasm(void) {
@@ -369,8 +370,8 @@ void ts_parser_abort_limited_wasm(void) {
     current_parse_budget = NULL;
     return_table_cache(budget);
     if (budget->parser) {
-      operations = ts_parser_last_parse_operations(budget->parser);
-      ts_parser_abandon_after_alloc_failure(budget->parser);
+      operations = wb_ts_parser_last_parse_operations(budget->parser);
+      wb_ts_parser_abandon_after_alloc_failure(budget->parser);
     }
     web_budget_discard(budget);
   }
@@ -379,7 +380,7 @@ void ts_parser_abort_limited_wasm(void) {
 
 void ts_parser_included_ranges_wasm(TSParser *self) {
   uint32_t range_count = 0;
-  const TSRange *ranges = ts_parser_included_ranges(self, &range_count);
+  const TSRange *ranges = wb_ts_parser_included_ranges(self, &range_count);
   TSRange *copied_ranges = malloc(sizeof(TSRange) * range_count);
   memcpy(copied_ranges, ranges, sizeof(TSRange) * range_count);
   for (unsigned i = 0; i < range_count; i++) {
@@ -390,49 +391,49 @@ void ts_parser_included_ranges_wasm(TSParser *self) {
 }
 
 int ts_language_type_is_named_wasm(const TSLanguage *self, TSSymbol typeId) {
-  const TSSymbolType symbolType = ts_language_symbol_type(self, typeId);
+  const TSSymbolType symbolType = wb_ts_language_symbol_type(self, typeId);
   return symbolType == TSSymbolTypeRegular;
 }
 
 int ts_language_type_is_visible_wasm(const TSLanguage *self, TSSymbol typeId) {
-  const TSSymbolType symbolType = ts_language_symbol_type(self, typeId);
+  const TSSymbolType symbolType = wb_ts_language_symbol_type(self, typeId);
   return symbolType <= TSSymbolTypeAnonymous;
 }
 
 void ts_language_metadata_wasm(const TSLanguage *self) {
-  const TSLanguageMetadata *metadata = ts_language_metadata(self);
+  const TSLanguageMetadata *metadata = wb_ts_language_metadata(self);
   marshal_language_metadata(metadata);
 }
 
 void ts_language_supertypes_wasm(const TSLanguage *self) {
   uint32_t length;
-  const TSSymbol *supertypes = ts_language_supertypes(self, &length);
+  const TSSymbol *supertypes = wb_ts_language_supertypes(self, &length);
   TRANSFER_BUFFER[0] = (const void *)length;
   TRANSFER_BUFFER[1] = supertypes;
 }
 
 void ts_language_subtypes_wasm(const TSLanguage *self, TSSymbol supertype) {
   uint32_t length;
-  const TSSymbol *subtypes = ts_language_subtypes(self, supertype, &length);
+  const TSSymbol *subtypes = wb_ts_language_subtypes(self, supertype, &length);
   TRANSFER_BUFFER[0] = (const void *)length;
   TRANSFER_BUFFER[1] = subtypes;
 }
 
 void ts_tree_root_node_wasm(const TSTree *tree) {
-  marshal_node(TRANSFER_BUFFER, ts_tree_root_node(tree));
+  marshal_node(TRANSFER_BUFFER, wb_ts_tree_root_node(tree));
 }
 
 void ts_tree_root_node_with_offset_wasm(const TSTree *tree) {
   const void **address = TRANSFER_BUFFER + SIZE_OF_NODE;
   uint32_t offset = code_unit_to_byte((uint32_t)address[0]);
   TSPoint extent = unmarshal_point(address + 1);
-  TSNode node = ts_tree_root_node_with_offset(tree, offset, extent);
+  TSNode node = wb_ts_tree_root_node_with_offset(tree, offset, extent);
   marshal_node(TRANSFER_BUFFER, node);
 }
 
 void ts_tree_included_ranges_wasm(const TSTree *tree) {
   uint32_t range_count;
-  TSRange *ranges = ts_tree_included_ranges(tree, &range_count);
+  TSRange *ranges = wb_ts_tree_included_ranges(tree, &range_count);
   for (unsigned i = 0; i < range_count; i++) {
     marshal_range(&ranges[i]);
   }
@@ -443,49 +444,49 @@ void ts_tree_included_ranges_wasm(const TSTree *tree) {
 TSTreeCursor *ts_tree_cursor_new_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
   TSTreeCursor *cursor = ts_malloc(sizeof(TSTreeCursor));
-  *cursor = ts_tree_cursor_new(node);
+  *cursor = wb_ts_tree_cursor_new(node);
   marshal_cursor_node(cursor);
   return cursor;
 }
 
 TSTreeCursor *ts_tree_cursor_copy_wasm(const TSTreeCursor *cursor) {
   TSTreeCursor *copy = ts_malloc(sizeof(TSTreeCursor));
-  *copy = ts_tree_cursor_copy(cursor);
+  *copy = wb_ts_tree_cursor_copy(cursor);
   marshal_cursor_node(copy);
   return copy;
 }
 
 void ts_tree_cursor_delete_wasm(TSTreeCursor *cursor) {
   if (!cursor) return;
-  ts_tree_cursor_delete(cursor);
+  wb_ts_tree_cursor_delete(cursor);
   ts_free(cursor);
 }
 
 void ts_tree_cursor_reset_wasm(TSTreeCursor *cursor, const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  ts_tree_cursor_reset(cursor, node);
+  wb_ts_tree_cursor_reset(cursor, node);
   marshal_cursor_node(cursor);
 }
 
 void ts_tree_cursor_reset_to_wasm(TSTreeCursor *dst, const TSTreeCursor *src) {
-  ts_tree_cursor_reset_to(dst, src);
+  wb_ts_tree_cursor_reset_to(dst, src);
   marshal_cursor_node(dst);
 }
 
 bool ts_tree_cursor_goto_first_child_wasm(TSTreeCursor *cursor) {
-  bool result = ts_tree_cursor_goto_first_child(cursor);
+  bool result = wb_ts_tree_cursor_goto_first_child(cursor);
   if (result) marshal_cursor_node(cursor);
   return result;
 }
 
 bool ts_tree_cursor_goto_last_child_wasm(TSTreeCursor *cursor) {
-  bool result = ts_tree_cursor_goto_last_child(cursor);
+  bool result = wb_ts_tree_cursor_goto_last_child(cursor);
   if (result) marshal_cursor_node(cursor);
   return result;
 }
 
 bool ts_tree_cursor_goto_first_child_for_index_wasm(TSTreeCursor *cursor, uint32_t index) {
-  bool result = ts_tree_cursor_goto_first_child_for_byte(cursor, code_unit_to_byte(index)) >= 0;
+  bool result = wb_ts_tree_cursor_goto_first_child_for_byte(cursor, code_unit_to_byte(index)) >= 0;
   if (result) marshal_cursor_node(cursor);
   return result;
 }
@@ -496,77 +497,77 @@ bool ts_tree_cursor_goto_first_child_for_position_wasm(
   uint32_t column
 ) {
   TSPoint point = {row, code_unit_to_byte(column)};
-  bool result = ts_tree_cursor_goto_first_child_for_point(cursor, point) >= 0;
+  bool result = wb_ts_tree_cursor_goto_first_child_for_point(cursor, point) >= 0;
   if (result) marshal_cursor_node(cursor);
   return result;
 }
 
 bool ts_tree_cursor_goto_next_sibling_wasm(TSTreeCursor *cursor) {
-  bool result = ts_tree_cursor_goto_next_sibling(cursor);
+  bool result = wb_ts_tree_cursor_goto_next_sibling(cursor);
   if (result) marshal_cursor_node(cursor);
   return result;
 }
 
 bool ts_tree_cursor_goto_previous_sibling_wasm(TSTreeCursor *cursor) {
-  bool result = ts_tree_cursor_goto_previous_sibling(cursor);
+  bool result = wb_ts_tree_cursor_goto_previous_sibling(cursor);
   if (result) marshal_cursor_node(cursor);
   return result;
 }
 
 void ts_tree_cursor_goto_descendant_wasm(TSTreeCursor *cursor, uint32_t goal_descendant_index) {
-  ts_tree_cursor_goto_descendant(cursor, goal_descendant_index);
+  wb_ts_tree_cursor_goto_descendant(cursor, goal_descendant_index);
   marshal_cursor_node(cursor);
 }
 
 bool ts_tree_cursor_goto_parent_wasm(TSTreeCursor *cursor) {
-  bool result = ts_tree_cursor_goto_parent(cursor);
+  bool result = wb_ts_tree_cursor_goto_parent(cursor);
   if (result) marshal_cursor_node(cursor);
   return result;
 }
 
 uint32_t ts_tree_cursor_current_node_id_wasm(const TSTreeCursor *cursor) {
-  return (uint32_t)ts_tree_cursor_current_node(cursor).id;
+  return (uint32_t)wb_ts_tree_cursor_current_node(cursor).id;
 }
 
 void ts_tree_cursor_start_position_wasm(const TSTreeCursor *cursor) {
-  marshal_point(ts_node_start_point(ts_tree_cursor_current_node(cursor)));
+  marshal_point(wb_ts_node_start_point(wb_ts_tree_cursor_current_node(cursor)));
 }
 
 void ts_tree_cursor_end_position_wasm(const TSTreeCursor *cursor) {
-  marshal_point(ts_node_end_point(ts_tree_cursor_current_node(cursor)));
+  marshal_point(wb_ts_node_end_point(wb_ts_tree_cursor_current_node(cursor)));
 }
 
 void ts_tree_cursor_current_node_wasm(const TSTreeCursor *cursor) {
-  marshal_node(TRANSFER_BUFFER, ts_tree_cursor_current_node(cursor));
+  marshal_node(TRANSFER_BUFFER, wb_ts_tree_cursor_current_node(cursor));
 }
 
 static TSTreeCursor scratch_cursor = {0};
 
 const char *ts_node_field_name_for_child_wasm(const TSTree *tree, uint32_t index) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_field_name_for_child(node, index);
+  return wb_ts_node_field_name_for_child(node, index);
 }
 
 const char *ts_node_field_name_for_named_child_wasm(const TSTree *tree, uint32_t index) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_field_name_for_named_child(node, index);
+  return wb_ts_node_field_name_for_named_child(node, index);
 }
 
 void ts_node_children_by_field_id_wasm(const TSTree *tree, uint32_t field_id) {
   TSNode node = unmarshal_node(tree);
-  TSTreeCursor cursor = ts_tree_cursor_new(node);
+  TSTreeCursor cursor = wb_ts_tree_cursor_new(node);
 
   bool done = field_id == 0;
   if (!done) {
-    ts_tree_cursor_reset(&cursor, node);
-    ts_tree_cursor_goto_first_child(&cursor);
+    wb_ts_tree_cursor_reset(&cursor, node);
+    wb_ts_tree_cursor_goto_first_child(&cursor);
   }
 
   Array(const void*) result = array_new();
 
   while (!done) {
-    while (ts_tree_cursor_current_field_id(&cursor) != field_id) {
-      if (!ts_tree_cursor_goto_next_sibling(&cursor)) {
+    while (wb_ts_tree_cursor_current_field_id(&cursor) != field_id) {
+      if (!wb_ts_tree_cursor_goto_next_sibling(&cursor)) {
         done = true;
         break;
       }
@@ -574,14 +575,14 @@ void ts_node_children_by_field_id_wasm(const TSTree *tree, uint32_t field_id) {
     if (done) {
       break;
     }
-    TSNode result_node = ts_tree_cursor_current_node(&cursor);
-    if (!ts_tree_cursor_goto_next_sibling(&cursor)) {
+    TSNode result_node = wb_ts_tree_cursor_current_node(&cursor);
+    if (!wb_ts_tree_cursor_goto_next_sibling(&cursor)) {
       done = true;
     }
     array_grow_by(&result, SIZE_OF_NODE);
     marshal_node(result.contents + result.size - SIZE_OF_NODE, result_node);
   }
-  ts_tree_cursor_delete(&cursor);
+  wb_ts_tree_cursor_delete(&cursor);
 
   TRANSFER_BUFFER[0] = (const void*)(result.size / SIZE_OF_NODE);
   TRANSFER_BUFFER[1] = (const void*)result.contents;
@@ -591,80 +592,80 @@ void ts_node_first_child_for_byte_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
   const void** address = TRANSFER_BUFFER + SIZE_OF_NODE;
   uint32_t byte = code_unit_to_byte((uint32_t)address[0]);
-  marshal_node(TRANSFER_BUFFER, ts_node_first_child_for_byte(node, byte));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_first_child_for_byte(node, byte));
 }
 
 void ts_node_first_named_child_for_byte_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
   const void** address = TRANSFER_BUFFER + SIZE_OF_NODE;
   uint32_t byte = code_unit_to_byte((uint32_t)address[0]);
-  marshal_node(TRANSFER_BUFFER, ts_node_first_named_child_for_byte(node, byte));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_first_named_child_for_byte(node, byte));
 }
 
 uint16_t ts_node_grammar_symbol_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_grammar_symbol(node);
+  return wb_ts_node_grammar_symbol(node);
 }
 
 uint32_t ts_node_child_count_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_child_count(node);
+  return wb_ts_node_child_count(node);
 }
 
 uint32_t ts_node_named_child_count_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_named_child_count(node);
+  return wb_ts_node_named_child_count(node);
 }
 
 void ts_node_child_wasm(const TSTree *tree, uint32_t index) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_child(node, index));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_child(node, index));
 }
 
 void ts_node_named_child_wasm(const TSTree *tree, uint32_t index) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_named_child(node, index));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_named_child(node, index));
 }
 
 void ts_node_child_by_field_id_wasm(const TSTree *tree, uint32_t field_id) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_child_by_field_id(node, field_id));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_child_by_field_id(node, field_id));
 }
 
 void ts_node_next_sibling_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_next_sibling(node));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_next_sibling(node));
 }
 
 void ts_node_prev_sibling_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_prev_sibling(node));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_prev_sibling(node));
 }
 
 void ts_node_next_named_sibling_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_next_named_sibling(node));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_next_named_sibling(node));
 }
 
 void ts_node_prev_named_sibling_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_prev_named_sibling(node));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_prev_named_sibling(node));
 }
 
 uint32_t ts_node_descendant_count_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_descendant_count(node);
+  return wb_ts_node_descendant_count(node);
 }
 
 void ts_node_parent_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  marshal_node(TRANSFER_BUFFER, ts_node_parent(node));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_parent(node));
 }
 
 void ts_node_child_with_descendant_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
   TSNode descendant = unmarshal_node_at(tree, 1);
-  marshal_node(TRANSFER_BUFFER, ts_node_child_with_descendant(node, descendant));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_child_with_descendant(node, descendant));
 }
 
 void ts_node_descendant_for_index_wasm(const TSTree *tree) {
@@ -672,7 +673,7 @@ void ts_node_descendant_for_index_wasm(const TSTree *tree) {
   const void **address = TRANSFER_BUFFER + SIZE_OF_NODE;
   uint32_t start = code_unit_to_byte((uint32_t)address[0]);
   uint32_t end = code_unit_to_byte((uint32_t)address[1]);
-  marshal_node(TRANSFER_BUFFER, ts_node_descendant_for_byte_range(node, start, end));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_descendant_for_byte_range(node, start, end));
 }
 
 void ts_node_named_descendant_for_index_wasm(const TSTree *tree) {
@@ -680,7 +681,7 @@ void ts_node_named_descendant_for_index_wasm(const TSTree *tree) {
   const void **address = TRANSFER_BUFFER + SIZE_OF_NODE;
   uint32_t start = code_unit_to_byte((uint32_t)address[0]);
   uint32_t end = code_unit_to_byte((uint32_t)address[1]);
-  marshal_node(TRANSFER_BUFFER, ts_node_named_descendant_for_byte_range(node, start, end));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_named_descendant_for_byte_range(node, start, end));
 }
 
 void ts_node_descendant_for_position_wasm(const TSTree *tree) {
@@ -688,7 +689,7 @@ void ts_node_descendant_for_position_wasm(const TSTree *tree) {
   const void **address = TRANSFER_BUFFER + SIZE_OF_NODE;
   TSPoint start = unmarshal_point(address); address += SIZE_OF_POINT;
   TSPoint end = unmarshal_point(address);
-  marshal_node(TRANSFER_BUFFER, ts_node_descendant_for_point_range(node, start, end));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_descendant_for_point_range(node, start, end));
 }
 
 void ts_node_named_descendant_for_position_wasm(const TSTree *tree) {
@@ -696,32 +697,32 @@ void ts_node_named_descendant_for_position_wasm(const TSTree *tree) {
   const void **address = TRANSFER_BUFFER + SIZE_OF_NODE;
   TSPoint start = unmarshal_point(address); address += SIZE_OF_POINT;
   TSPoint end = unmarshal_point(address);
-  marshal_node(TRANSFER_BUFFER, ts_node_named_descendant_for_point_range(node, start, end));
+  marshal_node(TRANSFER_BUFFER, wb_ts_node_named_descendant_for_point_range(node, start, end));
 }
 
 char *ts_node_to_string_wasm(const TSTree *tree) {
   TSNode node = unmarshal_node(tree);
-  return ts_node_string(node);
+  return wb_ts_node_string(node);
 }
 
 static void marshal_node_children(const TSTree *tree, bool named_only) {
   TSNode node = unmarshal_node(tree);
-  uint32_t count = named_only ? ts_node_named_child_count(node) : ts_node_child_count(node);
+  uint32_t count = named_only ? wb_ts_node_named_child_count(node) : wb_ts_node_child_count(node);
   const void **result = NULL;
   if (count > 0) {
     result = (const void **)calloc(sizeof(void *), SIZE_OF_NODE * count);
     const void **address = result;
-    ts_tree_cursor_reset(&scratch_cursor, node);
-    ts_tree_cursor_goto_first_child(&scratch_cursor);
+    wb_ts_tree_cursor_reset(&scratch_cursor, node);
+    wb_ts_tree_cursor_goto_first_child(&scratch_cursor);
     uint32_t i = 0;
     do {
-      TSNode child = ts_tree_cursor_current_node(&scratch_cursor);
-      if (!named_only || ts_node_is_named(child)) {
+      TSNode child = wb_ts_tree_cursor_current_node(&scratch_cursor);
+      if (!named_only || wb_ts_node_is_named(child)) {
         marshal_node(address, child);
         address += SIZE_OF_NODE;
         if (++i == count) break;
       }
-    } while (ts_tree_cursor_goto_next_sibling(&scratch_cursor));
+    } while (wb_ts_tree_cursor_goto_next_sibling(&scratch_cursor));
   }
   TRANSFER_BUFFER[0] = (const void *)count;
   TRANSFER_BUFFER[1] = (const void *)result;
@@ -748,8 +749,8 @@ bool symbols_contain(const uint32_t *set, uint32_t length, uint32_t value) {
 }
 
 static bool advance_to_next_branch(TSTreeCursor *cursor) {
-  while (!ts_tree_cursor_goto_next_sibling(cursor)) {
-    if (!ts_tree_cursor_goto_parent(cursor)) return false;
+  while (!wb_ts_tree_cursor_goto_next_sibling(cursor)) {
+    if (!wb_ts_tree_cursor_goto_parent(cursor)) return false;
   }
   return true;
 }
@@ -768,19 +769,19 @@ void ts_node_descendants_of_type_wasm(
   }
 
   Array(const void *) result = array_new();
-  ts_tree_cursor_reset(&scratch_cursor, node);
+  wb_ts_tree_cursor_reset(&scratch_cursor, node);
   for (;;) {
-    TSNode descendant = ts_tree_cursor_current_node(&scratch_cursor);
-    if (point_lte(ts_node_end_point(descendant), start_point)) {
+    TSNode descendant = wb_ts_tree_cursor_current_node(&scratch_cursor);
+    if (point_lte(wb_ts_node_end_point(descendant), start_point)) {
       if (!advance_to_next_branch(&scratch_cursor)) break;
       continue;
     }
-    if (point_lte(end_point, ts_node_start_point(descendant))) break;
-    if (symbols_contain(symbols, symbol_count, ts_node_symbol(descendant))) {
+    if (point_lte(end_point, wb_ts_node_start_point(descendant))) break;
+    if (symbols_contain(symbols, symbol_count, wb_ts_node_symbol(descendant))) {
       array_grow_by(&result, SIZE_OF_NODE);
       marshal_node(result.contents + result.size - SIZE_OF_NODE, descendant);
     }
-    if (!ts_tree_cursor_goto_first_child(&scratch_cursor) &&
+    if (!wb_ts_tree_cursor_goto_first_child(&scratch_cursor) &&
         !advance_to_next_branch(&scratch_cursor)) {
       break;
     }

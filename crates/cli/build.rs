@@ -50,10 +50,10 @@ fn main() {
         fs::write(
             &out_dir,
             "{
-                ts_current_malloc;
-                ts_current_calloc;
-                ts_current_realloc;
-                ts_current_free;
+                wb_ts_current_malloc;
+                wb_ts_current_calloc;
+                wb_ts_current_realloc;
+                wb_ts_current_free;
             };",
         )
         .unwrap();

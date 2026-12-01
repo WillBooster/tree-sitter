@@ -1,9 +1,10 @@
-use std::{collections::BTreeSet, ffi::OsStr, fs, path::Path, process::Command, str::FromStr};
-
-use anyhow::{Context, Result, ensure};
-use bindgen::RustTarget;
+use std::{collections::BTreeSet, ffi::OsStr, fs, path::Path, process::Command};
 
 use crate::{GenerateFixtures, bail_on_err};
+use anyhow::{Context, Result, ensure};
+
+#[path = "../../../lib/binding_rust/bindgen_config.rs"]
+mod bindgen_config;
 
 const HEADER_PATH: &str = "lib/include/tree_sitter/api.h";
 
@@ -229,7 +230,6 @@ fn adapt_c_preprocessor_comments(path: &Path) -> Result<()> {
     Ok(())
 }
 
-// code-gauge-allow duplicateLines -- mirrors lib/binding_rust/build.rs bindgen configuration without cross-crate build-script coupling
 pub fn run_bindings() -> Result<()> {
     let output = Command::new("cargo")
         .args(["metadata", "--format-version", "1"])
@@ -256,27 +256,11 @@ pub fn run_bindings() -> Result<()> {
         panic!("Failed to find the willbooster-tree-sitter package in cargo metadata");
     };
 
-    let no_copy = ["TSInput", "TSLanguage", "TSLogger", "TSParser", "TSTree"];
-
-    let bindings = bindgen::Builder::default()
-        .header(HEADER_PATH)
-        .layout_tests(false)
-        .allowlist_type("^TS.*")
-        .allowlist_function("^ts_.*")
-        .allowlist_var("^TREE_SITTER.*")
-        .no_copy(no_copy.join("|"))
-        .prepend_enum_name(false)
-        .use_core()
-        .clang_arg("-D TREE_SITTER_FEATURE_WASM")
-        .rust_target(RustTarget::from_str(rust_version).unwrap())
-        .generate()
-        .expect("Failed to generate bindings");
-
-    bindings
-        .write_to_file("lib/binding_rust/bindings.rs")
-        .context("Failed to write bindings")
+    let bindings = bindgen_config::generate(HEADER_PATH, rust_version);
+    fs::write("lib/binding_rust/bindings.rs", bindings).context("Failed to write bindings")
 }
 
+// code-gauge-allow functionCognitiveComplexity -- collects exported imports across generated parsers and fixture libraries
 pub fn run_wasm_exports() -> Result<()> {
     let mut imports = BTreeSet::new();
 
