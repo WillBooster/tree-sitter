@@ -2699,9 +2699,9 @@ static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {
   uint32_t right_depth = ts_subtree_repeat_depth(child2);
   if (left_depth <= right_depth) return true;
 
-  // At saturation the stored height is only a lower bound. The first pass measures
-  // the available rotations on the left spine, including any shared-subtree boundary.
-  unsigned limit = left_depth == UINT16_MAX ? UINT_MAX : (left_depth - right_depth) / 2;
+  // A saturated height bounds this pass. The traversal visits any unbalanced
+  // descendants after the upper portion has been compressed.
+  unsigned limit = (left_depth - right_depth) / 2;
   while (limit > 0) {
     unsigned rotations = ts_subtree_compress(tree, limit, self->language, &self->tree_pool.tree_stack);
     limit = rotations / 2;

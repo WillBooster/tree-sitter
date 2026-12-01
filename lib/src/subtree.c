@@ -349,7 +349,8 @@ unsigned ts_subtree_compress(
       ts_mutable_subtree_is_inline(grandchild) ||
       grandchild.ptr->child_count < 2 ||
       ts_subtree_heap_ref_count(grandchild.ptr) > 1 ||
-      grandchild.ptr->symbol != symbol
+      grandchild.ptr->symbol != symbol ||
+      !grandchild.ptr->repeat_depth
     ) break;
 
     ts_subtree_children(tree)[0] = ts_subtree_from_mut(grandchild);
