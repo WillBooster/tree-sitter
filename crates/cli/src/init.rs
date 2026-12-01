@@ -1048,6 +1048,7 @@ fn update_c_makefile(path: &Path, language_name: &str, opts: &GenerateOpts) -> R
 }
 
 fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
+    let target_name = format!("tree-sitter-{}", language_name.to_kebab_case());
     let contents = fs::read_to_string(path)?;
     let generation_command = indoc! {r#"
         add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/src/parser.c"
@@ -1066,7 +1067,7 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
         .replace("add_custom_target(test", "add_custom_target(ts-test")
         .replace(
             &formatdoc! {r#"
-            install(FILES bindings/c/tree-sitter-{language_name}.h
+            install(FILES bindings/c/{target_name}.h
                     DESTINATION "${{CMAKE_INSTALL_INCLUDEDIR}}/tree_sitter")
             "#},
             indoc! {r#"
@@ -1075,9 +1076,9 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                     FILES_MATCHING PATTERN "*.h")
             "#}
         ).replace(
-            &format!("target_include_directories(tree-sitter-{language_name} PRIVATE src)"),
+            &format!("target_include_directories({target_name} PRIVATE src)"),
             &formatdoc! {"
-            target_include_directories(tree-sitter-{language_name}
+            target_include_directories({target_name}
                                        PRIVATE src
                                        INTERFACE $<BUILD_INTERFACE:${{CMAKE_CURRENT_SOURCE_DIR}}/bindings/c>
                                                  $<INSTALL_INTERFACE:${{CMAKE_INSTALL_INCLUDEDIR}}>)
@@ -1118,7 +1119,7 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
         );
     let parser_argument_pattern = format!(
         r#"(add_library\s*\(\s*{}\s+(?:(?:STATIC|SHARED|MODULE|EXCLUDE_FROM_ALL)\s+)*)(?:"(?:\$\{{CMAKE_CURRENT_SOURCE_DIR\}}/)?src/parser\.c"|(?:\$\{{CMAKE_CURRENT_SOURCE_DIR\}}/)?src/parser\.c)([\s)])"#,
-        regex::escape(&format!("tree-sitter-{language_name}"))
+        regex::escape(&target_name)
     );
     let parser_argument = Regex::new(&parser_argument_pattern).unwrap();
     let replaced_contents = if replaced_contents.contains(generation_command)
@@ -1133,7 +1134,7 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
         ).unwrap();
         let replaced_contents = test_target.replace(
             &replaced_contents,
-            format!("tree_sitter_add_test_target(tree-sitter-{language_name})"),
+            format!("tree_sitter_add_test_target({target_name} {language_name})"),
         );
 
         replaced_contents

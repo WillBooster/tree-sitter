@@ -127,7 +127,7 @@ else()
 endif()
 
 
-function(tree_sitter_add_test_target target)
+function(tree_sitter_add_test_target target language_name)
   if(NOT TREE_SITTER_CLI)
     return()
   endif()
@@ -139,9 +139,15 @@ function(tree_sitter_add_test_target target)
     add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL ${parser_sources})
     target_include_directories("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>")
     target_compile_definitions("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>")
-    set_target_properties("${test_parser}" PROPERTIES C_STANDARD 11)
+    target_compile_options("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_OPTIONS>")
+    target_link_libraries("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},LINK_LIBRARIES>")
+    target_link_options("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},LINK_OPTIONS>")
+    target_link_directories("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},LINK_DIRECTORIES>")
+    get_target_property(c_standard "${target}" C_STANDARD)
+    if(c_standard)
+      set_target_properties("${test_parser}" PROPERTIES C_STANDARD "${c_standard}")
+    endif()
   endif()
-  string(REGEX REPLACE "^tree-sitter-" "" language_name "${target}")
   add_custom_target(ts-test "${TREE_SITTER_CLI}" test
                     --lib-path "$<TARGET_FILE:${test_parser}>" --lang-name "${language_name}"
                     DEPENDS "${test_parser}"
