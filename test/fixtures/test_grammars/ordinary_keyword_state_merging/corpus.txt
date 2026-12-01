@@ -1,0 +1,18 @@
+================================================================================
+Preserve the word-token reduction in a state that accepts contextual keywords
+================================================================================
+
+a () if
+a () as
+c () if
+
+--------------------------------------------------------------------------------
+
+(source
+  (a
+    (group)
+    (label (identifier)))
+  (a
+    (group)
+    (label (identifier)))
+  (c (attribute)))

@@ -158,18 +158,6 @@ impl ConflictBits {
             }
         }
 
-        if let Some(word) = minimizer
-            .syntax_grammar
-            .word_token
-            .and_then(Symbol::terminal_index)
-        {
-            for keyword in minimizer.always_substituted_keywords.terminals() {
-                let keyword = keyword.index as usize;
-                conflict_rows[keyword * row_words + word / 64] &= !(1 << (word % 64));
-                conflict_rows[word * row_words + keyword / 64] &= !(1 << (keyword % 64));
-            }
-        }
-
         let mut internal_external = vec![0u64; row_words];
         for external in &minimizer.syntax_grammar.external_tokens {
             if !external.is_mergeable
@@ -279,11 +267,11 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
         }
     }
 
-    fn can_take(&self, target: &ParseState, key: SymbolKey) -> bool {
-        self.has_token(target, key)
+    fn can_take(&self, target: &ParseState, entry: (SymbolKey, ActionListId)) -> bool {
+        self.has_token(target, entry.0)
             || self
                 .minimizer
-                .token_conflicts(target, &self.bits, key)
+                .token_conflicts(target, &self.bits, self.entry_maps.get(target), entry)
                 .is_none()
     }
 
@@ -307,16 +295,18 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
             }
             if (token.count as usize) < kept.len()
                 && !kept_states.addable_to_all(key, kept, |kept_id| {
-                    self.can_take(&states[kept_id as usize], key)
+                    self.can_take(&states[kept_id as usize], (key, action_list))
                 })
             {
                 return false;
             }
         }
-        kept_states
-            .merged_tokens
-            .iter()
-            .all(|&key| self.can_take(state, key))
+        kept_states.merged_tokens.iter().all(|&key| {
+            self.can_take(
+                state,
+                (key, kept_states.tokens[key.index()].action_list.unwrap()),
+            )
+        })
     }
 }
 
@@ -944,7 +934,7 @@ impl Minimizer<'_> {
                 Ordering::Less => {
                     // SAFETY: Less is only reachable when i < len1.
                     let e1 = unsafe { entries1.get_unchecked(i) };
-                    if let Some(conflict) = self.token_conflicts(state2, bits, e1.0) {
+                    if let Some(conflict) = self.token_conflicts(state2, bits, entries2, *e1) {
                         self.log_conflict(state1.id, state2.id, e1.0, conflict);
                         return true;
                     }
@@ -953,7 +943,7 @@ impl Minimizer<'_> {
                 Ordering::Greater => {
                     // SAFETY: Greater is only reachable when j < len2.
                     let e2 = unsafe { entries2.get_unchecked(j) };
-                    if let Some(conflict) = self.token_conflicts(state1, bits, e2.0) {
+                    if let Some(conflict) = self.token_conflicts(state1, bits, entries1, *e2) {
                         self.log_conflict(state1.id, state2.id, e2.0, conflict);
                         return true;
                     }
@@ -1091,8 +1081,10 @@ impl Minimizer<'_> {
         &self,
         right_state: &ParseState,
         bits: &ConflictBits,
-        new_token: SymbolKey,
+        target_entries: &[(SymbolKey, ActionListId)],
+        new_entry: (SymbolKey, ActionListId),
     ) -> Option<Conflict> {
+        let (new_token, new_actions) = new_entry;
         let symbol = new_token.symbol(self.indexer);
         let (new_token_index, new_token_is_terminal) = match symbol.kind {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
@@ -1120,11 +1112,32 @@ impl Minimizer<'_> {
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
         for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
-            let candidates = candidate & present;
-            if candidates != 0 {
-                return Some(Conflict::Lexical(
-                    w * 64 + candidates.trailing_zeros() as usize,
-                ));
+            let mut candidates = candidate & present;
+            while candidates != 0 {
+                let index = w * 64 + candidates.trailing_zeros() as usize;
+                let existing = Symbol::terminal(index);
+                let word = self.syntax_grammar.word_token;
+                let interchangeable = new_token_is_terminal
+                    && ((word == Some(symbol)
+                        && self.always_substituted_keywords.contains(existing))
+                        || (word == Some(existing)
+                            && self.always_substituted_keywords.contains(symbol)))
+                    && self
+                        .parse_table
+                        .action_lists
+                        .get(new_actions)
+                        .iter()
+                        .all(|action| matches!(action, ParseAction::Reduce { .. }))
+                    && target_entries
+                        .binary_search_by_key(
+                            &SymbolKey::new(self.indexer, existing),
+                            |&(key, _)| key,
+                        )
+                        .is_ok_and(|index| target_entries[index].1 == new_actions);
+                if !interchangeable {
+                    return Some(Conflict::Lexical(index));
+                }
+                candidates &= candidates - 1;
             }
         }
 
