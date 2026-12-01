@@ -1,5 +1,3 @@
-option(TREE_SITTER_GENERATE "Require the Tree-sitter CLI and regenerate the parser" OFF)
-
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.1)
   find_program(TREE_SITTER_CLI tree-sitter DOC "Tree-sitter CLI" OPTIONAL)
 else()
@@ -53,17 +51,10 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
   endif()
 
   set(tree_sitter_stamp "${tree_sitter_build_dir}/complete")
-  if(TREE_SITTER_GENERATE)
-    file(REMOVE "${tree_sitter_stamp}")
-  endif()
 
   set(tree_sitter_generate_script "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-generate.cmake")
   file(GENERATE OUTPUT "${tree_sitter_generate_script}" CONTENT [=[
-    set(generation_origin "${build}/generated-from-grammar")
-    set(regenerate "${force}")
-    if(EXISTS "${generation_origin}")
-      set(regenerate ON)
-    endif()
+    set(regenerate OFF)
     file(REMOVE "${stamp}")
     foreach(name IN LISTS files)
       if(NOT EXISTS "${source}/${name}")
@@ -107,9 +98,6 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
         message(FATAL_ERROR "Could not copy the Tree-sitter scanner")
       endif()
     endif()
-    if(regenerate)
-      file(TOUCH "${generation_origin}")
-    endif()
     file(TOUCH "${stamp}")
   ]=])
   set(tree_sitter_pregenerated_paths)
@@ -123,7 +111,7 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
                              "-Dsource=${tree_sitter_source}" "-Dbuild=${tree_sitter_build_dir}"
                              "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}" "-Dbinary_dir=${CMAKE_CURRENT_BINARY_DIR}"
                              "-Dscanner=${tree_sitter_scanner_input}" "-Dstamp=${tree_sitter_stamp}"
-                             "-Dforce=${TREE_SITTER_GENERATE}" "-Dfiles=${tree_sitter_files}"
+                             "-Dfiles=${tree_sitter_files}"
                              "-Dinputs=${tree_sitter_inputs}"
                              -P "${tree_sitter_generate_script}"
                      DEPENDS ${tree_sitter_inputs} ${tree_sitter_pregenerated} ${tree_sitter_scanner_input}
@@ -132,7 +120,7 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
   set_property(SOURCE "${tree_sitter_parser}" APPEND PROPERTY OBJECT_DEPENDS "${tree_sitter_stamp}")
 else()
   foreach(tree_sitter_file IN LISTS tree_sitter_files)
-    if(TREE_SITTER_GENERATE OR NOT EXISTS "${tree_sitter_source}/${tree_sitter_file}")
+    if(NOT EXISTS "${tree_sitter_source}/${tree_sitter_file}")
       message(FATAL_ERROR "The Tree-sitter CLI and grammar.js are required to generate the parser")
     endif()
   endforeach()
