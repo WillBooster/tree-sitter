@@ -126,7 +126,6 @@ struct ConflictBits {
 }
 
 impl ConflictBits {
-    // code-gauge-allow functionCognitiveComplexity -- builds each precomputed bitset in one pass over its source
     fn new(minimizer: &Minimizer) -> Self {
         // Precompute word-aligned bitsets so `token_conflicts` can test a candidate
         // token against a whole state's terminals.
