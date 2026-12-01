@@ -15,7 +15,7 @@
 #define MAX_EXTRA_CHAIN_COUNT 64
 
 #if defined _WIN32 && !defined __GNUC__
-#define forceinline __forceinline
+#define forceinline static __forceinline
 #else
 #define forceinline static inline __attribute__((always_inline))
 #endif
