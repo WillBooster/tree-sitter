@@ -149,12 +149,26 @@ pub fn build_tables(
         str_pool,
     );
     populate_used_symbols(&mut parse_table, syntax_grammar, lexical_grammar);
+    let always_substituted_keywords = if syntax_grammar.word_token.is_some_and(|word| {
+        word.is_terminal() && !lexical_grammar.variables[word.index as usize].is_immediate
+    }) && !unsafe_keyword_pairs
+        .iter()
+        .any(|&(_, other)| lexical_grammar.variables[other.index as usize].is_nonkeyword)
+    {
+        for keyword in immediate_keywords.iter() {
+            conflict_free_keywords.remove(keyword);
+        }
+        conflict_free_keywords
+    } else {
+        TokenSet::new()
+    };
     minimize_parse_table(
         &mut parse_table,
         syntax_grammar,
         lexical_grammar,
         simple_aliases,
         &token_conflict_map,
+        &always_substituted_keywords,
         str_pool,
         optimizations,
     );

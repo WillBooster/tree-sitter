@@ -14,7 +14,7 @@ use crate::{
     OptLevel,
     dedup::{SplitCriterion, split_state_id_groups},
     grammars::{LexicalGrammar, SyntaxGrammar, VariableType},
-    rules::{AliasMap, Symbol, SymbolType},
+    rules::{AliasMap, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
     tables::{
         ActionList, ActionListId, GotoAction, ParseAction, ParseState, ParseStateEntries,
@@ -90,6 +90,7 @@ pub fn minimize_parse_table(
     lexical_grammar: &LexicalGrammar,
     simple_aliases: &AliasMap,
     token_conflict_map: &TokenConflictMap,
+    always_substituted_keywords: &TokenSet,
     str_pool: &StrPool,
     optimizations: OptLevel,
 ) {
@@ -99,6 +100,7 @@ pub fn minimize_parse_table(
         lexical_grammar,
         indexer: SymbolIndexer::new(syntax_grammar, lexical_grammar),
         token_conflict_map,
+        always_substituted_keywords,
         simple_aliases,
         str_pool,
     };
@@ -153,6 +155,18 @@ impl ConflictBits {
                 if minimizer.token_conflict_map.does_conflict(i, j) {
                     set(row, j);
                 }
+            }
+        }
+
+        if let Some(word) = minimizer
+            .syntax_grammar
+            .word_token
+            .and_then(Symbol::terminal_index)
+        {
+            for keyword in minimizer.always_substituted_keywords.terminals() {
+                let keyword = keyword.index as usize;
+                conflict_rows[keyword * row_words + word / 64] &= !(1 << (word % 64));
+                conflict_rows[word * row_words + keyword / 64] &= !(1 << (keyword % 64));
             }
         }
 
@@ -613,6 +627,7 @@ struct Minimizer<'a> {
     lexical_grammar: &'a LexicalGrammar,
     indexer: SymbolIndexer,
     token_conflict_map: &'a TokenConflictMap,
+    always_substituted_keywords: &'a TokenSet,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
 }
@@ -860,9 +875,8 @@ impl Minimizer<'_> {
                     &mut positions,
                     self.indexer,
                 );
-                parse_state
-                    .reserved_words
-                    .insert_all(&other_parse_state.reserved_words);
+            }
+            if state_ids.len() > 1 {
                 for &symbol in parse_state.terminal_entries.keys() {
                     parse_state.reserved_words.remove(symbol);
                 }
@@ -1103,7 +1117,6 @@ impl Minimizer<'_> {
             return Some(Conflict::InternalExternalToken);
         }
 
-        // A keyword action may retain a raw lexer match instead of the word token.
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
         for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
