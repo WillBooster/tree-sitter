@@ -323,7 +323,7 @@ MutableSubtree ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
-void ts_subtree_compress(
+unsigned ts_subtree_compress(
   MutableSubtree self,
   unsigned count,
   const TSLanguage *language,
@@ -359,6 +359,7 @@ void ts_subtree_compress(
     tree = grandchild;
   }
 
+  unsigned rotations = stack->size - initial_stack_size;
   while (stack->size > initial_stack_size) {
     tree = array_pop(stack);
     MutableSubtree child = ts_subtree_to_mut_unsafe(ts_subtree_children(tree)[0]);
@@ -369,6 +370,7 @@ void ts_subtree_compress(
     ts_subtree_summarize_children(child, language);
     ts_subtree_summarize_children(tree, language);
   }
+  return rotations;
 }
 
 typedef struct {
@@ -522,7 +524,8 @@ static inline void ts_subtree__summarize_ends(
   ) {
     uint16_t first_depth = (uint16_t)ts_subtree_repeat_depth(first_child);
     uint16_t last_depth = (uint16_t)ts_subtree_repeat_depth(last_child);
-    node->repeat_depth = (uint16_t)((first_depth > last_depth ? first_depth : last_depth) + 1);
+    uint16_t max_depth = first_depth > last_depth ? first_depth : last_depth;
+    node->repeat_depth = max_depth == UINT16_MAX ? UINT16_MAX : (uint16_t)(max_depth + 1);
     if ((uint32_t)first_depth > (uint32_t)last_depth + 1u) {
       ts_subtree_heap_set_flag(node, SUBTREE_FLAG_UNBALANCED_REPEAT, true);
     }
