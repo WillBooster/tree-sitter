@@ -133,6 +133,7 @@ function(tree_sitter_add_test_target target language_name)
   endif()
   get_target_property(parser_type "${target}" TYPE)
   set(test_parser "${target}")
+  set(test_arguments "")
   if(parser_type STREQUAL "STATIC_LIBRARY")
     set(test_parser "${target}-test")
     string(REPLACE "-" "_" language_symbol "${language_name}")
@@ -151,16 +152,16 @@ const TSLanguage *tree_sitter_test_language(void) {
 }
 ")
     add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL "${test_source}")
-    target_link_libraries("${test_parser}" PRIVATE "$<TARGET_FILE:${target}>"
+    target_link_libraries("${test_parser}" PRIVATE "${target}"
                           "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_LIBRARIES>>")
     target_link_options("${test_parser}" PRIVATE
                         "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_OPTIONS>>")
     target_link_directories("${test_parser}" PRIVATE
                             "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_DIRECTORIES>>")
-    add_dependencies("${test_parser}" "${target}")
+    list(APPEND test_arguments --lib-symbol tree_sitter_test_language)
   endif()
   add_custom_target(ts-test "${TREE_SITTER_CLI}" test
-                    --lib-path "$<TARGET_FILE:${test_parser}>" --lang-name "${language_name}"
+                    --lib-path "$<TARGET_FILE:${test_parser}>" --lang-name "${language_name}" ${test_arguments}
                     DEPENDS "${test_parser}"
                     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                     VERBATIM)
