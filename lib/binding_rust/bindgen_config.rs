@@ -25,7 +25,7 @@ pub(super) fn generate(header: &str, rust_version: &str) -> String {
         .to_string()
         // Bindgen marks link-name overrides as already mangled. Use the C names so
         // LLVM adds the target's symbol decoration when compiling these bindings.
-        .replace(r#"#[link_name = "\u{1}wb_ts_"#, r#"#[link_name = "wb_ts_"#)
+        .replace(r#""\u{1}wb_ts_"#, r#""wb_ts_"#)
 }
 
 #[derive(Debug)]
