@@ -151,8 +151,9 @@ const TSLanguage *wb_cmake_parser_test_language(void) {
   return tree_sitter_${language_symbol}();
 }
 ")
-    set(TREE_SITTER_STATIC_TEST_LIBRARY_TYPE SHARED CACHE STRING "CMake consumer type for the static parser's test library")
-    set_property(CACHE TREE_SITTER_STATIC_TEST_LIBRARY_TYPE PROPERTY STRINGS SHARED MODULE)
+    if(NOT DEFINED TREE_SITTER_STATIC_TEST_LIBRARY_TYPE)
+      set(TREE_SITTER_STATIC_TEST_LIBRARY_TYPE SHARED)
+    endif()
     if(NOT TREE_SITTER_STATIC_TEST_LIBRARY_TYPE MATCHES "^(SHARED|MODULE)$")
       message(FATAL_ERROR "TREE_SITTER_STATIC_TEST_LIBRARY_TYPE must be SHARED or MODULE")
     endif()
