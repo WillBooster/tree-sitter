@@ -1126,6 +1126,12 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                 "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\")\n",
                 "",
             )
+            .replace(" src/parser.c)", r#" "${tree_sitter_parser}")"#)
+            .replace(
+                " PRIVATE src/scanner.c)",
+                r#" PRIVATE "${tree_sitter_scanner}")"#,
+            )
+            .replace("PRIVATE src\n", "PRIVATE ${tree_sitter_include_dirs}\n")
             .replace(generation_command, CMAKE_PARSER_GENERATION)
     } else {
         replaced_contents

@@ -13,12 +13,12 @@ include(GNUInstallDirs)
 
 CMAKE_PARSER_GENERATION
 
-add_library(tree-sitter-KEBAB_PARSER_NAME src/parser.c)
+add_library(tree-sitter-KEBAB_PARSER_NAME "${tree_sitter_parser}")
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/scanner.c)
-  target_sources(tree-sitter-KEBAB_PARSER_NAME PRIVATE src/scanner.c)
+  target_sources(tree-sitter-KEBAB_PARSER_NAME PRIVATE "${tree_sitter_scanner}")
 endif()
 target_include_directories(tree-sitter-KEBAB_PARSER_NAME
-                           PRIVATE src
+                           PRIVATE ${tree_sitter_include_dirs}
                            INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/bindings/c>
                                      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
