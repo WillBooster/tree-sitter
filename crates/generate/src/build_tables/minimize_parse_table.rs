@@ -1094,9 +1094,9 @@ impl Minimizer<'_> {
         None
     }
 
+    #[inline]
     // code-gauge-allow functionCognitiveComplexity -- applies every rule that keeps a token out of a state in one place
     // code-gauge-allow functionNcss -- applies every rule that keeps a token out of a state in one place
-    #[inline]
     fn token_conflicts(
         &self,
         right_state: &ParseState,
@@ -1125,7 +1125,11 @@ impl Minimizer<'_> {
         } else {
             right_state.reserved_words.contains(Symbol::end())
         };
-        if is_reserved {
+        // An action for an immediate token can enable a raw lexer match even when
+        // both states already reserve that keyword.
+        let is_immediate =
+            new_token_is_terminal && self.lexical_grammar.variables[new_token_index].is_immediate;
+        if is_reserved && !is_immediate {
             return None;
         }
 
