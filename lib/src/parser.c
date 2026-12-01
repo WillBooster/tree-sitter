@@ -218,7 +218,7 @@ static void ts_parser__log_lookahead(TSParser *self, const char *symbol, uint32_
     if (escape) buf[off++] = '\\';
     buf[off++] = escape ? escape : *symbol;
   }
-  snprintf(buf + off, capacity - off, ", size:%" PRIu32, size);
+  snprintf(buf + off, capacity - off, ", size:%u", (unsigned)size);
   ts_parser__log(self);
 }
 
