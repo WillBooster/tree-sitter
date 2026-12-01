@@ -80,8 +80,9 @@ impl<T> StateLists<T> {
     }
 }
 
-pub(super) struct KeywordMergeConstraints {
+pub(super) struct KeywordMergeConstraints<'a> {
     pub(super) always_substituted: TokenSet,
+    pub(super) word_substitutable: &'a TokenSet,
     pub(super) context_dependent: TokenSet,
 }
 
@@ -95,7 +96,7 @@ pub(super) fn minimize_parse_table(
     lexical_grammar: &LexicalGrammar,
     simple_aliases: &AliasMap,
     token_conflict_map: &TokenConflictMap,
-    keyword_constraints: &KeywordMergeConstraints,
+    keyword_constraints: &KeywordMergeConstraints<'_>,
     str_pool: &StrPool,
     optimizations: OptLevel,
 ) {
@@ -125,10 +126,65 @@ struct ConflictBits {
     /// Per state: which terminals have entries
     state_terminals: Vec<u64>,
     states_with_context_dependent_keywords: Vec<bool>,
+    word_substitution_conflicts: Option<WordSubstitutionConflicts>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
     internal_external: Vec<u64>,
+}
+
+struct WordSubstitutionConflicts {
+    raw_tokens: Vec<u64>,
+    keyword_states: Vec<bool>,
+}
+
+impl WordSubstitutionConflicts {
+    fn new(minimizer: &Minimizer, row_words: usize) -> Option<Self> {
+        let word = minimizer.syntax_grammar.word_token?.terminal_index()?;
+        let mut raw_tokens = vec![0; row_words];
+        for (index, variable) in minimizer.lexical_grammar.variables.iter().enumerate() {
+            if variable.is_nonkeyword && minimizer.token_conflict_map.does_conflict(word, index) {
+                raw_tokens[index / 64] |= 1 << (index % 64);
+            }
+        }
+        if raw_tokens.iter().all(|&row| row == 0) {
+            return None;
+        }
+        let keywords = minimizer.keyword_constraints.word_substitutable;
+        let keyword_states = minimizer
+            .parse_table
+            .states
+            .iter()
+            .map(|state| {
+                state
+                    .terminal_entries
+                    .keys()
+                    .any(|&symbol| keywords.contains(symbol))
+            })
+            .collect();
+        Some(Self {
+            raw_tokens,
+            keyword_states,
+        })
+    }
+
+    fn conflicts(
+        &self,
+        state: ParseStateId,
+        state_tokens: &[u64],
+        new_token: usize,
+        new_is_keyword: bool,
+    ) -> bool {
+        // Keyword substitution can introduce the word token even when neither state names it.
+        (new_is_keyword
+            && self
+                .raw_tokens
+                .iter()
+                .zip(state_tokens)
+                .any(|(raw, state)| raw & state != 0))
+            || (self.keyword_states[state as usize]
+                && self.raw_tokens[new_token / 64] & (1 << (new_token % 64)) != 0)
+    }
 }
 
 impl ConflictBits {
@@ -177,6 +233,7 @@ impl ConflictBits {
         Self {
             row_words,
             state_terminals,
+            word_substitution_conflicts: WordSubstitutionConflicts::new(minimizer, row_words),
             states_with_context_dependent_keywords: minimizer
                 .parse_table
                 .states
@@ -631,7 +688,7 @@ struct Minimizer<'a> {
     lexical_grammar: &'a LexicalGrammar,
     indexer: SymbolIndexer,
     token_conflict_map: &'a TokenConflictMap,
-    keyword_constraints: &'a KeywordMergeConstraints,
+    keyword_constraints: &'a KeywordMergeConstraints<'a>,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
 }
@@ -1133,6 +1190,21 @@ impl Minimizer<'_> {
 
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
+        if new_token_is_terminal
+            && bits
+                .word_substitution_conflicts
+                .as_ref()
+                .is_some_and(|conflicts| {
+                    conflicts.conflicts(
+                        right_state.id,
+                        right_terminal_bits,
+                        new_token_index,
+                        self.keyword_constraints.word_substitutable.contains(symbol),
+                    )
+                })
+        {
+            return Some(Conflict::KeywordLexMode);
+        }
         for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
             let mut candidates = candidate & present;
             while candidates != 0 {

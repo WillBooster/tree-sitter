@@ -165,6 +165,7 @@ pub fn build_tables(
     };
     let keyword_constraints = KeywordMergeConstraints {
         always_substituted: always_substituted_keywords,
+        word_substitutable: &keywords,
         context_dependent: unsafe_keyword_pairs
             .iter()
             .map(|&(keyword, _)| keyword)
