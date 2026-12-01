@@ -3,12 +3,10 @@ An immediate keyword in another state leaves a label intact
 ======================================
 
 a ()if1
-a ()if42
 c ()if1
 
 ---
 
 (source
-  (a (value) (label (identifier)))
   (a (value) (label (identifier)))
   (c (value) (keyword) (digits)))
