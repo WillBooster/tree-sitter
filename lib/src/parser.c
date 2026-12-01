@@ -16,6 +16,7 @@
 #include "./table_cache.h"
 #include "./tree.h"
 #include "./ts_assert.h"
+#include "./unicode.h"
 #include "./wasm_store.h"
 
 #define LOG(...)                                                                            \
@@ -214,7 +215,10 @@ static void ts_parser__log_lookahead(TSParser *self, const char *symbol, uint32_
   memcpy(buf, prefix, off);
   for (; *symbol; symbol++) {
     char escape = ts_parser__log_escape(*symbol);
-    if (off + (escape ? 2u : 1u) >= capacity) break;
+    if (off + (escape ? 2u : 1u) >= capacity) {
+      U8_TRUNCATE_IF_INCOMPLETE(buf, sizeof(prefix) - 1, off);
+      break;
+    }
     if (escape) buf[off++] = '\\';
     buf[off++] = escape ? escape : *symbol;
   }
