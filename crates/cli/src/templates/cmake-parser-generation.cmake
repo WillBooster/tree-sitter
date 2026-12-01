@@ -152,7 +152,13 @@ const TSLanguage *wb_cmake_parser_test_language(void) {
 }
 ")
     add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL "${test_source}")
-    target_link_libraries("${test_parser}" PRIVATE "${target}")
+    target_link_libraries("${test_parser}" PRIVATE "$<TARGET_FILE:${target}>"
+                          "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},INTERFACE_LINK_LIBRARIES>>")
+    target_link_options("${test_parser}" PRIVATE
+                        "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},INTERFACE_LINK_OPTIONS>>")
+    target_link_directories("${test_parser}" PRIVATE
+                            "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},INTERFACE_LINK_DIRECTORIES>>")
+    add_dependencies("${test_parser}" "${target}")
     list(APPEND test_arguments --lib-symbol wb_cmake_parser_test_language)
   endif()
   add_custom_target(ts-test "${TREE_SITTER_CLI}" test
