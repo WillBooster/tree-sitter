@@ -323,6 +323,19 @@ MutableSubtree ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
+static bool ts_subtree__can_move_children(
+  const SubtreeHeapData *node, const TSLanguage *language, bool first_only
+) {
+  if (node->production_id == 0) return true;
+  if (ts_language_alias_sequence(language, node->production_id)) return false;
+  const TSFieldMapEntry *entry, *end;
+  ts_language_field_map(language, node->production_id, &entry, &end);
+  for (; entry != end; entry++) {
+    if (!entry->inherited && (!first_only || entry->child_index == 0)) return false;
+  }
+  return true;
+}
+
 unsigned ts_subtree_compress(
   MutableSubtree self,
   unsigned count,
@@ -339,18 +352,19 @@ unsigned ts_subtree_compress(
     MutableSubtree child = ts_subtree_to_mut_unsafe(ts_subtree_children(tree)[0]);
     if (
       ts_mutable_subtree_is_inline(child) ||
-      child.ptr->child_count < 2 ||
+      !child.ptr->repeat_depth ||
       ts_subtree_heap_ref_count(child.ptr) > 1 ||
-      child.ptr->symbol != symbol
+      child.ptr->symbol != symbol ||
+      !ts_subtree__can_move_children(child.ptr, language, true)
     ) break;
 
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(ts_subtree_children(child)[0]);
     if (
       ts_mutable_subtree_is_inline(grandchild) ||
-      grandchild.ptr->child_count < 2 ||
       ts_subtree_heap_ref_count(grandchild.ptr) > 1 ||
       grandchild.ptr->symbol != symbol ||
-      !grandchild.ptr->repeat_depth
+      !grandchild.ptr->repeat_depth ||
+      !ts_subtree__can_move_children(grandchild.ptr, language, false)
     ) break;
 
     ts_subtree_children(tree)[0] = ts_subtree_from_mut(grandchild);
