@@ -98,6 +98,7 @@ const BINDING_TEST_JS_TEMPLATE: &str = include_str!("./templates/binding_test.js
 
 const MAKEFILE_TEMPLATE: &str = include_str!("./templates/makefile");
 const CMAKELISTS_TXT_TEMPLATE: &str = include_str!("./templates/cmakelists.cmake");
+const CMAKE_PARSER_GENERATION: &str = include_str!("./templates/cmake-parser-generation.cmake");
 const PARSER_NAME_H_TEMPLATE: &str = include_str!("./templates/PARSER_NAME.h");
 const PARSER_NAME_PC_IN_TEMPLATE: &str = include_str!("./templates/PARSER_NAME.pc.in");
 
@@ -579,10 +580,14 @@ fn generate_c_bindings(ctx: &InitContext, opts: &GenerateOpts, bindings_dir: &Pa
             |path| update_c_makefile(path, ctx.language_name, opts),
         )?;
 
+        let cmakelists = CMAKELISTS_TXT_TEMPLATE.replace(
+            "CMAKE_PARSER_GENERATION",
+            CMAKE_PARSER_GENERATION.trim_end(),
+        );
         missing_path_else(
             ctx.repo_path.join("CMakeLists.txt"),
             ctx.allow_update,
-            |path| generate_file(path, CMAKELISTS_TXT_TEMPLATE, ctx.language_name, opts),
+            |path| generate_file(path, &cmakelists, ctx.language_name, opts),
             |path| update_c_cmakelists(path, ctx.language_name),
         )?;
 
@@ -1059,10 +1064,6 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
     let replaced_contents = contents
         .replace("add_custom_target(test", "add_custom_target(ts-test")
         .replace(
-            "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\")",
-            "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\" REQUIRED)",
-        )
-        .replace(
             &formatdoc! {r#"
             install(FILES bindings/c/tree-sitter-{language_name}.h
                     DESTINATION "${{CMAKE_INSTALL_INCLUDEDIR}}/tree_sitter")
@@ -1119,6 +1120,20 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
             r#"SOVERSION "${TREE_SITTER_ABI_VERSION}.${PROJECT_VERSION_MAJOR}""#,
             r#"SOVERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}""#,
         );
+    let replaced_contents = if replaced_contents.contains(generation_command) {
+        replaced_contents
+            .replace(
+                "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\" REQUIRED)\n",
+                "",
+            )
+            .replace(
+                "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\")\n",
+                "",
+            )
+            .replace(generation_command, CMAKE_PARSER_GENERATION)
+    } else {
+        replaced_contents
+    };
     // The default version in this block differs between the CLI versions that wrote it.
     let replaced_contents = Regex::new(indoc! {r#"
         set\(TREE_SITTER_ABI_VERSION \d+ CACHE STRING "Tree-sitter ABI version"\)
