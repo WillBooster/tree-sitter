@@ -10,26 +10,28 @@ extern "C" {
 #include "./language.h"
 
 #define TABLE_CACHE_BITS 11
+#define TABLE_CACHE_SLOT_COUNT (1u << TABLE_CACHE_BITS)
 
 // A direct-mapped memo of compact parse-table lookups. Each slot holds
 // `epoch << 48 | state << 32 | symbol << 16 | value` and matches only while `epoch` is current, so a
 // zero-initialized cache is empty and invalidating it rewrites no slot until the epoch wraps.
 typedef struct {
-  uint64_t slots[1u << TABLE_CACHE_BITS];
+  // Keeping the epoch in the parser lets the slot allocation fit a 16 KiB size class.
+  uint64_t *slots;
   uint16_t epoch;
 } TableCache;
 
 // Called whenever the language changes, so that no slot stored for another language matches.
 static inline void ts_table_cache_invalidate(TableCache *self) {
   if (++self->epoch == 0) {
-    memset(self->slots, 0, sizeof(self->slots));
+    memset(self->slots, 0, TABLE_CACHE_SLOT_COUNT * sizeof(*self->slots));
     self->epoch = 1;
   }
 }
 
 // Terminal cells and nonterminal gotos share slots because terminal and nonterminal symbols are disjoint.
 static inline uint16_t ts_table_cache_lookup(
-  TableCache *self,
+  TableCache self,
   const TSLanguage *language,
   TSStateId state,
   TSSymbol symbol,
@@ -39,8 +41,8 @@ static inline uint16_t ts_table_cache_lookup(
     return language->parse_table[(uint32_t)state * language->token_count + symbol];
   }
   uint32_t key = (uint32_t)state << 16 | symbol;
-  uint64_t *slot = &self->slots[(key * 0x9E3779B1u) >> (32 - TABLE_CACHE_BITS)];
-  uint64_t tagged = (uint64_t)self->epoch << 48 | (uint64_t)key << 16;
+  uint64_t *slot = &self.slots[(key * 0x9E3779B1u) >> (32 - TABLE_CACHE_BITS)];
+  uint64_t tagged = (uint64_t)self.epoch << 48 | (uint64_t)key << 16;
   if ((*slot ^ tagged) <= UINT16_MAX) return (uint16_t)*slot;
   uint16_t value = is_goto
     ? ts_language_lookup_goto(language, state, symbol)
@@ -50,7 +52,7 @@ static inline uint16_t ts_table_cache_lookup(
 }
 
 static inline void ts_table_cache_entry(
-  TableCache *self,
+  TableCache self,
   const TSLanguage *language,
   TSStateId state,
   TSSymbol symbol,
@@ -68,7 +70,7 @@ static inline void ts_table_cache_entry(
 }
 
 static inline bool ts_table_cache_has_actions(
-  TableCache *self,
+  TableCache self,
   const TSLanguage *language,
   TSStateId state,
   TSSymbol symbol
@@ -77,7 +79,7 @@ static inline bool ts_table_cache_has_actions(
 }
 
 static inline TSStateId ts_table_cache_next_state(
-  TableCache *self,
+  TableCache self,
   const TSLanguage *language,
   TSStateId state,
   TSSymbol symbol

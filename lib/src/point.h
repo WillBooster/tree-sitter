@@ -12,10 +12,7 @@ static inline TSPoint point__new(unsigned row, unsigned column) {
 }
 
 static inline TSPoint point_add(TSPoint a, TSPoint b) {
-  if (b.row > 0)
-    return point__new(a.row + b.row, b.column);
-  else
-    return point__new(a.row, a.column + b.column);
+  return point__new(a.row + b.row, (b.row ? 0 : a.column) + b.column);
 }
 
 static inline TSPoint point_sub(TSPoint a, TSPoint b) {

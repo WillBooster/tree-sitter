@@ -157,9 +157,7 @@ struct TSParser {
   bool canceled_balancing;
   bool exceeded_max_operations;
   bool has_error;
-  // Allocated by the first parse, so that a parser that never parses costs no cache;
-  // `ts_parser_swap_table_cache` lends it.
-  TableCache *table_cache;
+  TableCache table_cache;
 };
 
 typedef struct {
@@ -2815,7 +2813,7 @@ void ts_parser_delete(TSParser *self) {
   array_delete(&self->trailing_extras);
   array_delete(&self->trailing_extras2);
   array_delete(&self->scratch_trees);
-  ts_free(self->table_cache);
+  ts_free(self->table_cache.slots);
   ts_free(self);
 }
 
@@ -2841,7 +2839,7 @@ bool ts_parser_set_language(TSParser *self, const TSLanguage *language) {
   ts_parser_reset(self);
   ts_language_delete(self->language);
   self->language = NULL;
-  if (self->table_cache) ts_table_cache_invalidate(self->table_cache);
+  if (self->table_cache.slots) ts_table_cache_invalidate(&self->table_cache);
   ts_lexer_clear_cache(&self->lexer);
 
   if (language) {
@@ -2866,21 +2864,21 @@ bool ts_parser_set_language(TSParser *self, const TSLanguage *language) {
 // cache, or NULL if none was allocated. `ts_parser_parse` does this itself; the Wasm binding calls it at the start
 // of a memory-limited parse to detach the new cache from that parse's budget before lending it.
 void *ts_parser_reserve_table_cache(TSParser *self) {
-  if (self->table_cache || !self->language) return NULL;
-  self->table_cache = ts_calloc(1, sizeof(TableCache));
-  ts_table_cache_invalidate(self->table_cache);
-  return self->table_cache;
+  if (self->table_cache.slots || !self->language) return NULL;
+  self->table_cache.slots = ts_calloc(TABLE_CACHE_SLOT_COUNT, sizeof(*self->table_cache.slots));
+  ts_table_cache_invalidate(&self->table_cache);
+  return self->table_cache.slots;
 }
 
 // Exchange the table caches of two parsers, so that a parser created for one parse can use another parser's
 // cache instead of allocating its own. Either parser's language may change while it holds the other's cache,
 // so both caches are invalidated.
 void ts_parser_swap_table_cache(TSParser *self, TSParser *other) {
-  TableCache *table_cache = self->table_cache;
+  TableCache table_cache = self->table_cache;
   self->table_cache = other->table_cache;
   other->table_cache = table_cache;
-  if (self->table_cache) ts_table_cache_invalidate(self->table_cache);
-  if (other->table_cache) ts_table_cache_invalidate(other->table_cache);
+  if (self->table_cache.slots) ts_table_cache_invalidate(&self->table_cache);
+  if (other->table_cache.slots) ts_table_cache_invalidate(&other->table_cache);
 }
 
 TSLogger ts_parser_logger(const TSParser *self) {
