@@ -214,7 +214,6 @@ struct ConflictPass<'min, 'a> {
     minimizer: &'min Minimizer<'a>,
     entry_maps: StateLists<(SymbolKey, ActionListId)>,
     bits: ConflictBits,
-    reserved_word_token: Option<Symbol>,
     /// A hash of each state's reserved words and terminal entries, apart from its shift
     /// targets, whose groups change as groups split.
     static_signatures: Vec<u64>,
@@ -268,14 +267,6 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
             minimizer,
             entry_maps,
             bits: ConflictBits::new(minimizer),
-            reserved_word_token: minimizer.syntax_grammar.word_token.filter(|word| {
-                word.is_terminal()
-                    && minimizer
-                        .syntax_grammar
-                        .reserved_word_sets
-                        .iter()
-                        .any(|set| !set.is_empty())
-            }),
             static_signatures,
             shift_maps,
             kept: KeptStates::new(minimizer.indexer),
@@ -332,28 +323,6 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
             .merged_tokens
             .iter()
             .all(|&key| self.can_take(state, key))
-    }
-
-    /// Merging unions reservations, then drops any with an explicit terminal action.
-    /// A new reservation prevents the word token from accepting that keyword.
-    fn reserved_words_conflict(&self, left: &ParseState, right: &ParseState) -> bool {
-        let Some(word) = self.reserved_word_token else {
-            return false;
-        };
-        if left.reserved_words == right.reserved_words {
-            return false;
-        }
-
-        [(left, right), (right, left)]
-            .into_iter()
-            .any(|(state, other)| {
-                state.terminal_entries.contains_key(word)
-                    && other.reserved_words.iter().any(|token| {
-                        !state.reserved_words.contains(token)
-                            && !state.terminal_entries.contains_key(token)
-                            && !other.terminal_entries.contains_key(token)
-                    })
-            })
     }
 }
 
@@ -463,7 +432,7 @@ impl SplitCriterion<ParseState> for ConflictPass<'_, '_> {
         right: &ParseState,
         group_ids_by_state_id: &[ParseStateId],
     ) -> bool {
-        if self.reserved_words_conflict(left, right) {
+        if left.reserved_words != right.reserved_words {
             debug!(
                 "split states {} {} - incompatible reserved words",
                 left.id, right.id,
@@ -533,14 +502,6 @@ impl SplitCriterion<ParseState> for ConflictPass<'_, '_> {
         kept: &[u32],
         group_ids_by_state_id: &[ParseStateId],
     ) -> bool {
-        if self.reserved_word_token.is_some()
-            && kept.iter().any(|&id| {
-                self.reserved_words_conflict(state, &self.minimizer.parse_table.states[id as usize])
-            })
-        {
-            return false;
-        }
-
         self.kept
             .merge(kept, &self.minimizer.parse_table.states, &self.entry_maps);
         // The check reads the rest of `self` while it updates the scratch.
