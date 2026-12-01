@@ -1,5 +1,7 @@
 option(TREE_SITTER_GENERATE "Require the Tree-sitter CLI and regenerate the parser" OFF)
-set(TREE_SITTER_GRAMMAR_DEPENDS "" CACHE STRING "Additional grammar source files")
+if(NOT DEFINED TREE_SITTER_GRAMMAR_DEPENDS)
+  set(TREE_SITTER_GRAMMAR_DEPENDS "" CACHE STRING "Additional grammar source files")
+endif()
 
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.1)
   find_program(TREE_SITTER_CLI tree-sitter DOC "Tree-sitter CLI" OPTIONAL)
@@ -54,8 +56,14 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
     if(NOT result STREQUAL "0")
       message(FATAL_ERROR "Tree-sitter parser generation failed (${result})")
     endif()
-    file(COPY "${stage}/tree_sitter" "${stage}/grammar.json" "${stage}/node-types.json" DESTINATION "${source}")
-    file(COPY "${stage}/parser.c" DESTINATION "${source}")
+    file(MAKE_DIRECTORY "${source}/tree_sitter")
+    foreach(name IN ITEMS tree_sitter/parser.h tree_sitter/alloc.h tree_sitter/array.h grammar.json node-types.json parser.c)
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${stage}/${name}" "${source}/${name}"
+                      RESULT_VARIABLE result)
+      if(NOT result STREQUAL "0")
+        message(FATAL_ERROR "Could not install generated Tree-sitter output ${name}")
+      endif()
+    endforeach()
   ]=])
   add_custom_command(OUTPUT "${tree_sitter_parser}" ${tree_sitter_headers}
                      COMMAND "${CMAKE_COMMAND}"
