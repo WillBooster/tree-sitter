@@ -1,0 +1,13 @@
+==============================
+Contextual keyword as a label
+==============================
+
+a () if
+
+---
+
+(source
+  (a
+    (value)
+    (label
+      (identifier))))
