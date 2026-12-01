@@ -294,7 +294,7 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
                 return false;
             }
             if (token.count as usize) < kept.len()
-                && !kept_states.addable_to_all(key, kept, |kept_id| {
+                && !kept_states.addable_to_all((key, action_list), kept, |kept_id| {
                     self.can_take(&states[kept_id as usize], (key, action_list))
                 })
             {
@@ -325,7 +325,7 @@ struct KeptStates {
 struct KeptToken {
     action_list: Option<ActionListId>,
     count: u32,
-    addable: Addable,
+    addable: Option<(ActionListId, Addable)>,
 }
 
 /// Whether a token can be added to the kept states that lack it, as far as they've been
@@ -334,12 +334,6 @@ struct KeptToken {
 enum Addable {
     UpTo(u32),
     Blocked,
-}
-
-impl Default for Addable {
-    fn default() -> Self {
-        Self::UpTo(0)
-    }
 }
 
 impl KeptStates {
@@ -382,29 +376,30 @@ impl KeptStates {
         self.merged_count = kept.len();
     }
 
-    /// Whether `key` can be added to every kept state that lacks it, asking `can_take` about
-    /// each kept state at most once per group: the answer doesn't depend on the state being
-    /// checked.
+    /// Cache the check for the most recent action list proposed for each token.
     fn addable_to_all(
         &mut self,
-        key: SymbolKey,
+        (key, actions): (SymbolKey, ActionListId),
         kept: &[u32],
         mut can_take: impl FnMut(u32) -> bool,
     ) -> bool {
         let token = &mut self.tokens[key.index()];
-        let Addable::UpTo(checked) = token.addable else {
-            return false;
+        let checked = match token.addable {
+            Some((previous, Addable::Blocked)) if previous == actions => return false,
+            Some((previous, Addable::UpTo(checked))) if previous == actions => checked,
+            Some(_) => 0,
+            None => {
+                self.checked_tokens.push(key);
+                0
+            }
         };
-        if checked == 0 {
-            self.checked_tokens.push(key);
-        }
         for &kept_id in &kept[checked as usize..] {
             if !can_take(kept_id) {
-                token.addable = Addable::Blocked;
+                token.addable = Some((actions, Addable::Blocked));
                 return false;
             }
         }
-        token.addable = Addable::UpTo(kept.len() as u32);
+        token.addable = Some((actions, Addable::UpTo(kept.len() as u32)));
         true
     }
 }
