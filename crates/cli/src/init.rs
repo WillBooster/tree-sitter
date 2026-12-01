@@ -1116,7 +1116,26 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
             r#"SOVERSION "${TREE_SITTER_ABI_VERSION}.${PROJECT_VERSION_MAJOR}""#,
             r#"SOVERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}""#,
         );
-    let replaced_contents = if replaced_contents.contains(generation_command) {
+    let parser_argument_pattern = format!(
+        r#"(add_library\s*\(\s*{}\s+(?:(?:STATIC|SHARED|MODULE|EXCLUDE_FROM_ALL)\s+)*)(?:"(?:\$\{{CMAKE_CURRENT_SOURCE_DIR\}}/)?src/parser\.c"|(?:\$\{{CMAKE_CURRENT_SOURCE_DIR\}}/)?src/parser\.c)([\s)])"#,
+        regex::escape(&format!("tree-sitter-{language_name}"))
+    );
+    let parser_argument = Regex::new(&parser_argument_pattern).unwrap();
+    let replaced_contents = if replaced_contents.contains(generation_command)
+        && parser_argument.is_match(&replaced_contents)
+    {
+        let replaced_contents =
+            parser_argument.replace(&replaced_contents, |capture: &regex::Captures<'_>| {
+                format!(r#"{}"${{tree_sitter_parser}}"{}"#, &capture[1], &capture[2])
+            });
+        let test_target = Regex::new(
+            r#"add_custom_target\(ts-test\s+"\$\{TREE_SITTER_CLI\}"\s+test\s+WORKING_DIRECTORY\s+"\$\{CMAKE_CURRENT_SOURCE_DIR\}"\s+COMMENT\s+"tree-sitter test"\)"#,
+        ).unwrap();
+        let replaced_contents = test_target.replace(
+            &replaced_contents,
+            format!("tree_sitter_add_test_target(tree-sitter-{language_name})"),
+        );
+
         replaced_contents
             .replace(
                 "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\" REQUIRED)\n",
@@ -1126,7 +1145,6 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                 "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\")\n",
                 "",
             )
-            .replace(" src/parser.c)", r#" "${tree_sitter_parser}")"#)
             .replace(
                 " PRIVATE src/scanner.c)",
                 r#" PRIVATE "${tree_sitter_scanner}")"#,
