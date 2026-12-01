@@ -135,18 +135,29 @@ function(tree_sitter_add_test_target target language_name)
   set(test_parser "${target}")
   if(parser_type STREQUAL "STATIC_LIBRARY")
     set(test_parser "${target}-test")
-    get_target_property(parser_sources "${target}" SOURCES)
-    add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL ${parser_sources})
-    target_include_directories("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>")
-    target_compile_definitions("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>")
-    target_compile_options("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_OPTIONS>")
-    target_link_libraries("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},LINK_LIBRARIES>")
-    target_link_options("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},LINK_OPTIONS>")
-    target_link_directories("${test_parser}" PRIVATE "$<TARGET_PROPERTY:${target},LINK_DIRECTORIES>")
-    get_target_property(c_standard "${target}" C_STANDARD)
-    if(c_standard)
-      set_target_properties("${test_parser}" PROPERTIES C_STANDARD "${c_standard}")
-    endif()
+    string(REPLACE "-" "_" language_symbol "${language_name}")
+    set(test_source "${CMAKE_CURRENT_BINARY_DIR}/${test_parser}.c")
+    file(GENERATE OUTPUT "${test_source}" CONTENT
+"typedef struct TSLanguage TSLanguage;
+extern const TSLanguage *tree_sitter_${language_symbol}(void);
+
+#if defined(_WIN32)
+__declspec(dllexport)
+#elif defined(__GNUC__)
+__attribute__((visibility(\"default\")))
+#endif
+const TSLanguage *tree_sitter_test_language(void) {
+  return tree_sitter_${language_symbol}();
+}
+")
+    add_library("${test_parser}" MODULE EXCLUDE_FROM_ALL "${test_source}")
+    target_link_libraries("${test_parser}" PRIVATE "$<TARGET_FILE:${target}>"
+                          "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_LIBRARIES>>")
+    target_link_options("${test_parser}" PRIVATE
+                        "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_OPTIONS>>")
+    target_link_directories("${test_parser}" PRIVATE
+                            "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},LINK_DIRECTORIES>>")
+    add_dependencies("${test_parser}" "${target}")
   endif()
   add_custom_target(ts-test "${TREE_SITTER_CLI}" test
                     --lib-path "$<TARGET_FILE:${test_parser}>" --lang-name "${language_name}"
