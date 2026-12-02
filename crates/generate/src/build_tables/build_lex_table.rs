@@ -387,8 +387,6 @@ pub fn build_lex_table(
     }
 }
 
-// code-gauge-allow functionCognitiveComplexity -- BFS over paired word and keyword NFA states collects post-keyword continuation characters
-// code-gauge-allow functionNcss -- BFS over paired word and keyword NFA states collects post-keyword continuation characters
 fn retain_keywords_with_conflicting_word(
     state: &ParseState,
     word: Option<Symbol>,
@@ -417,6 +415,8 @@ fn retain_keywords_with_conflicting_word(
     }
 }
 
+// code-gauge-allow functionCognitiveComplexity -- BFS over paired word and keyword NFA states collects post-keyword continuation characters
+// code-gauge-allow functionNcss -- BFS over paired word and keyword NFA states collects post-keyword continuation characters
 fn word_continuation_chars(
     grammar: &LexicalGrammar,
     word_index: usize,

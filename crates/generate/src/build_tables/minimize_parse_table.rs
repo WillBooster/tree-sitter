@@ -14,6 +14,7 @@ use crate::{
     OptLevel,
     dedup::{SplitCriterion, split_state_id_groups},
     grammars::{LexicalGrammar, SyntaxGrammar, VariableType},
+    nfa::NfaState,
     rules::{AliasMap, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
     tables::{
@@ -165,29 +166,31 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        let direct_patterns = minimizer
-            .lexical_grammar
-            .variables
-            .iter()
-            .enumerate()
-            .map(|(index, variable)| {
-                Some(index) != word
-                    && !is_substituted[index]
-                    && variable.implicit_precedence < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
-            })
-            .collect::<Vec<_>>();
+        let mut lexical_precedences = vec![0; n_terminals];
+        for state in &minimizer.lexical_grammar.nfa.states {
+            if let NfaState::Accept {
+                variable_index,
+                precedence,
+            } = state
+            {
+                lexical_precedences[*variable_index] = *precedence;
+            }
+        }
+        let is_raw_prefix = |raw: usize, keyword: usize| {
+            Some(raw) != word
+                && !is_substituted[raw]
+                && (minimizer.lexical_grammar.variables[raw].implicit_precedence
+                    < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
+                    || lexical_precedences[raw] > lexical_precedences[keyword])
+                && minimizer.token_conflict_map.does_match_prefix(raw, keyword)
+        };
         let mut conflict_rows = vec![0u64; n_terminals * row_words];
         for i in 0..n_terminals {
             let base = i * row_words;
             let row = &mut conflict_rows[base..base + row_words];
             for j in 0..n_terminals {
-                let raw_prefix = if is_substituted[i] {
-                    direct_patterns[j] && minimizer.token_conflict_map.does_match_prefix(j, i)
-                } else {
-                    direct_patterns[i]
-                        && is_substituted[j]
-                        && minimizer.token_conflict_map.does_match_prefix(i, j)
-                };
+                let raw_prefix = (is_substituted[i] && is_raw_prefix(j, i))
+                    || (is_substituted[j] && is_raw_prefix(i, j));
                 if raw_prefix || minimizer.token_conflict_map.does_conflict(i, j) {
                     set(row, j);
                 }
