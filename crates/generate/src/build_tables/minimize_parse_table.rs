@@ -165,39 +165,14 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        let grammar_has_nonkeyword = minimizer
-            .lexical_grammar
-            .variables
-            .iter()
-            .any(|variable| variable.is_nonkeyword);
-        let reserved_words = minimizer
-            .syntax_grammar
-            .reserved_word_sets
-            .iter()
-            .flat_map(TokenSet::iter)
-            .collect::<TokenSet>();
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
                 !is_substituted[raw]
                     && Some(raw) != word
-                    && if grammar_has_nonkeyword {
-                        word.is_some_and(|word| {
-                            minimizer.token_conflict_map.does_overlap(word, raw)
-                                || minimizer.token_conflict_map.does_overlap(raw, word)
-                        })
-                    } else {
-                        reserved_words
-                            .iter()
-                            .filter_map(Symbol::terminal_index)
-                            .any(|reserved| {
-                                minimizer
-                                    .token_conflict_map
-                                    .does_match_same_string(reserved, raw)
-                                    || minimizer
-                                        .token_conflict_map
-                                        .does_match_same_string(raw, reserved)
-                            })
-                    }
+                    && word.is_some_and(|word| {
+                        minimizer.token_conflict_map.does_overlap(word, raw)
+                            || minimizer.token_conflict_map.does_overlap(raw, word)
+                    })
             })
             .collect::<Vec<_>>();
         let keyword_prefix_conflicts = |raw: usize, keyword: usize| {
