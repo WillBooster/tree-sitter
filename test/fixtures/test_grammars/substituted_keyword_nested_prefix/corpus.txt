@@ -1,5 +1,5 @@
 ==============================
-Nested lexical precedence is checked against the next transition
+A shared transition honors the completed token precedence
 ==============================
 
 e () for1!

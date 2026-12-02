@@ -483,8 +483,6 @@ fn compute_conflict_status(
 
         // Examine each possible transition from this state to detect substring conflicts.
         for transition in cursor.transitions() {
-            let mut can_advance = true;
-
             // If there is already a completed token in this state, then determine
             // if the next state can also match the completed token. If so, then
             // this is *not* a conflict.
@@ -500,14 +498,26 @@ fn compute_conflict_status(
                     prev_var = Some(var_id);
                     if var_id == completed_id {
                         successor_contains_completed_id = true;
-                        break;
+                    } else {
+                        advanced_id = Some(var_id);
                     }
-                    advanced_id = Some(var_id);
                 }
 
                 // Determine which action is preferred: matching the already complete
                 // token, or continuing on to try and match the other longer token.
-                if let (Some(advanced_id), false) = (advanced_id, successor_contains_completed_id) {
+                if advanced_id.is_some() && transition.precedence < completed_precedence {
+                    let prefix = if completed_id == i {
+                        &mut result.0
+                    } else {
+                        &mut result.1
+                    };
+                    prefix.insert(
+                        TokenConflictStatus::MATCHES_PREFIX
+                            | TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE,
+                    );
+                } else if let (Some(advanced_id), false) =
+                    (advanced_id, successor_contains_completed_id)
+                {
                     if TokenConflictMap::prefer_transition(
                         grammar,
                         &transition,
@@ -515,7 +525,6 @@ fn compute_conflict_status(
                         completed_precedence,
                         within_separator.unwrap_or(false),
                     ) {
-                        can_advance = true;
                         if advanced_id == i {
                             result
                                 .0
@@ -538,17 +547,13 @@ fn compute_conflict_status(
                             &mut result.1
                         };
                         prefix.insert(TokenConflictStatus::MATCHES_PREFIX);
-                        if transition.precedence < completed_precedence {
-                            prefix.insert(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE);
-                        }
                     }
                 }
             }
 
-            if can_advance
-                && scratch
-                    .visited_state_sets
-                    .insert(hash_state_set(&transition.states))
+            if scratch
+                .visited_state_sets
+                .insert(hash_state_set(&transition.states))
             {
                 scratch.state_set_queue.push(transition.states);
             }

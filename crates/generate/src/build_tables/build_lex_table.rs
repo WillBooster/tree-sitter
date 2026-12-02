@@ -399,20 +399,24 @@ fn retain_keywords_with_conflicting_word(
     let Some(word) = word.and_then(Symbol::terminal_index) else {
         return;
     };
-    if !state.terminal_entries.keys().any(|&direct| {
-        direct.terminal_index().is_some_and(|index| {
-            !keywords.contains(direct)
-                && (conflicts.does_overlap(word, index) || conflicts.does_overlap(index, word))
-        })
-    }) {
-        return;
-    }
-
     for keyword in keywords.iter() {
-        if (state.terminal_entries.contains_key(keyword) || state.reserved_words.contains(keyword))
-            && !retained.contains(&keyword)
-            && !immediate_keywords.contains(keyword)
+        let keyword_index = keyword.index as usize;
+        if (!state.terminal_entries.contains_key(keyword)
+            && !state.reserved_words.contains(keyword))
+            || retained.contains(&keyword)
+            || immediate_keywords.contains(keyword)
         {
+            continue;
+        }
+        if state.terminal_entries.keys().any(|&direct| {
+            direct.terminal_index().is_some_and(|index| {
+                !keywords.contains(direct)
+                    && (state.reserved_words.contains(keyword)
+                        || conflicts.does_overlap(keyword_index, index)
+                        || conflicts.does_overlap(index, keyword_index))
+                    && (conflicts.does_overlap(word, index) || conflicts.does_overlap(index, word))
+            })
+        }) {
             retained.push(keyword);
         }
     }

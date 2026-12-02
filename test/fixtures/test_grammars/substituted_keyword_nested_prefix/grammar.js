@@ -12,7 +12,7 @@ module.exports = grammar({
     kw: _ => token(prec(3, seq('fo', prec(1, 'r1')))),
     alternate: _ => /fo|#|@/,
     identifier: _ => /[A-Za-z]+[0-9]/,
-    raw: _ => token(prec(2, 'fo')),
+    raw: _ => token(prec(2, seq('fo', optional(prec(1, 'ra'))))),
     label: $ => reserved('empty', $.identifier),
     group: _ => seq('(', ')'),
   },

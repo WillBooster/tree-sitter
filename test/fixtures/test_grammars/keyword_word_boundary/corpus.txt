@@ -1,0 +1,12 @@
+==============================
+Merged states preserve keyword word boundaries
+==============================
+
+e () forx!
+e()fory?
+e () for x!
+c () ix:
+
+---
+
+(source (ERROR (group) (identifier) (UNEXPECTED '!') (group) (identifier) (UNEXPECTED '?')) (e (group) (kw) (suffix)) (c (group) (raw)))
