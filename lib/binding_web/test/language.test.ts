@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import helper, { type LanguageName } from './helper';
 import { Language } from '../src';
-import { Parser, LANGUAGE_VERSION } from '../src';
+import { Parser, LANGUAGE_VERSION, MIN_COMPATIBLE_VERSION } from '../src';
 import { C } from '../src/constants';
 import { readFile } from 'fs/promises';
 import { pathToFileURL } from 'url';
@@ -21,7 +21,6 @@ describe('Language', () => {
 
       const lang = Language.loadSync(wasmModule);
       expect(lang.name).toBe('javascript');
-      expect(lang.abiVersion).toBe(LANGUAGE_VERSION);
 
       const parser = new Parser();
       parser.setLanguage(lang);
@@ -178,7 +177,7 @@ describe('Language', () => {
       const abiVersion = vi.spyOn(C, '_wb_ts_language_abi_version').mockReturnValue(16);
       const parser = new Parser();
       try {
-        const message = 'Incompatible language version 0x10. Expected 0x5742000d to 0x5742000e.';
+        const message = 'Incompatible language version 0x10. Expected 0x5742000d to 0x5742000f.';
         expect(() => parser.setLanguage(JavaScript)).toThrow(message);
       } finally {
         abiVersion.mockRestore();
@@ -190,7 +189,8 @@ describe('Language', () => {
   describe('.name, .version', () => {
     it('returns the name and version of the language', () => {
       expect(JavaScript.name).toBe('javascript');
-      expect(JavaScript.abiVersion).toBe(LANGUAGE_VERSION);
+      expect(JavaScript.abiVersion).toBeGreaterThanOrEqual(MIN_COMPATIBLE_VERSION);
+      expect(JavaScript.abiVersion).toBeLessThanOrEqual(LANGUAGE_VERSION);
     });
   });
 

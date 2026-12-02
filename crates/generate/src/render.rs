@@ -11,7 +11,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::tables::{ActionListId, ActionListPool};
+use crate::tables::ActionListId;
 
 use super::{
     LANGUAGE_VERSION,
@@ -78,10 +78,10 @@ pub enum RenderError {
     SparseTable(usize),
     #[error("Invalid generation profile: {0}")]
     Profile(String),
-    #[error("Parse action list offset {0} exceeds maximum value of {MAX_ACTION_LIST_OFFSET}")]
-    ActionListOffset(usize),
-    #[error("Reduce record offset {0} exceeds maximum value of {MAX_REDUCE_RECORD_OFFSET}")]
-    ReduceRecordOffset(usize),
+    #[error("Parse action list offset {0} exceeds maximum value of {1}")]
+    ActionListOffset(usize, usize),
+    #[error("Reduce record offset {0} exceeds maximum value of {1}")]
+    ReduceRecordOffset(usize, usize),
     #[error("Parse action list length {0} exceeds maximum value of {MAX_ACTION_LIST_LENGTH}")]
     ActionListLength(usize),
     #[error("Lexer table error: {0}")]
@@ -179,6 +179,7 @@ struct Generator {
     keyword_lex_table: LexTable,
     large_state_count: usize,
     token_count: usize,
+    wide_actions: bool,
     string_data_size: usize,
     /// The most common goto value of each nonterminal, by its position after the tokens.
     goto_defaults: Vec<u32>,
@@ -249,7 +250,7 @@ impl Generator {
             self.add_reserved_word_sets();
         }
 
-        self.add_parse_table()?;
+        self.add_parse_table_with_abi()?;
 
         if !self.syntax_grammar.external_tokens.is_empty() {
             self.add_external_token_enum();
@@ -695,7 +696,6 @@ impl Generator {
         }
         let token_count = self.token_count;
 
-        add_line!(self, "#define LANGUAGE_VERSION {LANGUAGE_VERSION:#x}");
         add_line!(
             self,
             "#define STATE_COUNT {}",
@@ -1380,15 +1380,33 @@ impl Generator {
         add_line!(self, "");
     }
 
+    fn add_parse_table_with_abi(&mut self) -> RenderResult<()> {
+        let table_start = self.buffer.len();
+        match self.add_parse_table() {
+            Err(RenderError::ActionListOffset(..) | RenderError::ReduceRecordOffset(..)) => {
+                self.buffer.truncate(table_start);
+                self.wide_actions = true;
+                self.add_parse_table()?;
+            }
+            result => result?,
+        }
+        let abi = if self.wide_actions {
+            LANGUAGE_VERSION
+        } else {
+            0x5742_000e
+        };
+        add_line!(self, "#define LANGUAGE_VERSION {abi:#x}");
+        Ok(())
+    }
+
     fn add_parse_table(&mut self) -> RenderResult<()> {
         let mut parse_table_entries = FxHashMap::default();
         let mut next_parse_action_list_index = 0u32;
 
         // Parse action lists zero is for the default value, when a symbol is not valid.
         // `canonicalize` guarantees pool index 0 is the empty list.
-        Self::get_parse_action_list_id(
+        self.get_parse_action_list_id(
             ActionListId::new(0, false),
-            &self.parse_table.action_lists,
             &mut parse_table_entries,
             &mut next_parse_action_list_index,
         );
@@ -1431,9 +1449,8 @@ impl Generator {
             terminal_entries.extend(state.terminal_entries.iter());
             terminal_entries.sort_unstable_by_key(|e| self.symbol_order.get(e.0));
             for (symbol, id) in &terminal_entries {
-                let entry_id = Self::get_parse_action_list_id(
+                let entry_id = self.get_parse_action_list_id(
                     **id,
-                    &self.parse_table.action_lists,
                     parse_table_entries,
                     next_parse_action_list_index,
                 );
@@ -2246,9 +2263,8 @@ impl Generator {
             let mut terminals = state.terminal_entries.iter().collect::<Vec<_>>();
             terminals.sort_unstable_by_key(|(symbol, _)| self.symbol_order[symbol]);
             for (&symbol, &entry) in terminals {
-                let value = Self::get_parse_action_list_id(
+                let value = self.get_parse_action_list_id(
                     entry,
-                    &self.parse_table.action_lists,
                     parse_table_entries,
                     next_parse_action_list_index,
                 );
@@ -2294,16 +2310,32 @@ impl Generator {
         parse_table_entries: Vec<(u32, ActionListId)>,
         reduce_records_start: u32,
     ) -> RenderResult<()> {
+        let list_limit = if self.wide_actions {
+            u16::MAX as usize
+        } else {
+            MAX_ACTION_LIST_OFFSET
+        };
+        let record_limit = if self.wide_actions {
+            0xfffff
+        } else {
+            MAX_REDUCE_RECORD_OFFSET
+        };
         if let Some(&(max_list_offset, _)) = parse_table_entries.last()
-            && max_list_offset as usize > MAX_ACTION_LIST_OFFSET
+            && max_list_offset as usize > list_limit
         {
-            return Err(RenderError::ActionListOffset(max_list_offset as usize));
+            return Err(RenderError::ActionListOffset(
+                max_list_offset as usize,
+                list_limit,
+            ));
         }
         let reduce_records = self.reduce_records(&parse_table_entries, reduce_records_start);
         if let Some((_, &max_record_offset)) = reduce_records.last()
-            && max_record_offset as usize > MAX_REDUCE_RECORD_OFFSET
+            && max_record_offset as usize > record_limit
         {
-            return Err(RenderError::ReduceRecordOffset(max_record_offset as usize));
+            return Err(RenderError::ReduceRecordOffset(
+                max_record_offset as usize,
+                record_limit,
+            ));
         }
 
         add_line!(self, "static const uint32_t ts_parse_actions[] = {{");
@@ -2315,12 +2347,17 @@ impl Generator {
             }
             let actions = actions
                 .iter()
-                .map(|action| Self::packed_parse_action(action, &reduce_records))
+                .map(|action| self.packed_parse_action(action, &reduce_records))
                 .collect::<Vec<_>>();
             add_line!(
                 self,
-                "[{i}] = ACTION_LIST({}){}{},",
+                "[{i}] = ACTION_LIST({}){}{}{},",
                 actions.len(),
+                if id.reusable() {
+                    " | TS_PARSE_ACTION_REUSABLE"
+                } else {
+                    ""
+                },
                 if actions.is_empty() { "" } else { " | " },
                 actions.join(", ")
             );
@@ -2365,7 +2402,7 @@ impl Generator {
         records
     }
 
-    fn packed_parse_action(action: &ParseAction, reduce_records: &ReduceRecords) -> String {
+    fn packed_parse_action(&self, action: &ParseAction, reduce_records: &ReduceRecords) -> String {
         match *action {
             ParseAction::Accept => "ACCEPT_INPUT()".to_string(),
             ParseAction::Recover => "RECOVER()".to_string(),
@@ -2381,7 +2418,8 @@ impl Generator {
                 let action = if is_extra { "REDUCE_EXTRA" } else { "REDUCE" };
                 let record =
                     reduce_records[&(symbol, child_count, dynamic_precedence, production_id)];
-                format!("{action}({record})")
+                let suffix = if self.wide_actions { "_WIDE" } else { "" };
+                format!("{action}{suffix}({record})")
             }
         }
     }
@@ -2590,13 +2628,16 @@ impl Generator {
     }
 
     fn get_parse_action_list_id(
+        &self,
         id: ActionListId,
-        pool: &ActionListPool,
         parse_action_list_offsets: &mut FxHashMap<ActionListId, u32>,
         next_parse_action_list_index: &mut u32,
     ) -> u32 {
-        let key = ActionListId::new(id.index() as u32, false);
-        let actions = pool.get(key);
+        let actions = self.parse_table.action_lists.get(id);
+        let key = ActionListId::new(
+            id.index() as u32,
+            self.wide_actions && id.reusable() && !actions.is_empty(),
+        );
         let offset = if let Some(&index) = parse_action_list_offsets.get(&key) {
             index
         } else {
@@ -2605,7 +2646,7 @@ impl Generator {
             *next_parse_action_list_index += actions.len().max(1) as u32;
             result
         };
-        if id.reusable() && !actions.is_empty() {
+        if !self.wide_actions && id.reusable() && !actions.is_empty() {
             offset | PARSE_TABLE_REUSABLE_FLAG
         } else {
             offset

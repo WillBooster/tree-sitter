@@ -31,6 +31,18 @@ typedef struct {
   bool is_reusable;
 } TableEntry;
 
+static inline const uint32_t *ts_language_action_list(const TSLanguage *language, uint16_t cell) {
+  return language->parse_actions + (language->abi_version >= TS_WIDE_ACTION_ABI ? cell : cell & TS_PARSE_TABLE_ACTION_MASK);
+}
+
+static inline void ts_language_decode_entry(const TSLanguage *language, uint16_t cell, TableEntry *entry) {
+  entry->actions = ts_language_action_list(language, cell);
+  entry->action_count = *entry->actions >> TS_PARSE_ACTION_COUNT_SHIFT;
+  entry->is_reusable = language->abi_version >= TS_WIDE_ACTION_ABI
+    ? (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
+    : (cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
+}
+
 typedef enum {
   LookaheadFresh,      // no `next()` yet
   LookaheadPositioned, // last `next()` returned true
@@ -153,7 +165,7 @@ static inline bool ts_packed_parse_action_is_reduce(uint32_t action) {
 static inline TSParseAction ts_language_parse_action(const TSLanguage *self, uint32_t action) {
   TSParseAction result = {.type = action & TS_PARSE_ACTION_TYPE_MASK};
   if (ts_packed_parse_action_is_reduce(action)) {
-    const uint32_t *record = &self->parse_actions[(action >> 8) & 0xffff];
+    const uint32_t *record = self->parse_actions + ((action & TS_PARSE_ACTION_MASK) >> (self->abi_version >= TS_WIDE_ACTION_ABI ? 4 : 8));
     result.reduce.symbol = record[0] & 0xffff;
     result.reduce.child_count = (record[0] >> 16) & 0xff;
     result.reduce.dynamic_precedence = (int16_t)(record[1] & 0xffff);
@@ -290,7 +302,7 @@ static inline bool ts_lookahead_iterator__next(LookaheadIterator *self) {
     self->phase = LookaheadDone;
     return false;
   }
-  self->actions = &self->language->parse_actions[self->table_value & TS_PARSE_TABLE_ACTION_MASK];
+  self->actions = ts_language_action_list(self->language, self->table_value);
   self->action_count = *self->actions >> TS_PARSE_ACTION_COUNT_SHIFT;
   self->phase = LookaheadPositioned;
   return true;

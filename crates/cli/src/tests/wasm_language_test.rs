@@ -375,11 +375,10 @@ fn test_load_wasm_rejects_other_abi_versions() {
         "rules": {"program": {"type": "STRING", "value": "x"}}
     });
     let (name, code) = generate_parser(&grammar.to_string()).unwrap();
-    let define = format!(
-        "#define LANGUAGE_VERSION {:#x}\n",
-        tree_sitter::LANGUAGE_VERSION
-    );
-    assert!(code.contains(&define));
+    let define = code
+        .split_inclusive('\n')
+        .find(|line| line.starts_with("#define LANGUAGE_VERSION "))
+        .unwrap();
     let directory = tempfile::tempdir_in(scratch_dir()).unwrap();
     let src = directory.path();
     fs::create_dir(src.join("tree_sitter")).unwrap();
@@ -389,7 +388,7 @@ fn test_load_wasm_rejects_other_abi_versions() {
     for version in [15, 16] {
         fs::write(
             src.join("parser.c"),
-            code.replace(&define, &format!("#define LANGUAGE_VERSION {version}\n")),
+            code.replace(define, &format!("#define LANGUAGE_VERSION {version}\n")),
         )
         .unwrap();
         loader
