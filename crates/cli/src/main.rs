@@ -316,10 +316,10 @@ struct Test {
     /// The path to the parser's dynamic library
     #[arg(long, short = 'l')]
     pub lib_path: Option<PathBuf>,
-    /// The configured grammar name and the default library export name
+    /// The configured grammar name, used to derive the default library export
     #[arg(long, requires = "lib_path")]
     pub lang_name: Option<String>,
-    /// Override the exported language function for a named grammar
+    /// The exact exported language function to load for the named grammar
     #[arg(long, requires_all = ["lib_path", "lang_name"])]
     pub lib_symbol: Option<String>,
     /// Update all syntax trees in corpus files with current parser output
