@@ -1,7 +1,7 @@
 export default grammar({
   name: 'eof_via_rule',
 
-  extras: $ => [/\s/, $.comment],
+  extras: $ => [/\s/, $.comment, $.annotation, $.final_comment],
 
   inline: $ => [$._inline_eol],
 
@@ -17,6 +17,15 @@ export default grammar({
     value: _ => seq(/[a-z]+/, repeat(token.immediate(/[0-9]+/))),
 
     comment: $ => seq('#', $._eol),
+
+    annotation: $ => choice(
+      seq('@', field('body', $.name)),
+      prec(1, seq('@', field('last', $.name), eof())),
+    ),
+
+    name: _ => /[a-z]+/,
+
+    final_comment: $ => seq('!', $._inline_eol),
 
     _eol: _ => choice('\n', eof()),
 

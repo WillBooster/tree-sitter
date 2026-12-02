@@ -1085,9 +1085,9 @@ impl Minimizer<'_> {
         None
     }
 
+    #[inline]
     // code-gauge-allow functionCognitiveComplexity -- applies every rule that keeps a token out of a state in one place
     // code-gauge-allow functionNcss -- applies every rule that keeps a token out of a state in one place
-    #[inline]
     fn token_conflicts(
         &self,
         right_state: &ParseState,
@@ -1095,6 +1095,9 @@ impl Minimizer<'_> {
         new_token: SymbolKey,
     ) -> Option<Conflict> {
         let symbol = new_token.symbol(self.indexer);
+        if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
+            return Some(Conflict::EndOfNonTerminalExtra);
+        }
         let (new_token_index, new_token_is_terminal) = match symbol.kind {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
             // Do not add external tokens, as they could conflict lexically with

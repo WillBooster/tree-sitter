@@ -2393,6 +2393,26 @@ static bool ts_parser__check_accept_progress(void *payload, unsigned operations)
   return ts_parser__check_progress(self, NULL, &position, operations);
 }
 
+static void ts_parser__extra_return_entry(
+  TSParser *self,
+  StackVersion version,
+  TSStateId state,
+  TableEntry *entry
+) {
+  if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
+    TSLexerMode mode = wb_ts_language_lex_mode_for_state(self->language, state);
+    if (mode.lex_state == UINT16_MAX && mode.extra_return_action) {
+      ts_lexer_reset_fast(&self->lexer, wb_ts_stack_position(self->stack, version));
+      ts_lexer_start_fast(&self->lexer);
+      if (!self->lexer.data.eof(&self->lexer.data)) {
+        ts_language_decode_entry(self->language, mode.extra_return_action, entry);
+        return;
+      }
+    }
+  }
+  ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, entry);
+}
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
@@ -2426,8 +2446,7 @@ static bool ts_parser__advance(
           );
         }
       } else {
-        // At the end of a non-terminal extra, the reduction is stored in the EOF table entry.
-        ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, &table_entry);
+        ts_parser__extra_return_entry(self, version, state, &table_entry);
       }
     }
 

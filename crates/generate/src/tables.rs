@@ -305,6 +305,11 @@ impl<V> ParseStateEntries<V> {
             .any(|&(entry_symbol, _)| entry_symbol == symbol)
     }
 
+    pub fn remove(&mut self, symbol: Symbol) -> Option<V> {
+        let index = self.0.iter().position(|entry| entry.0 == symbol)?;
+        Some(self.0.remove(index).1)
+    }
+
     pub fn insert(&mut self, symbol: Symbol, value: V) {
         match self
             .0

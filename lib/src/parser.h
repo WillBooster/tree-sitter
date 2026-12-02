@@ -127,7 +127,11 @@ typedef union {
 typedef struct {
   uint16_t lex_state;
   uint16_t lex_state_after_extra;
-  uint16_t external_lex_state;
+  union {
+    uint16_t external_lex_state;
+    // For a no-lookahead mode, the ordinary return action when physical EOF has a different action.
+    uint16_t extra_return_action;
+  };
   uint16_t external_lex_state_after_extra;
   uint16_t reserved_word_set_id;
 } TSLexerMode;
@@ -140,6 +144,7 @@ typedef struct {
 // ABI 0x5742000f uses the full terminal cell as a list offset, bit 24 of the first
 // action for reuse, and bits 4-23 of a reduction for its record offset.
 #define TS_WIDE_ACTION_ABI 0x5742000fu
+#define TS_EXTRA_RETURN_ABI 0x57420010u
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_EXTRA 0x8u

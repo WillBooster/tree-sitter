@@ -82,3 +82,26 @@ ARG foo
 (source_file
   (arg (variable))
   (comment))
+
+================================================================================
+ordinary extra return and higher precedence EOF ending
+================================================================================
+
+@first ARG foo
+@final
+---
+
+(source_file
+  (annotation body: (name))
+  (arg (variable))
+  (annotation last: (name)))
+
+================================================================================
+inlined EOF ending of an extra
+================================================================================
+
+ARG foo
+!
+---
+
+(source_file (arg (variable)) (final_comment))
