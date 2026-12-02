@@ -3,7 +3,7 @@ module.exports = grammar({
   word: $ => $.identifier,
   rules: {
     source: $ => repeat(choice($.label, $.raw_value, $.keyword_value)),
-    label: $ => seq('a', $.group, $.identifier),
+    label: $ => seq('a', $.identifier),
     raw_value: $ => seq('c', $.group, $.raw, ':'),
     keyword_value: $ => seq('e', $.group, $.keyword, $.suffix),
     raw: _ => token(prec(0, /ix|@/)),

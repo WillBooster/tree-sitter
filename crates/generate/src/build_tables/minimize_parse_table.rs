@@ -193,7 +193,7 @@ impl ConflictBits {
                 && !is_substituted[raw]
                 && (minimizer
                     .token_conflict_map
-                    .matches_shared_valid_continuation(keyword, raw)
+                    .wins_shared_valid_continuation(keyword, raw)
                     || minimizer.token_conflict_map.does_match_prefix(keyword, raw)
                     || minimizer
                         .token_conflict_map
@@ -218,7 +218,15 @@ impl ConflictBits {
             for j in 0..n_terminals {
                 let raw_prefix = (is_substituted[i] && keyword_prefix_conflicts(j, i))
                     || (is_substituted[j] && keyword_prefix_conflicts(i, j));
-                if raw_prefix || minimizer.token_conflict_map.does_conflict(i, j) {
+                let word_follow_conflict = word == Some(i)
+                    && !minimizer.lexical_grammar.variables[j].is_immediate
+                    && minimizer
+                        .token_conflict_map
+                        .matches_shared_valid_continuation(i, j);
+                if raw_prefix
+                    || word_follow_conflict
+                    || minimizer.token_conflict_map.does_conflict(i, j)
+                {
                     set(row, j);
                 }
                 if (is_substituted[i] && changes_word_mode(j, i))

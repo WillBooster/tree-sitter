@@ -124,7 +124,11 @@ pub fn build_tables(
         str_pool,
         diagnostics,
     )?;
-    let token_conflict_map = TokenConflictMap::new(lexical_grammar, following_tokens);
+    let token_conflict_map = TokenConflictMap::new(
+        lexical_grammar,
+        following_tokens,
+        syntax_grammar.word_token.and_then(Symbol::terminal_index),
+    );
     let coincident_token_index =
         CoincidentTokenIndex::new(&parse_table, lexical_grammar, syntax_grammar.word_token);
     let (keywords, unsafe_keyword_pairs, immediate_keywords) = identify_keywords(

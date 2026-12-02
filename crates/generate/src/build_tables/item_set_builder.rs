@@ -9,7 +9,9 @@ use super::item::{
 use crate::{
     bitvec::{BitVec, SetBitsIter},
     build_tables::item::{LookaheadSetId, LookaheadSetPool},
-    grammars::{InlinedProductionMap, LexicalGrammar, ReservedWordSetId, SyntaxGrammar},
+    grammars::{
+        InlinedProductionMap, LexicalGrammar, ProductionStep, ReservedWordSetId, SyntaxGrammar,
+    },
     rules::{Symbol, SymbolType, TokenSet},
     strpool::StrPool,
 };
@@ -408,7 +410,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                             stack.push((
                                 symbol.index as usize,
                                 &result.first_sets[&next_step.symbol()],
-                                result.reserved_first_sets[&next_step.symbol()],
+                                result.reserved_first_set_for_step(*next_step),
                                 false,
                             ));
                         } else if production.requires_eof_lookahead {
@@ -599,7 +601,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                 if let Some(next_step) = entry.item.successor().step(self.syntax_grammar) {
                     (
                         self.first_set_ids[&next_step.symbol()],
-                        self.reserved_first_sets[&next_step.symbol()],
+                        self.reserved_first_set_for_step(next_step),
                     )
                 } else {
                     (entry.lookaheads, entry.following_reserved_word_set)
@@ -618,6 +620,10 @@ impl<'a> ParseItemSetBuilder<'a> {
             context.0 = self.lookaheads.union(context.0, following_tokens);
             context.1 = context.1.max(following_reserved_tokens);
         }
+    }
+
+    fn reserved_first_set_for_step(&self, step: ProductionStep) -> ReservedWordSetId {
+        self.reserved_first_sets[&step.symbol()].max(ReservedWordSetId(u32::from(step.reserved)))
     }
 
     fn add_item(&mut self, entry: &ParseItemSetEntry<'a>) {
