@@ -19,8 +19,8 @@ typedef struct {
 static volatile uint32_t ts_language_next_context_id;
 
 __asm__(
-  ".globaltype ts_language_context_id, i32\n"
-  "ts_language_context_id:\n"
+  ".globaltype wb_ts_language_context_id, i32\n"
+  "wb_ts_language_context_id:\n"
 );
 
 static inline TSUnparseableLanguage *ts_language__unparseable(const TSLanguage *self) {
@@ -32,10 +32,10 @@ static inline bool ts_language__is_unparseable(const TSLanguage *self) {
     (self->flags & TS_LANGUAGE_FLAG_UNPARSEABLE) != 0;
 }
 
-uint32_t ts_language_current_context_id(void) {
+uint32_t wb_ts_language_current_context_id(void) {
   uint32_t result;
   __asm__(
-    "global.get ts_language_context_id\n"
+    "global.get wb_ts_language_context_id\n"
     "local.set %0\n"
     : "=r"(result)
   );
@@ -43,7 +43,7 @@ uint32_t ts_language_current_context_id(void) {
     result = atomic_inc(&ts_language_next_context_id);
     __asm__(
       "local.get %0\n"
-      "global.set ts_language_context_id\n"
+      "global.set wb_ts_language_context_id\n"
       :
       : "r"(result)
     );
@@ -53,19 +53,19 @@ uint32_t ts_language_current_context_id(void) {
 
 #endif
 
-const TSLanguage *ts_language_copy(const TSLanguage *self) {
+const TSLanguage *wb_ts_language_copy(const TSLanguage *self) {
 #ifdef __wasm__
   if (ts_language__is_unparseable(self)) {
     atomic_inc(&ts_language__unparseable(self)->ref_count);
   } else
 #endif
-  if (self && ts_language_is_wasm(self)) {
-    ts_wasm_language_retain(self);
+  if (self && wb_ts_language_is_wasm(self)) {
+    wb_ts_wasm_language_retain(self);
   }
   return self;
 }
 
-void ts_language_delete(const TSLanguage *self) {
+void wb_ts_language_delete(const TSLanguage *self) {
 #ifdef __wasm__
   if (ts_language__is_unparseable(self)) {
     TSUnparseableLanguage *language = ts_language__unparseable(self);
@@ -74,20 +74,20 @@ void ts_language_delete(const TSLanguage *self) {
     }
   } else
 #endif
-  if (self && ts_language_is_wasm(self)) {
-    ts_wasm_language_release(self);
+  if (self && wb_ts_language_is_wasm(self)) {
+    wb_ts_wasm_language_release(self);
   }
 }
 
-bool ts_language_is_parseable(const TSLanguage *self) {
+bool wb_ts_language_is_parseable(const TSLanguage *self) {
   return self && ts_language_has_supported_abi(self) &&
     self->lex_table != NULL &&
     !(self->flags & TS_LANGUAGE_FLAG_UNPARSEABLE);
 }
 
-const TSLanguage *ts_language_copy_without_callbacks(const TSLanguage *self) {
+const TSLanguage *wb_ts_language_copy_without_callbacks(const TSLanguage *self) {
 #ifdef __wasm__
-  if (self && ts_language_is_parseable(self)) {
+  if (self && wb_ts_language_is_parseable(self)) {
     TSUnparseableLanguage *result = ts_calloc(1, sizeof(TSUnparseableLanguage));
     memcpy(&result->language, self, sizeof(TSLanguage));
     result->language.lex_table = NULL;
@@ -104,18 +104,18 @@ const TSLanguage *ts_language_copy_without_callbacks(const TSLanguage *self) {
     return &result->language;
   }
 #endif
-  return ts_language_copy(self);
+  return wb_ts_language_copy(self);
 }
 
-uint32_t ts_language_symbol_count(const TSLanguage *self) {
+uint32_t wb_ts_language_symbol_count(const TSLanguage *self) {
   return self->symbol_count + self->alias_count;
 }
 
-uint32_t ts_language_state_count(const TSLanguage *self) {
+uint32_t wb_ts_language_state_count(const TSLanguage *self) {
   return self->state_count;
 }
 
-const TSSymbol *ts_language_supertypes(const TSLanguage *self, uint32_t *length) {
+const TSSymbol *wb_ts_language_supertypes(const TSLanguage *self, uint32_t *length) {
   if (!ts_language_has_supported_abi(self)) {
     *length = 0;
     return NULL;
@@ -124,18 +124,18 @@ const TSSymbol *ts_language_supertypes(const TSLanguage *self, uint32_t *length)
   return self->supertype_symbols;
 }
 
-const TSSymbol *ts_language_subtypes(
+const TSSymbol *wb_ts_language_subtypes(
   const TSLanguage *self,
   TSSymbol supertype,
   uint32_t *length
 ) {
-  if (!ts_language_has_supported_abi(self) || supertype >= ts_language_symbol_count(self)) {
+  if (!ts_language_has_supported_abi(self) || supertype >= wb_ts_language_symbol_count(self)) {
     *length = 0;
     return NULL;
   }
 
-  supertype = ts_language_public_symbol(self, supertype);
-  if (!ts_language_symbol_metadata(self, supertype).supertype) {
+  supertype = wb_ts_language_public_symbol(self, supertype);
+  if (!wb_ts_language_symbol_metadata(self, supertype).supertype) {
     *length = 0;
     return NULL;
   }
@@ -145,23 +145,23 @@ const TSSymbol *ts_language_subtypes(
   return &self->supertype_map_entries[slice.index];
 }
 
-uint32_t ts_language_abi_version(const TSLanguage *self) {
+uint32_t wb_ts_language_abi_version(const TSLanguage *self) {
   return self->abi_version;
 }
 
-const TSLanguageMetadata *ts_language_metadata(const TSLanguage *self) {
+const TSLanguageMetadata *wb_ts_language_metadata(const TSLanguage *self) {
   return ts_language_has_supported_abi(self) ? &self->metadata : NULL;
 }
 
-const char *ts_language_name(const TSLanguage *self) {
+const char *wb_ts_language_name(const TSLanguage *self) {
   return ts_language_has_supported_abi(self) ? self->name : NULL;
 }
 
-uint32_t ts_language_field_count(const TSLanguage *self) {
+uint32_t wb_ts_language_field_count(const TSLanguage *self) {
   return self->field_count;
 }
 
-void ts_language_table_entry(
+void wb_ts_language_table_entry(
   const TSLanguage *self,
   TSStateId state,
   TSSymbol symbol,
@@ -192,7 +192,7 @@ static uint16_t ts_language_lookup_bitmap(
   TSSymbol symbol
 );
 
-uint16_t ts_language_lookup_small_compact(
+uint16_t wb_ts_language_lookup_small_compact(
   const TSLanguage *self,
   uint32_t index,
   TSSymbol symbol
@@ -287,7 +287,7 @@ static uint16_t ts_language_lookup_shared_set(
   return 0;
 }
 
-TSLexerMode ts_language_lex_mode_for_state(
+TSLexerMode wb_ts_language_lex_mode_for_state(
   const TSLanguage *self,
   TSStateId state
 ) {
@@ -295,12 +295,12 @@ TSLexerMode ts_language_lex_mode_for_state(
   return self->lex_modes[state];
 }
 
-bool ts_language_is_reserved_word(
+bool wb_ts_language_is_reserved_word(
   const TSLanguage *self,
   TSStateId state,
   TSSymbol symbol
 ) {
-  TSLexerMode lex_mode = ts_language_lex_mode_for_state(self, state);
+  TSLexerMode lex_mode = wb_ts_language_lex_mode_for_state(self, state);
   if (lex_mode.reserved_word_set_id > 0) {
     unsigned start = lex_mode.reserved_word_set_id * self->max_reserved_word_set_size;
     unsigned end = start + self->max_reserved_word_set_size;
@@ -317,7 +317,7 @@ bool ts_language_is_reserved_word(
   return false;
 }
 
-TSSymbolMetadata ts_language_symbol_metadata(
+TSSymbolMetadata wb_ts_language_symbol_metadata(
   const TSLanguage *self,
   TSSymbol symbol
 ) {
@@ -336,7 +336,7 @@ TSSymbolMetadata ts_language_symbol_metadata(
   };
 }
 
-TSSymbol ts_language_public_symbol(
+TSSymbol wb_ts_language_public_symbol(
   const TSLanguage *self,
   TSSymbol symbol
 ) {
@@ -344,53 +344,53 @@ TSSymbol ts_language_public_symbol(
   return self->public_symbol_map[symbol];
 }
 
-const char *ts_language_symbol_name(
+const char *wb_ts_language_symbol_name(
   const TSLanguage *self,
   TSSymbol symbol
 ) {
   if (symbol == ts_builtin_sym_error) return "ERROR";
   if (symbol == ts_builtin_sym_error_repeat) return "_ERROR";
-  if (symbol < ts_language_symbol_count(self)) {
+  if (symbol < wb_ts_language_symbol_count(self)) {
     return self->string_data + self->symbol_name_offsets[symbol];
   }
   return NULL;
 }
 
-TSSymbol ts_language_symbol_for_name(
+TSSymbol wb_ts_language_symbol_for_name(
   const TSLanguage *self,
   const char *string,
   uint32_t length,
   bool is_named
 ) {
   if (is_named && length == 5 && !strncmp(string, "ERROR", length)) return ts_builtin_sym_error;
-  uint16_t count = (uint16_t)ts_language_symbol_count(self);
+  uint16_t count = (uint16_t)wb_ts_language_symbol_count(self);
   for (TSSymbol i = 0; i < count; i++) {
-    TSSymbolMetadata metadata = ts_language_symbol_metadata(self, i);
+    TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(self, i);
     if ((!metadata.visible && !metadata.supertype) || metadata.named != is_named) continue;
     const char *symbol_name = self->string_data + self->symbol_name_offsets[i];
-    if (!strncmp(symbol_name, string, length) && !symbol_name[length]) {
+    if (!strncmp(symbol_name, string, length) && strlen(symbol_name) == length) {
       return self->public_symbol_map[i];
     }
   }
   return 0;
 }
 
-TSSymbolType ts_language_symbol_type(
+TSSymbolType wb_ts_language_symbol_type(
   const TSLanguage *self,
   TSSymbol symbol
 ) {
-  TSSymbolMetadata metadata = ts_language_symbol_metadata(self, symbol);
+  TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(self, symbol);
   if (metadata.named && metadata.visible) return TSSymbolTypeRegular;
   if (metadata.visible) return TSSymbolTypeAnonymous;
   if (metadata.supertype) return TSSymbolTypeSupertype;
   return TSSymbolTypeAuxiliary;
 }
 
-const char *ts_language_field_name_for_id(
+const char *wb_ts_language_field_name_for_id(
   const TSLanguage *self,
   TSFieldId id
 ) {
-  uint32_t count = ts_language_field_count(self);
+  uint32_t count = wb_ts_language_field_count(self);
   if (id > 0 && id <= count) {
     return self->string_data + self->field_name_offsets[id - 1u];
   }
@@ -403,13 +403,13 @@ static int ts_language__compare_field_name(
   uint32_t name_length
 );
 
-TSFieldId ts_language_field_id_for_name(
+TSFieldId wb_ts_language_field_id_for_name(
   const TSLanguage *self,
   const char *name,
   uint32_t name_length
 ) {
   uint32_t low = 0;
-  uint32_t high = ts_language_field_count(self);
+  uint32_t high = wb_ts_language_field_count(self);
   while (low < high) {
     uint32_t mid = low + (high - low) / 2u;
     const char *candidate = self->string_data + self->field_name_offsets[mid];

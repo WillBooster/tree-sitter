@@ -30,7 +30,7 @@ extern "C" {
 
 typedef struct TSLexDeadEndCache TSLexDeadEndCache;
 
-extern const TSRange TS_DEFAULT_RANGE;
+extern const TSRange wb_ts_default_range;
 
 typedef struct {
   uint32_t value;
@@ -146,32 +146,32 @@ typedef struct {
   char debug_buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
 } Lexer;
 
-void ts_lexer_init(Lexer *self);
-void ts_lexer_delete(Lexer *self);
-void ts_lexer_clear_cache(Lexer *self);
-void ts_lexer_clear_dead_ends(Lexer *self);
-void ts_lexer_goto_dead_end(Lexer *self, Length position);
-void ts_lexer_arm_ext_eof_guard(Lexer *self);
-void ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length start_pos);
-void ts_lexer_set_input(Lexer *self, TSInput input);
-void ts_lexer_set_logger(Lexer *self, TSLogger logger);
-void ts_lexer_set_progress_callback(
+void wb_ts_lexer_init(Lexer *self);
+void wb_ts_lexer_delete(Lexer *self);
+void wb_ts_lexer_clear_cache(Lexer *self);
+void wb_ts_lexer_clear_dead_ends(Lexer *self);
+void wb_ts_lexer_goto_dead_end(Lexer *self, Length position);
+void wb_ts_lexer_arm_ext_eof_guard(Lexer *self);
+void wb_ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length start_pos);
+void wb_ts_lexer_set_input(Lexer *self, TSInput input);
+void wb_ts_lexer_set_logger(Lexer *self, TSLogger logger);
+void wb_ts_lexer_set_progress_callback(
   Lexer *self,
   bool (*check_progress)(void *payload, unsigned operations),
   void *payload
 );
-void ts_lexer_reset(Lexer *self, Length position);
-void ts_lexer_start(Lexer *self);
-void ts_lexer_finish(Lexer *self);
-void ts_lexer_get_lookahead(Lexer *self);
-bool ts_lexer_flush_operations(Lexer *self);
-void ts_lexer_mark_end(Lexer *self);
-bool ts_lexer_set_included_ranges(Lexer *self, const TSRange *ranges, uint32_t count);
-const TSRange *ts_lexer_included_ranges(const Lexer *self, uint32_t *count);
+void wb_ts_lexer_reset(Lexer *self, Length position);
+void wb_ts_lexer_start(Lexer *self);
+void wb_ts_lexer_finish(Lexer *self);
+void wb_ts_lexer_get_lookahead(Lexer *self);
+bool wb_ts_lexer_flush_operations(Lexer *self);
+void wb_ts_lexer_mark_end(Lexer *self);
+bool wb_ts_lexer_set_included_ranges(Lexer *self, const TSRange *ranges, uint32_t count);
+const TSRange *wb_ts_lexer_included_ranges(const Lexer *self, uint32_t *count);
 
 static inline void ts_lexer_reset_fast(Lexer *self, Length position) {
   if (TS_UNLIKELY(position.bytes != self->current_position.bytes)) {
-    ts_lexer_reset(self, position);
+    wb_ts_lexer_reset(self, position);
   }
 }
 
@@ -189,18 +189,18 @@ static inline void ts_lexer_start_fast(Lexer *self) {
     self->token_has_decode_error = false;
     return;
   }
-  ts_lexer_start(self);
+  wb_ts_lexer_start(self);
 }
 
 static inline void ts_lexer_finish_fast(Lexer *self) {
   if (TS_UNLIKELY(!self->has_operation_limit && self->advance_count >= 64u)) {
-    ts_lexer_flush_operations(self);
+    wb_ts_lexer_flush_operations(self);
   }
   if (TS_UNLIKELY(!length_is_undefined(self->marked_start_position))) {
     self->token_start_position = self->marked_start_position;
   }
   if (TS_UNLIKELY(length_is_undefined(self->token_end_position))) {
-    ts_lexer_mark_end(self);
+    wb_ts_lexer_mark_end(self);
   }
   if (TS_UNLIKELY(self->token_end_position.bytes < self->token_start_position.bytes)) {
     self->token_start_position = self->token_end_position;
@@ -209,7 +209,7 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
 
 static inline void ts_lexer_begin_external_scan(Lexer *self) {
   if (TS_UNLIKELY(self->ext_eof_guard.active)) {
-    ts_lexer_arm_ext_eof_guard(self);
+    wb_ts_lexer_arm_ext_eof_guard(self);
   }
 }
 
@@ -227,7 +227,7 @@ static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, boo
       self->token_end_position.bytes <= start_pos.bytes
     ))
   )) {
-    ts_lexer_maybe_record_ext_eof_guard(self, start_pos);
+    wb_ts_lexer_maybe_record_ext_eof_guard(self, start_pos);
   }
 }
 

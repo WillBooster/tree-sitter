@@ -26,15 +26,15 @@ struct TSTree {
   unsigned included_range_count;
 };
 
-TSTree *ts_tree_new(
+TSTree *wb_ts_tree_new(
   Subtree root,
   const TSLanguage *language,
   const TSRange *included_ranges,
   unsigned included_range_count,
   TreeArenaSlab *arena
 );
-TSNode ts_node_new(const TSTree *tree, const Subtree *subtree, Length position, TSSymbol alias);
-char *ts_node_string_pretty(TSNode self, size_t initial_indent_level);
+TSNode wb_ts_node_new(const TSTree *tree, const Subtree *subtree, Length position, TSSymbol alias);
+char *wb_ts_node_string_pretty(TSNode self, size_t initial_indent_level);
 
 #ifdef __cplusplus
 }

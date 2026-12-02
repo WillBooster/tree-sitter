@@ -25,7 +25,7 @@ static inline uint32_t ts_lex_decode_keyword_char(
   const uint8_t *bytes, uint32_t remaining, TSInputEncoding encoding, int32_t *cp
 );
 
-TSLexKeywordResult ts_lexer_lookup_keyword(
+TSLexKeywordResult wb_ts_lexer_lookup_keyword(
   Lexer *self,
   const uint16_t *table,
   const uint8_t *bytes,
@@ -37,7 +37,7 @@ TSLexKeywordResult ts_lexer_lookup_keyword(
   }
   const TSLexTableView *v = TS_LIKELY(self->kw_lex_cache.table == table)
     ? &self->kw_lex_cache
-    : ts_lex_select_view_cold(self, table);
+    : wb_ts_lex_select_view_cold(self, table);
   LexKeywordProgress prog = {0, 0, false};
   if (TS_LIKELY(!v->wide_base)) {
     if (TS_LIKELY(encoding == TSInputEncodingUTF8)) {

@@ -1,5 +1,8 @@
 use std::{env, fs, path::PathBuf};
 
+#[cfg(feature = "bindgen")]
+mod bindgen_config;
+
 fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let target = env::var("TARGET").unwrap();
@@ -57,7 +60,7 @@ fn main() {
         .define("_DARWIN_C_SOURCE", None)
         .warnings(false)
         .file(src_path.join("lib.c"))
-        .compile("tree-sitter");
+        .compile("willbooster-tree-sitter");
 
     println!("cargo:include={}", include_path.display());
 }
@@ -74,36 +77,16 @@ fn configure_wasm_build(config: &mut cc::Build) {
 }
 
 #[cfg(feature = "bindgen")]
-// code-gauge-allow duplicateLines -- mirrors xtask bindgen configuration without cross-crate build-script coupling
 fn generate_bindings(out_dir: &std::path::Path) {
-    use std::str::FromStr;
-
-    use bindgen::RustTarget;
-
     const HEADER_PATH: &str = "include/tree_sitter/api.h";
 
     println!("cargo:rerun-if-changed={HEADER_PATH}");
 
-    let no_copy = ["TSInput", "TSLanguage", "TSLogger", "TSParser", "TSTree"];
-
     let rust_version = env!("CARGO_PKG_RUST_VERSION");
 
-    let bindings = bindgen::Builder::default()
-        .header(HEADER_PATH)
-        .layout_tests(false)
-        .allowlist_type("^TS.*")
-        .allowlist_function("^ts_.*")
-        .allowlist_var("^TREE_SITTER.*")
-        .no_copy(no_copy.join("|"))
-        .prepend_enum_name(false)
-        .use_core()
-        .clang_arg("-D TREE_SITTER_FEATURE_WASM")
-        .rust_target(RustTarget::from_str(rust_version).unwrap())
-        .generate()
-        .expect("Failed to generate bindings");
-
     let bindings_rs = out_dir.join("bindings.rs");
-    bindings.write_to_file(&bindings_rs).unwrap_or_else(|_| {
+    let bindings = bindgen_config::generate(HEADER_PATH, rust_version);
+    fs::write(&bindings_rs, bindings).unwrap_or_else(|_| {
         panic!(
             "Failed to write bindings into path: {}",
             bindings_rs.display()

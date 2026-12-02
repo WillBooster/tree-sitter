@@ -23,7 +23,7 @@ static void ts_lex_restore_ext_eof_state(Lexer *self, SavedExtEofState saved);
 static inline bool ts_lex_is_ext_prefix_char(int32_t c);
 static inline bool ts_lex_is_ext_line_break(int32_t c);
 
-void ts_lexer_arm_ext_eof_guard(Lexer *self) {
+void wb_ts_lexer_arm_ext_eof_guard(Lexer *self) {
   if (
     self->logger.log ||
     self->track_columns ||
@@ -37,7 +37,7 @@ void ts_lexer_arm_ext_eof_guard(Lexer *self) {
   self->ext_skip_target_byte = UINT32_MAX;
 }
 
-TS_NOINLINE void ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length start_pos) {
+TS_NOINLINE void wb_ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length start_pos) {
   if (
     self->aborted ||
     self->logger.log ||
@@ -143,16 +143,16 @@ static void ts_lexer_jump_to_ext_eof(Lexer *self, bool skip) {
   Length next_lb = ts_lex_next_ext_line_break(self);
   if (!length_is_undefined(next_lb)) {
     self->advance_count++;
-    if (!ts_lexer_flush_operations(self)) {
+    if (!wb_ts_lexer_flush_operations(self)) {
       ts_lex_disarm_ext_guard(self);
       return;
     }
-    ts_lexer_goto_dead_end(self, next_lb);
+    wb_ts_lexer_goto_dead_end(self, next_lb);
     if (skip) self->token_start_position = self->current_position;
     return;
   }
   self->advance_count += 64u;
-  if (!ts_lexer_flush_operations(self)) {
+  if (!wb_ts_lexer_flush_operations(self)) {
     ts_lex_disarm_ext_guard(self);
     return;
   }
@@ -187,7 +187,7 @@ static inline void ts_lex_disarm_ext_guard(Lexer *self) {
 }
 
 static bool ts_lex_seek_ext_block_comment(Lexer *self, Length start_pos, uint32_t *comment_byte) {
-  ts_lexer_goto_dead_end(self, start_pos);
+  wb_ts_lexer_goto_dead_end(self, start_pos);
   uint32_t limit = start_pos.bytes + 256u;
   while (self->current_included_range_index < self->included_range_count && !self->aborted) {
     int32_t c = self->data.lookahead;
