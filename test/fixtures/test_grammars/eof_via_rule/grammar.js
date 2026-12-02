@@ -1,6 +1,8 @@
 export default grammar({
   name: 'eof_via_rule',
 
+  extras: $ => [/\s/, $.comment],
+
   inline: $ => [$._inline_eol],
 
   rules: {
@@ -13,6 +15,8 @@ export default grammar({
     variable: _ => seq(/[a-z]+/, repeat(token.immediate(/[0-9]+/))),
 
     value: _ => seq(/[a-z]+/, repeat(token.immediate(/[0-9]+/))),
+
+    comment: $ => seq('#', $._eol),
 
     _eol: _ => choice('\n', eof()),
 

@@ -451,7 +451,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                         } else if nullable_suffix(&result.eof_nullable, rest) {
                             stack.push((
                                 index,
-                                if lookaheads.contains(Symbol::end()) {
+                                if can_end_input(lookaheads) {
                                     &eof_lookaheads
                                 } else {
                                     &empty_lookaheads
@@ -481,7 +481,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                         .is_some_and(|w| follow_set_info.lookaheads.contains(w)),
                 };
                 let eof_info = AdditionInfo {
-                    lookaheads: if follow_set_info.lookaheads.contains(Symbol::end()) {
+                    lookaheads: if can_end_input(&follow_set_info.lookaheads) {
                         eof_lookahead_id
                     } else {
                         LookaheadSetPool::EMPTY
@@ -626,11 +626,7 @@ impl<'a> ParseItemSetBuilder<'a> {
             .production(self.syntax_grammar)
             .requires_eof_lookahead
         {
-            entry.lookaheads = if self
-                .lookaheads
-                .get(entry.lookaheads)
-                .contains(Symbol::end())
-            {
+            entry.lookaheads = if can_end_input(self.lookaheads.get(entry.lookaheads)) {
                 self.lookaheads.singleton(Symbol::end())
             } else {
                 LookaheadSetPool::EMPTY
@@ -651,10 +647,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                 if let Some(next_step) = rest.first() {
                     let mut tokens = self.first_set_ids[&next_step.symbol()];
                     if nullable_suffix(&self.eof_nullable, rest)
-                        && self
-                            .lookaheads
-                            .get(entry.lookaheads)
-                            .contains(Symbol::end())
+                        && can_end_input(self.lookaheads.get(entry.lookaheads))
                     {
                         tokens = self.lookaheads.insert(tokens, Symbol::end());
                     }
@@ -702,10 +695,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                     e.following_reserved_word_set =
                         e.following_reserved_word_set.max(following_reserved_tokens);
                 } else if addition.info.propagation == Propagation::End
-                    && self
-                        .lookaheads
-                        .get(following_tokens)
-                        .contains(Symbol::end())
+                    && can_end_input(self.lookaheads.get(following_tokens))
                 {
                     e.lookaheads = self.lookaheads.insert(e.lookaheads, Symbol::end());
                 }
@@ -718,6 +708,11 @@ impl<'a> ParseItemSetBuilder<'a> {
             .following_reserved_word_set
             .max(entry.following_reserved_word_set);
     }
+}
+
+fn can_end_input(lookaheads: &TokenSet) -> bool {
+    // An extra returns to its enclosing rule at any lookahead, including physical EOF.
+    lookaheads.contains(Symbol::end()) || lookaheads.contains(Symbol::end_of_nonterminal_extra())
 }
 
 fn eof_nullable_variables(grammar: &SyntaxGrammar) -> Vec<EofNullable> {
