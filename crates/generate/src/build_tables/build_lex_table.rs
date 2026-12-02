@@ -209,6 +209,7 @@ pub fn build_lex_table(
             retain_keywords_with_conflicting_word(
                 state,
                 syntax_grammar.word_token,
+                lexical_grammar,
                 keywords,
                 immediate_keywords,
                 token_conflict_map,
@@ -388,9 +389,11 @@ pub fn build_lex_table(
     }
 }
 
+// code-gauge-allow functionParameterCount -- Shares the lexer inputs for grammar rules, keyword classification, and the output list.
 fn retain_keywords_with_conflicting_word(
     state: &ParseState,
     word: Option<Symbol>,
+    lexical_grammar: &LexicalGrammar,
     keywords: &TokenSet,
     immediate_keywords: &TokenSet,
     conflicts: &TokenConflictMap,
@@ -412,8 +415,9 @@ fn retain_keywords_with_conflicting_word(
             direct.terminal_index().is_some_and(|index| {
                 !keywords.contains(direct)
                     && (state.reserved_words.contains(keyword)
-                        || conflicts.does_overlap(keyword_index, index)
-                        || conflicts.does_overlap(index, keyword_index))
+                        || (lexical_grammar.variables[index].is_nonkeyword
+                            && (conflicts.does_overlap(keyword_index, index)
+                                || conflicts.does_overlap(index, keyword_index))))
                     && (conflicts.does_overlap(word, index) || conflicts.does_overlap(index, word))
             })
         }) {

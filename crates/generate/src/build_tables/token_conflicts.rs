@@ -23,6 +23,7 @@ bitflags! {
         const MATCHES_SAME_STRING         = 1 << 4;
         const MATCHES_DIFFERENT_STRING    = 1 << 5;
         const WINS_PREFIX_BY_PRECEDENCE   = 1 << 6;
+        const MATCHES_SHARED_VALID_CONT  = 1 << 7;
     }
 }
 
@@ -159,7 +160,10 @@ impl TokenConflictMap {
         let left = &self.status_matrix[matrix_index(self.n, a, other)];
         let right = &self.status_matrix[matrix_index(self.n, b, other)];
         (*left ^ *right)
-            .difference(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE)
+            .difference(
+                TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE
+                    | TokenConflictStatus::MATCHES_SHARED_VALID_CONT,
+            )
             .is_empty()
     }
 
@@ -204,6 +208,11 @@ impl TokenConflictMap {
     pub fn wins_prefix_by_precedence(&self, shorter: usize, longer: usize) -> bool {
         self.status_matrix[matrix_index(self.n, shorter, longer)]
             .contains(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE)
+    }
+
+    pub fn matches_shared_valid_continuation(&self, longer: usize, shorter: usize) -> bool {
+        self.status_matrix[matrix_index(self.n, longer, shorter)]
+            .contains(TokenConflictStatus::MATCHES_SHARED_VALID_CONT)
     }
 
     #[must_use]
@@ -527,17 +536,22 @@ fn compute_conflict_status(
                         } else {
                             &mut result.1
                         };
-                        if transition
+                        let meets_follow = transition
                             .characters
-                            .does_intersect(&following_chars[completed_id])
-                        {
-                            continuation.insert(
-                                TokenConflictStatus::DOES_MATCH_CONTINUATION
-                                    | TokenConflictStatus::DOES_MATCH_VALID_CONT,
-                            );
-                        } else if !successor_contains_completed_id {
-                            continuation.insert(TokenConflictStatus::DOES_MATCH_CONTINUATION);
-                        }
+                            .does_intersect(&following_chars[completed_id]);
+                        continuation.insert(
+                            match (successor_contains_completed_id, meets_follow) {
+                                (true, true) if transition.precedence > completed_precedence => {
+                                    TokenConflictStatus::MATCHES_SHARED_VALID_CONT
+                                }
+                                (true, _) => TokenConflictStatus::empty(),
+                                (false, true) => {
+                                    TokenConflictStatus::DOES_MATCH_CONTINUATION
+                                        | TokenConflictStatus::DOES_MATCH_VALID_CONT
+                                }
+                                (false, false) => TokenConflictStatus::DOES_MATCH_CONTINUATION,
+                            },
+                        );
                     } else if !successor_contains_completed_id {
                         let prefix = if completed_id == i {
                             &mut result.0

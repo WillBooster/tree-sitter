@@ -128,6 +128,7 @@ struct ConflictBits {
     states_with_context_dependent_keywords: Vec<bool>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
+    implicit_word_rows: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
     internal_external: Vec<u64>,
 }
@@ -177,19 +178,22 @@ impl ConflictBits {
                 .any(|variable| variable.is_nonkeyword);
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
-                has_contextual_word_modes
-                    && !is_substituted[raw]
+                !is_substituted[raw]
                     && Some(raw) != word
                     && word.is_some_and(|word| {
-                        minimizer.token_conflict_map.does_overlap(word, raw)
-                            || minimizer.token_conflict_map.does_overlap(raw, word)
+                        let map = minimizer.token_conflict_map;
+                        map.does_match_same_string(word, raw)
+                            || (has_contextual_word_modes
+                                && (map.does_overlap(word, raw) || map.does_overlap(raw, word)))
                     })
             })
             .collect::<Vec<_>>();
         let keyword_prefix_conflicts = |raw: usize, keyword: usize| {
             Some(raw) != word
                 && !is_substituted[raw]
-                && (raw_word_mode_conflicts[raw]
+                && (minimizer
+                    .token_conflict_map
+                    .matches_shared_valid_continuation(keyword, raw)
                     || minimizer.token_conflict_map.does_match_prefix(keyword, raw)
                     || minimizer
                         .token_conflict_map
@@ -198,15 +202,29 @@ impl ConflictBits {
                         < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
                         && minimizer.token_conflict_map.does_match_prefix(raw, keyword)))
         };
+        let changes_word_mode = |raw: usize, keyword: usize| {
+            let map = minimizer.token_conflict_map;
+            raw_word_mode_conflicts[raw]
+                && !map.does_match_same_string(raw, keyword)
+                && !map.does_match_same_string(keyword, raw)
+                && word.is_some_and(|word| !map.has_same_conflict_status(keyword, word, raw))
+        };
         let mut conflict_rows = vec![0u64; n_terminals * row_words];
+        let mut implicit_word_rows = vec![0u64; n_terminals * row_words];
         for i in 0..n_terminals {
             let base = i * row_words;
             let row = &mut conflict_rows[base..base + row_words];
+            let word_row = &mut implicit_word_rows[base..base + row_words];
             for j in 0..n_terminals {
                 let raw_prefix = (is_substituted[i] && keyword_prefix_conflicts(j, i))
                     || (is_substituted[j] && keyword_prefix_conflicts(i, j));
                 if raw_prefix || minimizer.token_conflict_map.does_conflict(i, j) {
                     set(row, j);
+                }
+                if (is_substituted[i] && changes_word_mode(j, i))
+                    || (is_substituted[j] && changes_word_mode(i, j))
+                {
+                    set(word_row, j);
                 }
             }
         }
@@ -239,6 +257,7 @@ impl ConflictBits {
                 })
                 .collect(),
             conflict_rows,
+            implicit_word_rows,
             internal_external,
         }
     }
@@ -247,6 +266,12 @@ impl ConflictBits {
     fn get_conflict_row(&self, token: usize) -> &[u64] {
         let base = token * self.row_words;
         &self.conflict_rows[base..base + self.row_words]
+    }
+
+    #[inline]
+    fn get_implicit_word_row(&self, token: usize) -> &[u64] {
+        let base = token * self.row_words;
+        &self.implicit_word_rows[base..base + self.row_words]
     }
 
     #[inline]
@@ -1181,8 +1206,17 @@ impl Minimizer<'_> {
 
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
-        for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
-            let mut candidates = candidate & present;
+        let implicit_word_row = bits.get_implicit_word_row(new_token_index);
+        let implicit_word = new_token_is_terminal
+            && word.is_some_and(|word| !right_state.terminal_entries.contains_key(word));
+        let word_mask = if implicit_word { u64::MAX } else { 0 };
+        for (w, ((&candidate, &mode_conflict), &present)) in row
+            .iter()
+            .zip(implicit_word_row)
+            .zip(right_terminal_bits)
+            .enumerate()
+        {
+            let mut candidates = (candidate | (mode_conflict & word_mask)) & present;
             while candidates != 0 {
                 let index = w * 64 + candidates.trailing_zeros() as usize;
                 let existing = Symbol::terminal(index);

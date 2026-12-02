@@ -1,11 +1,11 @@
 ==============================
-Scoped keywords preserve word boundaries and sibling raw tokens
+Keywords preserve word boundaries and sibling raw tokens
 ==============================
 
 e()forx!
 e () for x!
 c () ix:
-c () fo:
+c () @:
 
 ---
 
