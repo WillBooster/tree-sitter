@@ -616,7 +616,12 @@ impl<'a> ParseItemSetBuilder<'a> {
             .production(self.syntax_grammar)
             .requires_eof_lookahead
         {
-            entry.lookaheads = if can_end_input(self.lookaheads.get(entry.lookaheads)) {
+            let follow = self.lookaheads.get(entry.lookaheads);
+            // An extra-root reduction returns to the caller without reading another token.
+            // Its return sentinel is not a physical EOF lookahead on that reduction.
+            entry.lookaheads = if follow.contains(Symbol::end())
+                || (!entry.item.is_extra_root && can_end_input(follow))
+            {
                 self.lookaheads.singleton(Symbol::end())
             } else {
                 LookaheadSetPool::EMPTY
