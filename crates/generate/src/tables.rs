@@ -427,6 +427,22 @@ impl ParseState {
             .contains_key(Symbol::end_of_nonterminal_extra())
     }
 
+    pub fn split_extra_return_if_needed(&mut self) -> bool {
+        let [(first, left), (second, right)] = self.terminal_entries.0.as_slice() else {
+            return false;
+        };
+        let end = Symbol::end();
+        let extra = Symbol::end_of_nonterminal_extra();
+        if !((*first == end && *second == extra) || (*first == extra && *second == end)) {
+            return false;
+        }
+        if left.index() == right.index() {
+            self.terminal_entries.remove(end);
+            return false;
+        }
+        true
+    }
+
     pub fn referenced_states<'a>(
         &'a self,
         pool: &'a ActionListPool,

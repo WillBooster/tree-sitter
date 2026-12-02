@@ -100,14 +100,12 @@ pub fn build_lex_table(
     let indexer = SymbolIndexer::new(syntax_grammar, lexical_grammar);
     let mut entries_by_symbol = vec![None; indexer.token_count() as usize];
     let mut extra_end_states = Vec::new();
-    for (i, state) in parse_table.states.iter().enumerate() {
-        if state.terminal_entries.len() == 2
-            && state.is_end_of_non_terminal_extra()
-            && state.terminal_entries.contains_key(Symbol::end())
-        {
+    for i in 0..parse_table.states.len() {
+        if parse_table.states[i].split_extra_return_if_needed() {
             extra_end_states.push(i);
             continue;
         }
+        let state = &parse_table.states[i];
         for (&symbol, &entry) in state.terminal_entries.iter() {
             entries_by_symbol[indexer.index(symbol)] = Some(entry);
         }

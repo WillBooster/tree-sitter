@@ -1409,23 +1409,13 @@ impl Generator {
             .iter_mut()
             .enumerate()
             .filter_map(|(id, state)| {
-                if !state.is_end_of_non_terminal_extra() {
+                if !state.terminal_entries.contains_key(Symbol::end()) {
                     return None;
                 }
-                let eof = state.terminal_entries.remove(Symbol::end())?;
-                let fallback = state
+                state
                     .terminal_entries
                     .remove(Symbol::end_of_nonterminal_extra())
-                    .unwrap();
-                if eof.index() == fallback.index() {
-                    state
-                        .terminal_entries
-                        .insert(Symbol::end_of_nonterminal_extra(), fallback);
-                    None
-                } else {
-                    state.terminal_entries.insert(Symbol::end(), eof);
-                    Some((id, fallback))
-                }
+                    .map(|action| (id, action))
             })
             .collect::<Vec<_>>();
         self.wide_actions = !extra_returns.is_empty();
