@@ -272,6 +272,32 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
     endif()
   endforeach()
 
+  set(tree_sitter_scanner_settings)
+  if(EXISTS "${tree_sitter_source}/scanner.c" AND NOT MSVC
+     AND CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang|IntelLLVM)$")
+    set(tree_sitter_scanner_settings "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-scanner-settings-$<CONFIG>.cmake")
+    set(scanner_settings "set(configuration_flags [==[${CMAKE_C_FLAGS} ${CMAKE_C_COMPILER_ARG1}]==])\n")
+    foreach(config IN ITEMS ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
+      string(TOUPPER "${config}" upper_config)
+      string(APPEND scanner_settings "$<$<CONFIG:${config}>:string(APPEND configuration_flags [==[ ${CMAKE_C_FLAGS_${upper_config}}]==])>\n")
+    endforeach()
+    if(DEFINED CMAKE_C_EXTENSIONS AND NOT CMAKE_C_EXTENSIONS)
+      set(c_standard_flag "${CMAKE_C11_STANDARD_COMPILE_OPTION}")
+    else()
+      set(c_standard_flag "${CMAKE_C11_EXTENSION_COMPILE_OPTION}")
+    endif()
+    string(APPEND scanner_settings
+           "set(compiler [==[${CMAKE_C_COMPILER}]==])\n"
+           "set(standard_option [==[${c_standard_flag}]==])\n"
+           "set(compiler_target [==[${CMAKE_C_COMPILER_TARGET}]==])\n"
+           "set(compile_sysroot [==[${CMAKE_SYSROOT_COMPILE}]==])\n"
+           "set(sysroot [==[${CMAKE_SYSROOT}]==])\n"
+           "set(options [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,COMPILE_OPTIONS>]==])\n"
+           "set(definitions [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,COMPILE_DEFINITIONS>]==])\n"
+           "set(include_dirs [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,INCLUDE_DIRECTORIES>]==])\n")
+    file(GENERATE OUTPUT "${tree_sitter_scanner_settings}" CONTENT "${scanner_settings}" TARGET TREE_SITTER_CMAKE_TARGET)
+  endif()
+
   set(tree_sitter_stamp "${tree_sitter_build_dir}/complete")
 
   set(tree_sitter_inventory "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-inputs.txt")
@@ -298,6 +324,49 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
       endif()
     endfunction()
 
+    function(scanner_needs_support_headers output)
+      if(NOT settings OR (EXISTS "${source}/tree_sitter/array.h" AND EXISTS "${source}/tree_sitter/alloc.h"))
+        return()
+      endif()
+      include("${settings}")
+      separate_arguments(flags NATIVE_COMMAND "${configuration_flags}")
+      list(APPEND flags "${standard_option}")
+      foreach(option IN LISTS options)
+        if(option MATCHES "^SHELL:(.*)$")
+          separate_arguments(shell_options UNIX_COMMAND "${CMAKE_MATCH_1}")
+          list(APPEND flags ${shell_options})
+        elseif(NOT option STREQUAL "")
+          list(APPEND flags "${option}")
+        endif()
+      endforeach()
+      foreach(definition IN LISTS definitions)
+        list(APPEND flags "-D${definition}")
+      endforeach()
+      foreach(directory IN LISTS include_dirs)
+        list(APPEND flags -I "${directory}")
+      endforeach()
+      if(compiler_target)
+        list(APPEND flags "--target=${compiler_target}")
+      endif()
+      if(compile_sysroot)
+        list(APPEND flags "--sysroot=${compile_sysroot}")
+      elseif(sysroot)
+        list(APPEND flags "--sysroot=${sysroot}")
+      endif()
+      execute_process(COMMAND "${compiler}" ${flags} -MM -MG -MT scanner "${source}/scanner.c"
+                      WORKING_DIRECTORY "${source}"
+                      OUTPUT_VARIABLE dependencies RESULT_VARIABLE result ERROR_QUIET)
+      if(result STREQUAL "0")
+        foreach(header IN ITEMS array alloc)
+          if(NOT EXISTS "${source}/tree_sitter/${header}.h" AND dependencies MATCHES
+             "([ /\t])tree_sitter/${header}[.]h([ \t\r\n]|$)")
+            set("${output}" ON PARENT_SCOPE)
+            return()
+          endif()
+        endforeach()
+      endif()
+    endfunction()
+
     set(regenerate OFF)
     file(REMOVE_RECURSE "${stage}")
     foreach(name IN LISTS files conditional_headers)
@@ -305,6 +374,9 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
         set(regenerate ON)
       endif()
     endforeach()
+    if(NOT regenerate)
+      scanner_needs_support_headers(regenerate)
+    endif()
     foreach(input IN LISTS inputs)
       if(input STREQUAL "")
         continue()
@@ -425,10 +497,11 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
                              "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}" "-Dbinary_dir=${CMAKE_CURRENT_BINARY_DIR}"
                              "-Dextra_files=${tree_sitter_extra_files}" "-Dstamp=${tree_sitter_stamp}"
                              "-Dscanner_inputs=${tree_sitter_scanner_inputs}"
+                             "-Dsettings=${tree_sitter_scanner_settings}"
                              "-Dfiles=${tree_sitter_files}" "-Dconditional_headers=${tree_sitter_conditional_headers}"
                              "-Dinputs=${tree_sitter_inputs}"
                              -P "${tree_sitter_generate_script}"
-                     DEPENDS "${tree_sitter_inventory}" ${tree_sitter_inputs} ${tree_sitter_source_paths}
+                     DEPENDS "${tree_sitter_inventory}" ${tree_sitter_scanner_settings} ${tree_sitter_inputs} ${tree_sitter_source_paths}
                      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                      VERBATIM)
 else()

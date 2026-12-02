@@ -582,7 +582,10 @@ fn generate_c_bindings(ctx: &InitContext, opts: &GenerateOpts, bindings_dir: &Pa
 
         let cmakelists = CMAKELISTS_TXT_TEMPLATE.replace(
             "CMAKE_PARSER_GENERATION",
-            CMAKE_PARSER_GENERATION.trim_end(),
+            &CMAKE_PARSER_GENERATION.trim_end().replace(
+                "TREE_SITTER_CMAKE_TARGET",
+                &format!("tree-sitter-{kebab_case_name}"),
+            ),
         );
         missing_path_else(
             ctx.repo_path.join("CMakeLists.txt"),
@@ -1157,7 +1160,10 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                 r#" PRIVATE "${tree_sitter_scanner}")"#,
             )
             .replace("PRIVATE src\n", "PRIVATE ${tree_sitter_include_dirs}\n")
-            .replace(generation_command, CMAKE_PARSER_GENERATION)
+            .replace(
+                generation_command,
+                &CMAKE_PARSER_GENERATION.replace("TREE_SITTER_CMAKE_TARGET", &target_name),
+            )
     } else {
         replaced_contents
     };
