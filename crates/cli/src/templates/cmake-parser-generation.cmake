@@ -234,6 +234,14 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
   if(EXISTS "${tree_sitter_scanner}")
     set(tree_sitter_scanner "${tree_sitter_build_dir}/scanner.c")
   endif()
+  set(tree_sitter_support_overlay)
+  if(EXISTS "${tree_sitter_source}/scanner.c" AND NOT MSVC
+     AND CMAKE_C_COMPILER_ID MATCHES "^(Clang|AppleClang|IntelLLVM)$")
+    set(tree_sitter_support_overlay "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-scanner-support-$<CONFIG>.json")
+    list(APPEND tree_sitter_outputs "${tree_sitter_support_overlay}")
+    set_property(SOURCE "${tree_sitter_scanner}" APPEND PROPERTY COMPILE_OPTIONS
+                 -ivfsoverlay "${tree_sitter_support_overlay}")
+  endif()
 
   string(REPLACE "[" "[[]" tree_sitter_source_glob "${tree_sitter_source}")
   string(REPLACE "?" "[?]" tree_sitter_source_glob "${tree_sitter_source_glob}")
@@ -297,10 +305,14 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
            "set(definitions [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,COMPILE_DEFINITIONS>]==])\n"
            "set(include_dirs [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,INCLUDE_DIRECTORIES>]==])\n")
     function(tree_sitter_write_scanner_settings)
-      foreach(property IN ITEMS COMPILE_OPTIONS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES)
+      foreach(property IN ITEMS COMPILE_FLAGS COMPILE_OPTIONS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES)
         get_source_file_property(source_property "${tree_sitter_source}/scanner.c" "${property}")
         if(NOT source_property STREQUAL "NOTFOUND")
-          set_property(SOURCE "${tree_sitter_scanner}" APPEND PROPERTY "${property}" "${source_property}")
+          if(property STREQUAL "COMPILE_FLAGS")
+            set_property(SOURCE "${tree_sitter_scanner}" APPEND_STRING PROPERTY "${property}" " ${source_property}")
+          else()
+            set_property(SOURCE "${tree_sitter_scanner}" APPEND PROPERTY "${property}" "${source_property}")
+          endif()
         endif()
         get_source_file_property(staged_property "${tree_sitter_scanner}" "${property}")
         if(staged_property STREQUAL "NOTFOUND")
@@ -323,6 +335,9 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
   file(GENERATE OUTPUT "${tree_sitter_generate_script}" CONTENT [=[
     cmake_minimum_required(VERSION 3.28)
     file(REAL_PATH "${source}/tree_sitter" support_directory)
+    if(overlay)
+      file(WRITE "${overlay}" "{\"version\":0,\"roots\":[]}\n")
+    endif()
     function(staged_header operand output)
       unset("${output}" PARENT_SCOPE)
       string(REGEX REPLACE "^[\"<]|[\">]$" "" include "${operand}")
@@ -353,6 +368,7 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
       endif()
       include("${settings}")
       separate_arguments(flags NATIVE_COMMAND "${configuration_flags}")
+      separate_arguments(source_flags NATIVE_COMMAND "${source_COMPILE_FLAGS}")
       if(c_extensions STREQUAL "" OR c_extensions)
         list(APPEND flags "${c_standard_${c_standard}_extensions}")
       else()
@@ -375,6 +391,7 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
       foreach(directory IN LISTS include_dirs)
         list(APPEND flags -I "${directory}")
       endforeach()
+      list(APPEND flags ${source_flags})
       if(compiler_target)
         list(APPEND flags "--target=${compiler_target}")
       endif()
@@ -384,7 +401,7 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
         list(APPEND flags "--sysroot=${sysroot}")
       endif()
       execute_process(COMMAND "${compiler}" ${flags} -MM -MG -MT scanner "${source}/scanner.c"
-                      WORKING_DIRECTORY "${binary_dir}"
+                      WORKING_DIRECTORY "${compiler_dir}"
                       OUTPUT_VARIABLE dependencies RESULT_VARIABLE result ERROR_QUIET)
       if(result STREQUAL "0")
         foreach(header IN ITEMS array alloc)
@@ -546,14 +563,36 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
         file(WRITE "${path}" "${content}")
       endif()
     endforeach()
+    if(overlay)
+      set(mappings)
+      foreach(header IN ITEMS parser alloc array)
+        if(EXISTS "${build}/tree_sitter/${header}.h")
+          set(virtual_path "${support_directory}/${header}.h")
+          set(staged_path "${build}/tree_sitter/${header}.h")
+          foreach(path IN ITEMS virtual_path staged_path)
+            string(REPLACE "\\" "\\\\" "${path}" "${${path}}")
+            string(REPLACE "\"" "\\\"" "${path}" "${${path}}")
+          endforeach()
+          list(APPEND mappings "{\"type\":\"file\",\"name\":\"${virtual_path}\",\"external-contents\":\"${staged_path}\"}")
+        endif()
+      endforeach()
+      list(JOIN mappings "," roots)
+      file(WRITE "${overlay}" "{\"version\":0,\"roots\":[${roots}]}\n")
+    endif()
     file(TOUCH "${stamp}")
   ]=])
+  set(tree_sitter_compiler_dir "${CMAKE_CURRENT_BINARY_DIR}")
+  if(CMAKE_GENERATOR MATCHES "^Ninja")
+    set(tree_sitter_compiler_dir "${CMAKE_BINARY_DIR}")
+  endif()
   add_custom_command(OUTPUT "${tree_sitter_stamp}" ${tree_sitter_outputs}
                      COMMAND "${CMAKE_COMMAND}"
                              "-Dcli=${TREE_SITTER_CLI}" "-Dgrammar=${tree_sitter_grammar}"
                              "-Dsource=${tree_sitter_source}" "-Dbuild=${tree_sitter_build_dir}" "-Dstage=${tree_sitter_stage}"
                              "-Dstage_project=${tree_sitter_stage_project}"
                              "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}" "-Dbinary_dir=${CMAKE_CURRENT_BINARY_DIR}"
+                             "-Dcompiler_dir=${tree_sitter_compiler_dir}"
+                             "-Doverlay=${tree_sitter_support_overlay}"
                              "-Dextra_files=${tree_sitter_extra_files}" "-Dstamp=${tree_sitter_stamp}"
                              "-Dscanner_inputs=${tree_sitter_scanner_inputs}"
                              "-Dsettings=${tree_sitter_scanner_settings}"
@@ -630,7 +669,19 @@ function(tree_sitter_add_test_target)
         message(FATAL_ERROR "Tree-sitter corpus metadata generation failed (${result})")
       endif()
     endif()
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E env "TREE_SITTER_LIBDIR=${host_stage}/parser-cache"
+    set(compiler_environment "TREE_SITTER_LIBDIR=${host_stage}/parser-cache")
+    if(overlay)
+      set(host_compiler cc)
+      if(DEFINED ENV{CC})
+        separate_arguments(host_compiler NATIVE_COMMAND "$ENV{CC}")
+      endif()
+      execute_process(COMMAND ${host_compiler} --version OUTPUT_VARIABLE host_version ERROR_QUIET)
+      if(host_version MATCHES "[Cc]lang")
+        string(REPLACE "'" "'\\''" overlay_flag "${overlay}")
+        list(APPEND compiler_environment "CC_SHELL_ESCAPED_FLAGS=1" "CFLAGS=$ENV{CFLAGS} -ivfsoverlay '${overlay_flag}'")
+      endif()
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${compiler_environment}
                             "${cli}" test --rebuild
                     WORKING_DIRECTORY "${host_project}" RESULT_VARIABLE result)
     if(NOT result STREQUAL "0")
@@ -639,6 +690,7 @@ function(tree_sitter_add_test_target)
   ]=])
   add_custom_target(ts-test "${CMAKE_COMMAND}" "-Dcli=${TREE_SITTER_CLI}"
                     "-Dhost_stage=${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-host-tests-$<CONFIG>"
+                    "-Doverlay=${tree_sitter_support_overlay}"
                     "-Dstage=${tree_sitter_stage}" "-Dproject_path=${tree_sitter_project_path}"
                     "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}" -P "${test_script}"
                     DEPENDS "${tree_sitter_stamp}" VERBATIM)
