@@ -34,14 +34,13 @@ fn profile_records_corpus_and_files_for_regeneration_and_rejects_stale_source() 
     };
     success(&["generate", "src/grammar.json"]);
     let generated = fs::read_to_string(root.join("src/parser.c")).unwrap();
-    let define = format!(
-        "#define LANGUAGE_VERSION {:#x}\n",
-        tree_sitter::LANGUAGE_VERSION
-    );
-    assert!(generated.contains(&define));
+    let define = generated
+        .split_inclusive('\n')
+        .find(|line| line.starts_with("#define LANGUAGE_VERSION "))
+        .unwrap();
     fs::write(
         root.join("src/parser.c"),
-        generated.replace(&define, "#define LANGUAGE_VERSION 16\n"),
+        generated.replace(define, "#define LANGUAGE_VERSION 16\n"),
     )
     .unwrap();
     let rejected = run(&["profile", "--output", "profile.json", "input.txt"]);

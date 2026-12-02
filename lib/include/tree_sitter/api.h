@@ -31,8 +31,7 @@ extern "C" {
 
 /**
  * The earliest ABI version that is supported by the current version of the
- * library. Languages of the latest version may call `peek_units` and
- * `advance_units` of `TSLexer`, which earlier libraries lack.
+ * library. External scanners can read input in units starting at ABI 0x5742000e.
  */
 #define TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION 0x5742000d
 
