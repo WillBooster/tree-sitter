@@ -631,11 +631,12 @@ impl<'a> ParseItemSetBuilder<'a> {
         {
             return ReservedWordSetId::default();
         }
-        let inner = self.reserved_first_sets[&symbol];
-        if inner == ReservedWordSetId::default() {
-            ReservedWordSetId(u32::from(step.reserved))
+        // A shift of the word inside a nonterminal uses the reservation of the word's own step,
+        // so the enclosing step's reservation must not leak into the lookahead of a reduction.
+        if symbol.is_non_terminal() {
+            self.reserved_first_sets[&symbol]
         } else {
-            inner
+            ReservedWordSetId(u32::from(step.reserved))
         }
     }
 
