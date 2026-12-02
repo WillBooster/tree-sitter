@@ -483,8 +483,8 @@ fn compute_conflict_status(
 
         // Examine each possible transition from this state to detect substring conflicts.
         for transition in cursor.transitions() {
-            // A competing token can lose to the completed token's precedence
-            // even when both tokens advance through the same transition.
+            // Shared transitions can still change the winner or consume part of
+            // the completed token's valid follow input.
             if let Some((completed_id, completed_precedence)) = completion {
                 let mut advanced_id = None;
                 let mut successor_contains_completed_id = false;
@@ -514,9 +514,7 @@ fn compute_conflict_status(
                         TokenConflictStatus::MATCHES_PREFIX
                             | TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE,
                     );
-                } else if let (Some(advanced_id), false) =
-                    (advanced_id, successor_contains_completed_id)
-                {
+                } else if let Some(advanced_id) = advanced_id {
                     if TokenConflictMap::prefer_transition(
                         grammar,
                         &transition,
@@ -524,22 +522,23 @@ fn compute_conflict_status(
                         completed_precedence,
                         within_separator.unwrap_or(false),
                     ) {
-                        if advanced_id == i {
-                            result
-                                .0
-                                .insert(TokenConflictStatus::DOES_MATCH_CONTINUATION);
-                            if transition.characters.does_intersect(&following_chars[j]) {
-                                result.0.insert(TokenConflictStatus::DOES_MATCH_VALID_CONT);
-                            }
+                        let continuation = if advanced_id == i {
+                            &mut result.0
                         } else {
-                            result
-                                .1
-                                .insert(TokenConflictStatus::DOES_MATCH_CONTINUATION);
-                            if transition.characters.does_intersect(&following_chars[i]) {
-                                result.1.insert(TokenConflictStatus::DOES_MATCH_VALID_CONT);
-                            }
+                            &mut result.1
+                        };
+                        if transition
+                            .characters
+                            .does_intersect(&following_chars[completed_id])
+                        {
+                            continuation.insert(
+                                TokenConflictStatus::DOES_MATCH_CONTINUATION
+                                    | TokenConflictStatus::DOES_MATCH_VALID_CONT,
+                            );
+                        } else if !successor_contains_completed_id {
+                            continuation.insert(TokenConflictStatus::DOES_MATCH_CONTINUATION);
                         }
-                    } else {
+                    } else if !successor_contains_completed_id {
                         let prefix = if completed_id == i {
                             &mut result.0
                         } else {

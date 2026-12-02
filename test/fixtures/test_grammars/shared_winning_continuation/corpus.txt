@@ -1,0 +1,14 @@
+==============================
+A winning shared transition preserves the raw token's valid follow input
+==============================
+
+c () for1:
+c()for1;
+e () for1!
+
+---
+
+(source
+  (raw_value (group) (raw) (tail))
+  (raw_value (group) (raw) (tail))
+  (keyword_value (group) (keyword)))

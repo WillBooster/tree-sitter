@@ -165,9 +165,20 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
+        let has_contextual_word_modes = minimizer
+            .syntax_grammar
+            .reserved_word_sets
+            .iter()
+            .any(|set| !set.is_empty())
+            || minimizer
+                .lexical_grammar
+                .variables
+                .iter()
+                .any(|variable| variable.is_nonkeyword);
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
-                !is_substituted[raw]
+                has_contextual_word_modes
+                    && !is_substituted[raw]
                     && Some(raw) != word
                     && word.is_some_and(|word| {
                         minimizer.token_conflict_map.does_overlap(word, raw)
