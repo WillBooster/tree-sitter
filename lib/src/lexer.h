@@ -47,12 +47,12 @@ typedef struct {
 
 typedef struct {
   uint32_t lo;
-  uint32_t span;
-} TSLexUnicodeExc;
+  uint32_t hi;
+} TSLexUnicodeBounds;
 
 typedef struct {
   const uint16_t *table;
-  TSLexUnicodeExc *unicode_exc;
+  TSLexUnicodeBounds *unicode_exc;
   uint32_t total_words;
   uint16_t state_count;
   uint16_t template_count;
