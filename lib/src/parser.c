@@ -96,7 +96,6 @@ typedef struct {
   uint32_t scanner_state_id;
   uint32_t byte_index;
   bool after_extra;
-  bool from_extra_probe;
 } TokenCache;
 
 struct TSParser {
@@ -574,6 +573,7 @@ static inline bool ts_parser__accept_empty_ext_token(
 );
 static inline bool ts_parser__can_cache_ext_scan(const TSParser *);
 static inline bool ts_parser__lex_internal_attempt(TSParser *, LexLoopState *);
+static LookaheadToken ts_parser__get_cached_token(TSParser *, StackVersion, TSStateId, size_t, uint32_t, bool, TableEntry *);
 static inline bool ts_parser__can_accept_internal_token(TSParser *, TSStateId, bool, bool);
 static inline void ts_parser__enter_lex_error_mode(TSParser *, StackVersion, bool, LexLoopState *);
 static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
@@ -626,6 +626,13 @@ static LookaheadToken ts_parser__lex(
       int ext = ts_parser__try_lex_external(self, version, parse_state, &st);
       if (ext < 0) return NULL_LOOKAHEAD;
       if (ext > 0) break;
+      if (!st.error_mode && self->token_cache.token.cache_kind == CachedExtraInternalFallback) {
+        TableEntry entry;
+        LookaheadToken internal = ts_parser__get_cached_token(
+          self, version, parse_state, st.start_position.bytes, st.external_scanner_state_id, true, &entry
+        );
+        if (internal.subtree.ptr) return internal;
+      }
     }
 
     bool found_token = ts_parser__lex_internal_attempt(self, &st);
@@ -1370,16 +1377,18 @@ static LookaheadToken ts_parser__get_cached_token(
   TSStateId state,
   size_t position,
   uint32_t scanner_state_id,
+  bool checked_external,
   TableEntry *table_entry
 ) {
   TokenCache *cache = &self->token_cache;
   if (
+    (cache->token.cache_kind == CachedExtraInternalFallback) == checked_external &&
     cache->byte_index == position &&
     cache->token.subtree.ptr &&
     cache->scanner_state_id == scanner_state_id
   ) {
     ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(cache->token.subtree), table_entry);
-    bool reusable = cache->from_extra_probe
+    bool reusable = cache->token.cache_kind != CachedLookahead
       ? cache->token.parse_state == state && wb_ts_stack_after_extra(self->stack, version)
       : ts_parser__can_reuse_cached_token(self, version, state, cache->token, cache->after_extra, table_entry);
     if (reusable) {
@@ -1406,7 +1415,6 @@ static void ts_parser__set_cached_token(
   cache->scanner_state_id = scanner_state_id;
   cache->byte_index = byte_index;
   cache->after_extra = after_extra;
-  cache->from_extra_probe = false;
 }
 
 static void ts_parser__clear_cached_token(TSParser *self) {
@@ -2455,14 +2463,14 @@ static void ts_parser__cache_extra_lookahead(
   TSStateId caller,
   const LexLoopState *st
 ) {
-  // An empty external result, even one rejected during the probe, must be
-  // reconsidered against the caller's progress before using any internal token.
-  if (caller == ERROR_STATE || st->saw_empty_external) return;
+  if (caller == ERROR_STATE || (st->found_external_token && st->saw_empty_external)) return;
   if (!st->found_external_token && !ts_parser__can_accept_internal_token(self, caller, false, true)) return;
   LookaheadToken token = ts_parser__finish_lexed_token(self, version, caller, st, true);
   if (!token.subtree.ptr) return;
+  // Keep both candidates when the probe rejected an empty token. The caller
+  // rechecks the raw scanner result before using the completed internal token.
+  token.cache_kind = st->saw_empty_external ? CachedExtraInternalFallback : CachedExtraLookahead;
   ts_parser__set_cached_token(self, st->start_position.bytes, st->external_scanner_state_id, token, true);
-  self->token_cache.from_extra_probe = true;
   wb_ts_subtree_release(&self->tree_pool, token.subtree);
 }
 
@@ -2529,7 +2537,7 @@ static bool ts_parser__advance(
 
   TableEntry table_entry = {.action_count = 0};
   LookaheadToken lookahead = ts_parser__get_cached_token(
-    self, version, state, position, scanner_state_id, &table_entry
+    self, version, state, position, scanner_state_id, false, &table_entry
   );
 
   bool needs_lex = !lookahead.subtree.ptr;
@@ -2628,9 +2636,9 @@ static bool ts_parser__advance(
       state = wb_ts_stack_state(self->stack, version);
 
       if (!lookahead.subtree.ptr) {
-        if (self->token_cache.from_extra_probe) {
+        if (self->token_cache.token.cache_kind == CachedExtraLookahead) {
           lookahead = ts_parser__get_cached_token(self, version, state, position,
-            wb_ts_stack_external_scanner_state_id(self->stack, version), &table_entry);
+            wb_ts_stack_external_scanner_state_id(self->stack, version), false, &table_entry);
         }
         needs_lex = !lookahead.subtree.ptr;
       } else {

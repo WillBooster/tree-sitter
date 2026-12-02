@@ -91,9 +91,16 @@ typedef union {
   SubtreeHeapData *ptr;
 } MutableSubtree;
 
+enum {
+  CachedLookahead,
+  CachedExtraLookahead,
+  CachedExtraInternalFallback,
+};
+
 typedef struct {
   Subtree subtree;
   TSStateId parse_state;
+  uint8_t cache_kind;
   bool is_keyword;
   bool is_keyword_exact;
   bool has_external_scanner_state_change;
