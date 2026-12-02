@@ -18,6 +18,7 @@ pub enum ParseAction {
     Accept,
     Shift {
         state: ParseStateId,
+        starts_extra: bool,
     },
     ShiftExtra,
     Recover,
@@ -523,10 +524,16 @@ mod tests {
         let mut table = ParseTable::default();
         table
             .action_lists
-            .push(&ActionList::One(ParseAction::Shift { state: 0 }));
+            .push(&ActionList::One(ParseAction::Shift {
+                state: 0,
+                starts_extra: false,
+            }));
         table
             .action_lists
-            .push(&ActionList::One(ParseAction::Shift { state: 1 }));
+            .push(&ActionList::One(ParseAction::Shift {
+                state: 1,
+                starts_extra: false,
+            }));
         let mut state = ParseState::default();
         state
             .terminal_entries

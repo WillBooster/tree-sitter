@@ -180,6 +180,7 @@ struct Generator {
     large_state_count: usize,
     token_count: usize,
     wide_actions: bool,
+    track_extra_callers: bool,
     string_data_size: usize,
     /// The most common goto value of each nonterminal, by its position after the tokens.
     goto_defaults: Vec<u32>,
@@ -1418,7 +1419,8 @@ impl Generator {
                     .map(|action| (id, action))
             })
             .collect::<Vec<_>>();
-        self.wide_actions = !extra_returns.is_empty();
+        self.track_extra_callers = !extra_returns.is_empty();
+        self.wide_actions = self.track_extra_callers;
         let table_start = self.buffer.len();
         match self.add_parse_table(&extra_returns) {
             Err(RenderError::ActionListOffset(..) | RenderError::ReduceRecordOffset(..))
@@ -2461,7 +2463,11 @@ impl Generator {
             ParseAction::Accept => "ACCEPT_INPUT()".to_string(),
             ParseAction::Recover => "RECOVER()".to_string(),
             ParseAction::ShiftExtra => "SHIFT_EXTRA()".to_string(),
-            ParseAction::Shift { state } => format!("SHIFT({state})"),
+            ParseAction::Shift {
+                state,
+                starts_extra: true,
+            } if self.track_extra_callers => format!("SHIFT_EXTRA_START({state})"),
+            ParseAction::Shift { state, .. } => format!("SHIFT({state})"),
             ParseAction::Reduce {
                 symbol,
                 child_count,

@@ -113,6 +113,8 @@ struct TSParser {
   TokenCache token_cache;
   struct {
     uint32_t byte;
+    uint32_t scanner_state_id;
+    uint32_t context_id;
     bool valid;
     bool matched;
   } extra_eof;
@@ -1466,6 +1468,30 @@ static bool ts_parser__select_children(
   );
 }
 
+typedef struct {
+  uint32_t parent;
+  uint32_t caller;
+} ExtraContext;
+
+// Intern nested caller states with the immutable scanner snapshots so GLR versions
+// with the same enclosing lexical context keep a common identity.
+static void ts_parser__enter_extra(TSParser *self, StackVersion version, TSStateId caller) {
+  ExtraContext context = {wb_ts_stack_extra_context(self->stack, version), caller};
+  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, sizeof(context));
+  wb_ts_stack_set_extra_context(self->stack, version, id);
+}
+
+static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
+  ExtraContext context = {0};
+  if (id) {
+    uint32_t size;
+    const char *bytes = scanner_state_table_get(&self->scanner_states, id, &size);
+    ts_assert(size == sizeof(context));
+    memcpy(&context, bytes, sizeof(context));
+  }
+  return context;
+}
+
 static void ts_parser__shift(
   TSParser *self,
   StackVersion version,
@@ -1652,6 +1678,10 @@ static void ts_parser__push_reduced_node(
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
   if (is_extra) {
+    if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
+      uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
+      wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
+    }
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   }
@@ -2400,17 +2430,31 @@ static bool ts_parser__check_accept_progress(void *payload, unsigned operations)
 
 static bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersion version, TSStateId eof_lex_state) {
   Length position = wb_ts_stack_position(self->stack, version);
-  if (!self->extra_eof.valid || self->extra_eof.byte != position.bytes) {
+  uint32_t context_id = wb_ts_stack_extra_context(self->stack, version);
+  TSStateId caller = (TSStateId)ts_parser__extra_context(self, context_id).caller;
+  uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
+  if (!self->extra_eof.valid || self->extra_eof.byte != position.bytes ||
+      self->extra_eof.context_id != context_id || self->extra_eof.scanner_state_id != scanner_state_id) {
     ts_lexer_reset_fast(&self->lexer, position);
     ColumnData column = self->lexer.column_data;
     ColumnData display_column = self->lexer.display_column_data;
-    ts_lexer_start_fast(&self->lexer);
-    self->extra_eof.matched = wb_ts_lexer_lex_table(&self->lexer, self->language->lex_table, eof_lex_state);
+    TSLexerMode mode = {.lex_state = eof_lex_state};
+    if (context_id) {
+      mode = ts_parser__lex_mode_for_extra_context(wb_ts_language_lex_mode_for_state(self->language, caller), true);
+    }
+    LexLoopState st = {
+      .lex_mode = mode, .start_position = position, .external_scanner_state_id = scanner_state_id
+    };
+    bool external = mode.external_lex_state && ts_parser__try_lex_external(self, version, caller, &st) != 0;
+    self->extra_eof.matched = !external && ts_parser__lex_internal_attempt(self, &st)
+      && self->lexer.data.result_symbol == ts_builtin_sym_end;
     // The caller lexes again after the reduction. Keep its separators outside of the extra.
     ts_lexer_reset_fast(&self->lexer, position);
     self->lexer.column_data = column;
     self->lexer.display_column_data = display_column;
     self->extra_eof.byte = position.bytes;
+    self->extra_eof.context_id = context_id;
+    self->extra_eof.scanner_state_id = scanner_state_id;
     self->extra_eof.valid = true;
   }
   return self->extra_eof.matched;
@@ -2467,6 +2511,7 @@ static bool ts_parser__advance(
         }
       } else {
         ts_parser__extra_return_entry(self, version, state, &table_entry);
+        if (self->has_scanner_error || self->exceeded_max_operations) return false;
       }
     }
 
@@ -2499,6 +2544,7 @@ static bool ts_parser__advance(
             wb_ts_stack_record_ambiguous_extra(self->stack);
             wb_ts_subtree_retain(lookahead.subtree);
           }
+          if (action.shift.starts_extra) ts_parser__enter_extra(self, shift_version, state);
           ts_parser__shift(self, shift_version, next_state, lookahead.subtree, action.shift.extra);
           if (fork) break;
           return true;

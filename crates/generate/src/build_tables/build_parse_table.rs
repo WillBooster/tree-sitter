@@ -1036,6 +1036,7 @@ impl<'a> ParseTableBuilder<'a> {
 
             entry.actions.push(ParseAction::Shift {
                 state: next_state_id,
+                starts_extra: false,
             });
         }
 
@@ -1151,7 +1152,10 @@ impl<'a> ParseTableBuilder<'a> {
                 let entry = self
                     .terminal_entries
                     .get_or_insert_with(*terminal, ParseTableEntry::new);
-                let action = reduction.unwrap_or(ParseAction::Shift { state: *state_id });
+                let action = reduction.unwrap_or(ParseAction::Shift {
+                    state: *state_id,
+                    starts_extra: true,
+                });
                 if !entry.actions.contains(&action) {
                     entry.actions.push(action);
                     entry.actions.rotate_right(1);

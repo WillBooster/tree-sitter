@@ -113,6 +113,7 @@ typedef union {
     uint8_t type;
     TSStateId state;
     bool extra;
+    bool starts_extra;
   } shift;
   struct {
     uint8_t type;
@@ -151,6 +152,7 @@ typedef struct {
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_EXTRA 0x8u
+#define TS_PARSE_ACTION_EXTRA_START 0x10u
 #define TS_PARSE_ACTION_MASK 0xffffffu
 #define TS_PARSE_ACTION_COUNT_SHIFT 25
 #define TS_PARSE_TABLE_REUSABLE_FLAG 0x8000u
@@ -253,6 +255,7 @@ static inline bool set_contains(const TSCharacterRange *ranges, uint32_t len, in
 
 #define SHIFT(state_value) (TSParseActionTypeShift | ((uint32_t)(state_value) << 8))
 
+#define SHIFT_EXTRA_START(state_value) (SHIFT(state_value) | TS_PARSE_ACTION_EXTRA_START)
 #define SHIFT_EXTRA() (TSParseActionTypeShift | TS_PARSE_ACTION_EXTRA)
 
 #define REDUCE(record) (TSParseActionTypeReduce | ((uint32_t)(record) << 8))

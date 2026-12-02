@@ -106,3 +106,16 @@ ARG foo
 ---
 
 (source_file (arg (variable)) (final_comment))
+
+================================================================================
+a required caller token after an annotation
+================================================================================
+
+LINE @text
+
+---
+
+(source_file
+  (required_line
+    (annotation body: (name))
+    (line_ending)))

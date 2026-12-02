@@ -89,6 +89,7 @@ typedef struct {
   StackSummary *summary;
   unsigned node_count_at_last_error;
   uint32_t scanner_state_id;
+  uint32_t extra_context_id;
   LookaheadToken lookahead_when_paused;
   StackStatus status;
   bool has_unconfirmed_missing_token;
@@ -416,6 +417,7 @@ static StackVersion ts_stack__add_version(
     .node = node,
     .node_count_at_last_error = original->node_count_at_last_error,
     .scanner_state_id = original->scanner_state_id,
+    .extra_context_id = original->extra_context_id,
     .status = StackStatusActive,
     .lookahead_when_paused = NULL_LOOKAHEAD,
     .has_unconfirmed_missing_token = original->has_unconfirmed_missing_token,
@@ -866,6 +868,14 @@ bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->after_extra;
 }
 
+uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version) {
+  return array_get(&self->heads, version)->extra_context_id;
+}
+
+void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context) {
+  array_get(&self->heads, version)->extra_context_id = context;
+}
+
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->scanner_state_id;
 }
@@ -1288,7 +1298,8 @@ bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion vers
     head1->node->after_extra == head2->node->after_extra &&
     head1->node->position.bytes == head2->node->position.bytes &&
     head1->node->error_cost == head2->node->error_cost &&
-    head1->scanner_state_id == head2->scanner_state_id;
+    head1->scanner_state_id == head2->scanner_state_id &&
+    head1->extra_context_id == head2->extra_context_id;
 }
 
 void wb_ts_stack_halt(Stack *self, StackVersion version) {
