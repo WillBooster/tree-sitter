@@ -27,20 +27,23 @@ use crate::tests::{
 
 #[test]
 fn test_parsing_with_wide_action_offsets() {
-    let grammar = build_aliased_conflict_grammar(85, 390);
-    let (name, code) = generate_parser(&grammar).unwrap();
-    let language = get_test_language(&name, &code, None);
-    let mut parser = Parser::new();
-    parser.set_language(&language).unwrap();
-    let input = char::from_u32(0x10000 + 389).unwrap().to_string();
-    let tree = parser.parse(&input).unwrap();
-    let root = tree.root_node();
-    assert!(!root.has_error());
-    let branch = root.named_child(0).unwrap();
-    let branch_number = branch.kind().strip_prefix('b').unwrap();
-    let leaf = branch.named_child(0).unwrap();
-    assert_eq!(leaf.kind(), format!("a_389_{branch_number}"));
-    assert_eq!(leaf.byte_range(), 0..input.len());
+    for token_count in [260, 390] {
+        let grammar = build_aliased_conflict_grammar(85, token_count);
+        let (name, code) = generate_parser(&grammar).unwrap();
+        let language = get_test_language(&name, &code, None);
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let last = token_count - 1;
+        let input = char::from_u32(0x10000 + last as u32).unwrap().to_string();
+        let tree = parser.parse(&input).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let branch = root.named_child(0).unwrap();
+        let branch_number = branch.kind().strip_prefix('b').unwrap();
+        let leaf = branch.named_child(0).unwrap();
+        assert_eq!(leaf.kind(), format!("a_{last}_{branch_number}"));
+        assert_eq!(leaf.byte_range(), 0..input.len());
+    }
 }
 
 fn build_aliased_conflict_grammar(branch_count: usize, token_count: usize) -> String {
@@ -73,7 +76,7 @@ fn build_aliased_conflict_grammar(branch_count: usize, token_count: usize) -> St
         );
     }
     serde_json::json!({
-        "name": "offset_limits",
+        "name": format!("offset_limits_{token_count}"),
         "extras": [],
         "conflicts": [branch_names],
         "rules": rules,
