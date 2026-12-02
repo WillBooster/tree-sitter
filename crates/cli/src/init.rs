@@ -98,7 +98,10 @@ const BINDING_TEST_JS_TEMPLATE: &str = include_str!("./templates/binding_test.js
 
 const MAKEFILE_TEMPLATE: &str = include_str!("./templates/makefile");
 const CMAKELISTS_TXT_TEMPLATE: &str = include_str!("./templates/cmakelists.cmake");
-const CMAKE_PARSER_GENERATION: &str = include_str!("./templates/cmake-parser-generation.cmake");
+const CMAKE_PARSER_GENERATION_TEMPLATE: &str =
+    include_str!("./templates/cmake-parser-generation.cmake");
+const CMAKE_PARSER_GENERATION_INCLUDE: &str =
+    r#"include("${CMAKE_CURRENT_SOURCE_DIR}/bindings/c/parser-generation.cmake")"#;
 const PARSER_NAME_H_TEMPLATE: &str = include_str!("./templates/PARSER_NAME.h");
 const PARSER_NAME_PC_IN_TEMPLATE: &str = include_str!("./templates/PARSER_NAME.pc.in");
 
@@ -580,19 +583,21 @@ fn generate_c_bindings(ctx: &InitContext, opts: &GenerateOpts, bindings_dir: &Pa
             |path| update_c_makefile(path, ctx.language_name, opts),
         )?;
 
-        let cmakelists = CMAKELISTS_TXT_TEMPLATE.replace(
-            "CMAKE_PARSER_GENERATION",
-            &CMAKE_PARSER_GENERATION.trim_end().replace(
-                "TREE_SITTER_CMAKE_TARGET",
-                &format!("tree-sitter-{kebab_case_name}"),
-            ),
-        );
-        missing_path_else(
+        let cmakelists = missing_path_else(
             ctx.repo_path.join("CMakeLists.txt"),
             ctx.allow_update,
-            |path| generate_file(path, &cmakelists, ctx.language_name, opts),
+            |path| generate_file(path, CMAKELISTS_TXT_TEMPLATE, ctx.language_name, opts),
             |path| update_c_cmakelists(path, ctx.language_name),
         )?;
+        // init --update overwrites this module so that fixes reach migrated projects.
+        if fs::read_to_string(cmakelists.as_path())?.contains(CMAKE_PARSER_GENERATION_INCLUDE) {
+            generate_file(
+                &path.join("parser-generation.cmake"),
+                CMAKE_PARSER_GENERATION_TEMPLATE,
+                ctx.language_name,
+                opts,
+            )?;
+        }
 
         Ok(())
     })?;
@@ -1162,7 +1167,7 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
             .replace("PRIVATE src\n", "PRIVATE ${tree_sitter_include_dirs}\n")
             .replace(
                 generation_command,
-                &CMAKE_PARSER_GENERATION.replace("TREE_SITTER_CMAKE_TARGET", &target_name),
+                &format!("{CMAKE_PARSER_GENERATION_INCLUDE}\n"),
             )
     } else {
         replaced_contents

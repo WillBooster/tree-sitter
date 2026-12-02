@@ -296,14 +296,14 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
     endforeach()
     string(APPEND scanner_settings
            "set(compiler [==[${CMAKE_C_COMPILER}]==])\n"
-           "set(c_standard [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,C_STANDARD>]==])\n"
-           "set(c_extensions [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,C_EXTENSIONS>]==])\n"
+           "set(c_standard [==[$<TARGET_PROPERTY:tree-sitter-KEBAB_PARSER_NAME,C_STANDARD>]==])\n"
+           "set(c_extensions [==[$<TARGET_PROPERTY:tree-sitter-KEBAB_PARSER_NAME,C_EXTENSIONS>]==])\n"
            "set(compiler_target [==[${CMAKE_C_COMPILER_TARGET}]==])\n"
            "set(compile_sysroot [==[${CMAKE_SYSROOT_COMPILE}]==])\n"
            "set(sysroot [==[${CMAKE_SYSROOT}]==])\n"
-           "set(options [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,COMPILE_OPTIONS>]==])\n"
-           "set(definitions [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,COMPILE_DEFINITIONS>]==])\n"
-           "set(include_dirs [==[$<TARGET_PROPERTY:TREE_SITTER_CMAKE_TARGET,INCLUDE_DIRECTORIES>]==])\n")
+           "set(options [==[$<TARGET_PROPERTY:tree-sitter-KEBAB_PARSER_NAME,COMPILE_OPTIONS>]==])\n"
+           "set(definitions [==[$<TARGET_PROPERTY:tree-sitter-KEBAB_PARSER_NAME,COMPILE_DEFINITIONS>]==])\n"
+           "set(include_dirs [==[$<TARGET_PROPERTY:tree-sitter-KEBAB_PARSER_NAME,INCLUDE_DIRECTORIES>]==])\n")
     function(tree_sitter_write_scanner_settings)
       foreach(property IN ITEMS COMPILE_FLAGS COMPILE_OPTIONS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES)
         get_source_file_property(source_property "${tree_sitter_source}/scanner.c" "${property}")
@@ -319,9 +319,9 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
           set(staged_property "")
         endif()
         string(APPEND scanner_settings
-               "set(source_${property} [==[$<TARGET_GENEX_EVAL:TREE_SITTER_CMAKE_TARGET,${staged_property}>]==])\n")
+               "set(source_${property} [==[$<TARGET_GENEX_EVAL:tree-sitter-KEBAB_PARSER_NAME,${staged_property}>]==])\n")
       endforeach()
-      file(GENERATE OUTPUT "${tree_sitter_scanner_settings}" CONTENT "${scanner_settings}" TARGET TREE_SITTER_CMAKE_TARGET)
+      file(GENERATE OUTPUT "${tree_sitter_scanner_settings}" CONTENT "${scanner_settings}" TARGET tree-sitter-KEBAB_PARSER_NAME)
     endfunction()
     cmake_language(DEFER CALL tree_sitter_write_scanner_settings)
   endif()

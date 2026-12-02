@@ -11,7 +11,7 @@ option(TREE_SITTER_REUSE_ALLOCATOR "Reuse the library allocator" OFF)
 
 include(GNUInstallDirs)
 
-CMAKE_PARSER_GENERATION
+include("${CMAKE_CURRENT_SOURCE_DIR}/bindings/c/parser-generation.cmake")
 
 add_library(tree-sitter-KEBAB_PARSER_NAME "${tree_sitter_parser}")
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/scanner.c)
