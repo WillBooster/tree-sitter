@@ -409,9 +409,6 @@ impl<'a> ParseItemSetBuilder<'a> {
         //
         // Rather than computing these additions recursively, we use an explicit stack.
         let empty_lookaheads = TokenSet::new();
-        let mut eof_lookaheads = TokenSet::new();
-        eof_lookaheads.insert(Symbol::end());
-        let eof_lookahead_id = result.lookaheads.intern_ref(&eof_lookaheads);
         let mut stack = Vec::new();
         let mut follow_set_info_by_non_terminal = FxHashMap::<usize, FollowSetInfo>::default();
         let mut additions = vec![Vec::new(); syntax_grammar.variables.len()];
@@ -457,11 +454,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                         } else if nullable_suffix(&result.eof_nullable, rest) {
                             stack.push((
                                 index,
-                                if can_end_input(lookaheads) {
-                                    &eof_lookaheads
-                                } else {
-                                    &empty_lookaheads
-                                },
+                                &empty_lookaheads,
                                 ReservedWordSetId::default(),
                                 propagation.min(Propagation::End),
                             ));
@@ -487,11 +480,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                         .is_some_and(|w| follow_set_info.lookaheads.contains(w)),
                 };
                 let eof_info = AdditionInfo {
-                    lookaheads: if can_end_input(&follow_set_info.lookaheads) {
-                        eof_lookahead_id
-                    } else {
-                        LookaheadSetPool::EMPTY
-                    },
+                    lookaheads: LookaheadSetPool::EMPTY,
                     reserved_lookaheads: ReservedWordSetId::default(),
                     propagation: info.propagation.min(Propagation::End),
                     contains_word: false,
