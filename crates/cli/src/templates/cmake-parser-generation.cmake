@@ -29,7 +29,7 @@ function(tree_sitter_collect_scanner_inputs root scanner output)
         get_filename_component(header "${root}/src/${name}" ABSOLUTE)
         file(RELATIVE_PATH relative "${root}" "${header}")
       endif()
-      if(relative MATCHES "^[.][.]/" OR relative IN_LIST inputs)
+      if(relative IN_LIST inputs)
         continue()
       endif()
       if(relative MATCHES "^src/tree_sitter/(parser|alloc|array)[.]h$")
@@ -68,8 +68,18 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
     endif()
   endforeach()
 
+  set(tree_sitter_source_root "${CMAKE_CURRENT_SOURCE_DIR}")
+  foreach(tree_sitter_input IN LISTS tree_sitter_scanner_inputs)
+    file(RELATIVE_PATH tree_sitter_relative "${tree_sitter_source_root}" "${CMAKE_CURRENT_SOURCE_DIR}/${tree_sitter_input}")
+    while(tree_sitter_relative MATCHES "^[.][.]/")
+      get_filename_component(tree_sitter_source_root "${tree_sitter_source_root}/.." ABSOLUTE)
+      string(REGEX REPLACE "^[.][.]/" "" tree_sitter_relative "${tree_sitter_relative}")
+    endwhile()
+  endforeach()
+  file(RELATIVE_PATH tree_sitter_project_path "${tree_sitter_source_root}" "${CMAKE_CURRENT_SOURCE_DIR}")
   set(tree_sitter_stage "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-generated")
-  set(tree_sitter_build_dir "${tree_sitter_stage}/src")
+  get_filename_component(tree_sitter_stage_project "${tree_sitter_stage}/${tree_sitter_project_path}" ABSOLUTE)
+  set(tree_sitter_build_dir "${tree_sitter_stage_project}/src")
   set(tree_sitter_parser "${tree_sitter_build_dir}/parser.c")
   set(tree_sitter_include_dirs "${tree_sitter_build_dir}" "${tree_sitter_source}")
   set(tree_sitter_outputs)
@@ -98,11 +108,15 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
     if(NOT generated_name IN_LIST tree_sitter_files
        AND NOT tree_sitter_file MATCHES "^src/(grammar|node-types)[.]json$")
       list(APPEND tree_sitter_extra_files "${tree_sitter_file}")
-      list(APPEND tree_sitter_outputs "${tree_sitter_stage}/${tree_sitter_file}")
+      get_filename_component(staged_file "${tree_sitter_stage_project}/${tree_sitter_file}" ABSOLUTE)
+      list(APPEND tree_sitter_outputs "${staged_file}")
     endif()
   endforeach()
 
   set(tree_sitter_stamp "${tree_sitter_build_dir}/complete")
+
+  set(tree_sitter_inventory "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-inputs.txt")
+  file(GENERATE OUTPUT "${tree_sitter_inventory}" CONTENT "${tree_sitter_project_path}\n${tree_sitter_extra_files}\n")
 
   set(tree_sitter_generate_script "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-generate.cmake")
   file(GENERATE OUTPUT "${tree_sitter_generate_script}" CONTENT [=[
@@ -152,9 +166,10 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
       if(regenerate AND name MATCHES "^src/tree_sitter/(alloc|array)[.]h$")
         continue()
       endif()
-      get_filename_component(directory "${stage}/${name}" DIRECTORY)
+      get_filename_component(staged_file "${stage_project}/${name}" ABSOLUTE)
+      get_filename_component(directory "${staged_file}" DIRECTORY)
       file(MAKE_DIRECTORY "${directory}")
-      execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${source_dir}/${name}" "${stage}/${name}"
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${source_dir}/${name}" "${staged_file}"
                       RESULT_VARIABLE result)
       if(NOT result STREQUAL "0")
         message(FATAL_ERROR "Could not copy Tree-sitter scanner input ${name}")
@@ -166,12 +181,13 @@ if(TREE_SITTER_CLI AND EXISTS "${tree_sitter_grammar}")
                      COMMAND "${CMAKE_COMMAND}"
                              "-Dcli=${TREE_SITTER_CLI}" "-Dgrammar=${tree_sitter_grammar}"
                              "-Dsource=${tree_sitter_source}" "-Dbuild=${tree_sitter_build_dir}" "-Dstage=${tree_sitter_stage}"
+                             "-Dstage_project=${tree_sitter_stage_project}"
                              "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}" "-Dbinary_dir=${CMAKE_CURRENT_BINARY_DIR}"
                              "-Dextra_files=${tree_sitter_extra_files}" "-Dstamp=${tree_sitter_stamp}"
                              "-Dfiles=${tree_sitter_files}"
                              "-Dinputs=${tree_sitter_inputs}"
                              -P "${tree_sitter_generate_script}"
-                     DEPENDS ${tree_sitter_inputs} ${tree_sitter_source_paths}
+                     DEPENDS "${tree_sitter_inventory}" ${tree_sitter_inputs} ${tree_sitter_source_paths}
                      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                      VERBATIM)
   set_property(SOURCE "${tree_sitter_parser}" APPEND PROPERTY OBJECT_DEPENDS "${tree_sitter_stamp}")
@@ -193,10 +209,11 @@ function(tree_sitter_add_test_target target language_name)
                   OUTPUT_VARIABLE test_help ERROR_QUIET)
   set(test_script "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-test.cmake")
   file(GENERATE OUTPUT "${test_script}" CONTENT [=[
-    if(DEFINED host_project)
-      file(REMOVE_RECURSE "${host_project}")
-      file(MAKE_DIRECTORY "${host_project}")
-      file(COPY "${stage}/" DESTINATION "${host_project}")
+    if(DEFINED host_stage)
+      file(REMOVE_RECURSE "${host_stage}")
+      file(MAKE_DIRECTORY "${host_stage}")
+      file(COPY "${stage}/" DESTINATION "${host_stage}")
+      set(host_project "${host_stage}/${project_path}")
       foreach(name IN ITEMS tree-sitter.json grammar.js test)
         if(EXISTS "${source_dir}/${name}")
           file(COPY "${source_dir}/${name}" DESTINATION "${host_project}")
@@ -245,8 +262,8 @@ const TSLanguage *wb_cmake_parser_test_language(void) {
      OR NOT test_help MATCHES "--lib-symbol")
     if(tree_sitter_stage)
       add_custom_target(ts-test "${CMAKE_COMMAND}" "-Dcli=${TREE_SITTER_CLI}"
-                        "-Dhost_project=${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-host-tests-$<CONFIG>"
-                        "-Dstage=${tree_sitter_stage}" "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}"
+                        "-Dhost_stage=${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-host-tests-$<CONFIG>"
+                        "-Dstage=${tree_sitter_stage}" "-Dproject_path=${tree_sitter_project_path}" "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}"
                         -P "${test_script}" DEPENDS "${tree_sitter_parser}" VERBATIM)
     else()
       add_custom_target(ts-test "${TREE_SITTER_CLI}" test
