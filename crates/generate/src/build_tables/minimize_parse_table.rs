@@ -165,7 +165,7 @@ impl WordSubstitutionConflicts {
             if minimizer.token_conflict_map.does_conflict(word, index) {
                 word_shadows[index / 64] |= bit;
             }
-            if minimizer.token_conflict_map.does_conflict(index, word) {
+            if minimizer.token_conflict_map.does_overlap(index, word) {
                 shadows_word[index / 64] |= bit;
             }
         }

@@ -1,0 +1,11 @@
+==============================
+A raw token cannot consume a substituted keyword and its punctuation
+==============================
+
+e () for!
+e()for?
+e ()	for!
+
+---
+
+(source (e (group) (kw)) (e (group) (kw)) (e (group) (kw)))
