@@ -3,15 +3,23 @@ export default grammar({
 
   extras: _ => [],
 
-  inline: $ => [$._end],
+  inline: $ => [$._end, $._prefix],
 
   rules: {
-    source_file: $ => repeat($.statement),
+    source_file: $ => repeat(choice($.statement, $.other)),
 
     statement: $ => seq('s', $._end),
 
     _end: $ => choice(';', seq($.c, eof())),
 
     c: _ => seq('c', optional('s')),
+
+    other: $ => seq('s', $._prefix, $._suffix),
+
+    _prefix: $ => choice('p', seq($.other_c, eof())),
+
+    other_c: _ => seq('c', optional('x')),
+
+    _suffix: _ => eof(),
   },
 });

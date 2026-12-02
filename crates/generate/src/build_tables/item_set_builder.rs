@@ -338,7 +338,10 @@ impl<'a> ParseItemSetBuilder<'a> {
             symbols_to_process.clear();
             symbols_to_process.push(symbol);
             while let Some(sym) = symbols_to_process.pop() {
-                for prod_id in syntax_grammar.variable_prod_ids(sym.index as usize) {
+                for prod_id in syntax_grammar
+                    .variable_prod_ids(sym.index as usize)
+                    .flat_map(|id| inlines.initial_prod_ids(id))
+                {
                     if let Some(step) = syntax_grammar.production(prod_id).steps.first() {
                         let symbol = step.symbol();
                         if symbol.is_terminal() || symbol.is_external() {
@@ -431,7 +434,10 @@ impl<'a> ParseItemSetBuilder<'a> {
                     continue;
                 }
 
-                for prod_id in syntax_grammar.variable_prod_ids(sym_ix) {
+                for prod_id in syntax_grammar
+                    .variable_prod_ids(sym_ix)
+                    .flat_map(|id| inlines.initial_prod_ids(id))
+                {
                     let production = syntax_grammar.production(prod_id);
                     if let Some(symbol) = production.first_symbol()
                         && symbol.is_non_terminal()
@@ -490,7 +496,10 @@ impl<'a> ParseItemSetBuilder<'a> {
                     propagation: info.propagation.min(Propagation::End),
                     contains_word: false,
                 };
-                for prod_id in syntax_grammar.variable_prod_ids(variable_index) {
+                for prod_id in syntax_grammar
+                    .variable_prod_ids(variable_index)
+                    .flat_map(|id| inlines.initial_prod_ids(id))
+                {
                     let item = ParseItem {
                         variable_index: variable_index as u32,
                         prod_id,
@@ -500,24 +509,16 @@ impl<'a> ParseItemSetBuilder<'a> {
                         is_extra_root: false,
                     };
 
-                    let ids = inlines
-                        .inlined_prod_ids(prod_id, 0)
-                        .unwrap_or_else(|| std::slice::from_ref(&prod_id));
-                    for &id in ids {
-                        let item_info = if syntax_grammar.production(id).requires_eof_lookahead {
-                            eof_info
-                        } else {
-                            info
-                        };
-                        push_unique(
-                            additions_for_non_terminal,
-                            &mut addition_indices,
-                            (
-                                item.substitute_production(id, key_map.keys_for(id)),
-                                item_info,
-                            ),
-                        );
-                    }
+                    let item_info = if syntax_grammar.production(prod_id).requires_eof_lookahead {
+                        eof_info
+                    } else {
+                        info
+                    };
+                    push_unique(
+                        additions_for_non_terminal,
+                        &mut addition_indices,
+                        (item, item_info),
+                    );
                 }
             }
         }
