@@ -1141,6 +1141,10 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
 
         replaced_contents
             .replace(
+                "cmake_minimum_required(VERSION 3.13)",
+                "cmake_minimum_required(VERSION 3.28)",
+            )
+            .replace(
                 "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\" REQUIRED)\n",
                 "",
             )
