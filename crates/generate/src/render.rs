@@ -1137,7 +1137,8 @@ impl Generator {
             if let Some(cell) = extra_returns.get(&i) {
                 add!(
                     self,
-                    ".lex_state = UINT16_MAX, .lex_state_after_extra = UINT16_MAX, .extra_return_action = {cell},"
+                    ".lex_state = UINT16_MAX, .lex_state_after_extra = UINT16_MAX, .extra_return_action = {cell}, .extra_eof_lex_state = {},",
+                    state.lex_state_id
                 );
             } else if state.is_end_of_non_terminal_extra() {
                 add!(self, "(TSStateId)(-1),");
@@ -1177,7 +1178,13 @@ impl Generator {
         let mut ids = Vec::new();
         for (id, state) in self.parse_table.states.iter().enumerate() {
             let mode = if let Some(&cell) = extra_returns.get(&id) {
-                (u32::from(u16::MAX), u32::from(u16::MAX), cell, 0, 0)
+                (
+                    u32::from(u16::MAX),
+                    u32::from(u16::MAX),
+                    cell,
+                    state.lex_state_id,
+                    0,
+                )
             } else if state.is_end_of_non_terminal_extra() {
                 (u32::from(u16::MAX), u32::from(u16::MAX), 0, 0, 0)
             } else {
@@ -1200,14 +1207,15 @@ impl Generator {
         add_line!(self, "static const TSLexerMode ts_lex_modes[] = {{");
         indent!(self);
         for (&(lex, after_extra, external, external_after_extra, reserved), &id) in &modes {
-            let external_field = if lex == u32::from(u16::MAX) && external != 0 {
-                "extra_return_action"
+            let (external_field, after_extra_field) = if lex == u32::from(u16::MAX) && external != 0
+            {
+                ("extra_return_action", "extra_eof_lex_state")
             } else {
-                "external_lex_state"
+                ("external_lex_state", "external_lex_state_after_extra")
             };
             add_line!(
                 self,
-                "[{id}] = {{.lex_state = {lex}, .lex_state_after_extra = {after_extra}, .{external_field} = {external}, .external_lex_state_after_extra = {external_after_extra}, .reserved_word_set_id = {reserved}}},"
+                "[{id}] = {{.lex_state = {lex}, .lex_state_after_extra = {after_extra}, .{external_field} = {external}, .{after_extra_field} = {external_after_extra}, .reserved_word_set_id = {reserved}}},"
             );
         }
         dedent!(self);

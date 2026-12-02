@@ -111,6 +111,11 @@ struct TSParser {
   SubtreeArray trailing_extras2;
   SubtreeArray scratch_trees;
   TokenCache token_cache;
+  struct {
+    uint32_t byte;
+    bool valid;
+    bool matched;
+  } extra_eof;
   void *external_scanner_payload;
   FILE *dot_graph_file;
   unsigned accept_count;
@@ -2393,6 +2398,24 @@ static bool ts_parser__check_accept_progress(void *payload, unsigned operations)
   return ts_parser__check_progress(self, NULL, &position, operations);
 }
 
+static bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersion version, TSStateId eof_lex_state) {
+  Length position = wb_ts_stack_position(self->stack, version);
+  if (!self->extra_eof.valid || self->extra_eof.byte != position.bytes) {
+    ts_lexer_reset_fast(&self->lexer, position);
+    ColumnData column = self->lexer.column_data;
+    ColumnData display_column = self->lexer.display_column_data;
+    ts_lexer_start_fast(&self->lexer);
+    self->extra_eof.matched = wb_ts_lexer_lex_table(&self->lexer, self->language->lex_table, eof_lex_state);
+    // The caller lexes again after the reduction. Keep its separators outside of the extra.
+    ts_lexer_reset_fast(&self->lexer, position);
+    self->lexer.column_data = column;
+    self->lexer.display_column_data = display_column;
+    self->extra_eof.byte = position.bytes;
+    self->extra_eof.valid = true;
+  }
+  return self->extra_eof.matched;
+}
+
 static void ts_parser__extra_return_entry(
   TSParser *self,
   StackVersion version,
@@ -2401,13 +2424,10 @@ static void ts_parser__extra_return_entry(
 ) {
   if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
     TSLexerMode mode = wb_ts_language_lex_mode_for_state(self->language, state);
-    if (mode.lex_state == UINT16_MAX && mode.extra_return_action) {
-      ts_lexer_reset_fast(&self->lexer, wb_ts_stack_position(self->stack, version));
-      ts_lexer_start_fast(&self->lexer);
-      if (!self->lexer.data.eof(&self->lexer.data)) {
-        ts_language_decode_entry(self->language, mode.extra_return_action, entry);
-        return;
-      }
+    if (mode.lex_state == UINT16_MAX && mode.extra_return_action
+        && !ts_parser__extra_ends_at_eof(self, version, mode.extra_eof_lex_state)) {
+      ts_language_decode_entry(self->language, mode.extra_return_action, entry);
+      return;
     }
   }
   ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, entry);
@@ -3001,6 +3021,7 @@ TSTree *wb_ts_parser_parse(
   }
 
   wb_ts_lexer_set_input(&self->lexer, input);
+  self->extra_eof.valid = false;
   self->operation_count = 0;
 
   if (ts_parser_has_outstanding_parse(self)) {

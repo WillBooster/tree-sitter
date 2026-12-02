@@ -132,7 +132,10 @@ typedef struct {
     // For a no-lookahead mode, the ordinary return action when physical EOF has a different action.
     uint16_t extra_return_action;
   };
-  uint16_t external_lex_state_after_extra;
+  union {
+    uint16_t external_lex_state_after_extra;
+    uint16_t extra_eof_lex_state;
+  };
   uint16_t reserved_word_set_id;
 } TSLexerMode;
 

@@ -89,6 +89,7 @@ ordinary extra return and higher precedence EOF ending
 
 @first ARG foo
 @final
+
 ---
 
 (source_file
