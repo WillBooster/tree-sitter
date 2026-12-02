@@ -176,21 +176,22 @@ impl ConflictBits {
                 lexical_precedences[*variable_index] = *precedence;
             }
         }
-        let is_raw_prefix = |raw: usize, keyword: usize| {
+        let keyword_prefix_conflicts = |raw: usize, keyword: usize| {
             Some(raw) != word
                 && !is_substituted[raw]
-                && (minimizer.lexical_grammar.variables[raw].implicit_precedence
-                    < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
-                    || lexical_precedences[raw] > lexical_precedences[keyword])
-                && minimizer.token_conflict_map.does_match_prefix(raw, keyword)
+                && (minimizer.token_conflict_map.does_match_prefix(keyword, raw)
+                    || ((minimizer.lexical_grammar.variables[raw].implicit_precedence
+                        < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
+                        || lexical_precedences[raw] > lexical_precedences[keyword])
+                        && minimizer.token_conflict_map.does_match_prefix(raw, keyword)))
         };
         let mut conflict_rows = vec![0u64; n_terminals * row_words];
         for i in 0..n_terminals {
             let base = i * row_words;
             let row = &mut conflict_rows[base..base + row_words];
             for j in 0..n_terminals {
-                let raw_prefix = (is_substituted[i] && is_raw_prefix(j, i))
-                    || (is_substituted[j] && is_raw_prefix(i, j));
+                let raw_prefix = (is_substituted[i] && keyword_prefix_conflicts(j, i))
+                    || (is_substituted[j] && keyword_prefix_conflicts(i, j));
                 if raw_prefix || minimizer.token_conflict_map.does_conflict(i, j) {
                     set(row, j);
                 }
