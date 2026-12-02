@@ -26,6 +26,65 @@ use crate::tests::{
 };
 
 #[test]
+fn test_parsing_with_wide_action_offsets() {
+    for token_count in [260, 390] {
+        let grammar = build_aliased_conflict_grammar(85, token_count);
+        let (name, code) = generate_parser(&grammar).unwrap();
+        let language = get_test_language(&name, &code, None);
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let last = token_count - 1;
+        let input = char::from_u32(0x10000 + last as u32).unwrap().to_string();
+        let tree = parser.parse(&input).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let branch = root.named_child(0).unwrap();
+        let branch_number = branch.kind().strip_prefix('b').unwrap();
+        let leaf = branch.named_child(0).unwrap();
+        assert_eq!(leaf.kind(), format!("a_{last}_{branch_number}"));
+        assert_eq!(leaf.byte_range(), 0..input.len());
+    }
+}
+
+fn build_aliased_conflict_grammar(branch_count: usize, token_count: usize) -> String {
+    let branch_names = (0..branch_count)
+        .map(|j| format!("b{j}"))
+        .collect::<Vec<_>>();
+    let mut rules = serde_json::Map::new();
+    rules.insert(
+        "source_file".into(),
+        serde_json::json!({
+            "type": "CHOICE",
+            "members": branch_names.iter().map(|name| serde_json::json!({"type": "SYMBOL", "name": name})).collect::<Vec<_>>(),
+        }),
+    );
+    for (j, name) in branch_names.iter().enumerate() {
+        let members = (0..token_count)
+            .map(|k| {
+                let ch = char::from_u32(0x10000 + k as u32).unwrap().to_string();
+                serde_json::json!({
+                    "type": "ALIAS",
+                    "content": {"type": "STRING", "value": ch},
+                    "named": true,
+                    "value": format!("a_{k}_{j}"),
+                })
+            })
+            .collect::<Vec<_>>();
+        rules.insert(
+            name.clone(),
+            serde_json::json!({"type": "CHOICE", "members": members}),
+        );
+    }
+    serde_json::json!({
+        "name": format!("offset_limits_{token_count}"),
+        "extras": [],
+        "conflicts": [branch_names],
+        "rules": rules,
+    })
+    .to_string()
+}
+
+#[test]
 fn test_reserved_named_tokens_shared_with_inline_rules() {
     let grammar = r"
         module.exports = grammar({
@@ -1617,13 +1676,15 @@ fn test_languages_with_other_abi_versions_are_rejected() {
         panic!("expected one supertype");
     };
     assert_eq!(supported.subtypes_for_supertype(statement).len(), 2);
-    let define = format!("#define LANGUAGE_VERSION {LANGUAGE_VERSION:#x}\n");
-    assert!(code.contains(&define));
+    let define = code
+        .split_inclusive('\n')
+        .find(|line| line.starts_with("#define LANGUAGE_VERSION "))
+        .unwrap();
     let mut parser = Parser::new();
     let earliest = get_test_language_with_header(
         &name,
         &code.replace(
-            &define,
+            define,
             &format!("#define LANGUAGE_VERSION {MIN_COMPATIBLE_LANGUAGE_VERSION}\n"),
         ),
         tree_sitter_generate::PARSER_HEADER,
@@ -1644,7 +1705,7 @@ fn test_languages_with_other_abi_versions_are_rejected() {
     ] {
         let language = get_test_language_with_header(
             &name,
-            &code.replace(&define, &format!("#define LANGUAGE_VERSION {version}\n")),
+            &code.replace(define, &format!("#define LANGUAGE_VERSION {version}\n")),
             tree_sitter_generate::PARSER_HEADER,
         );
         let error = parser.set_language(&language).unwrap_err();
