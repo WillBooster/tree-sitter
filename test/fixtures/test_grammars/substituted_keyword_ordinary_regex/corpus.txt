@@ -1,0 +1,10 @@
+==============================
+Preserve keyword and regex lexical precedence
+==============================
+
+c () if:
+c()IF:
+
+---
+
+(source (c (group) (raw)) (c (group) (raw)))

@@ -18,7 +18,8 @@ use crate::{
     rules::{Symbol, TokenSet},
     strpool::StrPool,
     tables::{
-        AdvanceAction, LexState, LexStateId, LexTable, ParseAction, ParseStateId, ParseTable,
+        AdvanceAction, LexState, LexStateId, LexTable, ParseAction, ParseState, ParseStateId,
+        ParseTable,
     },
 };
 
@@ -204,6 +205,15 @@ pub fn build_lex_table(
             .word_token
             .filter(|word| word.is_terminal())
             .is_some_and(has_entry);
+        if !accepts_word {
+            retain_keywords_with_conflicting_word(
+                state,
+                syntax_grammar.word_token,
+                keywords,
+                token_conflict_map,
+                &mut retained,
+            );
+        }
         let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         if !fallback_keywords.is_empty() {
             for keyword in keywords.iter().filter(|keyword| has_entry(*keyword)) {
@@ -379,6 +389,34 @@ pub fn build_lex_table(
 
 // code-gauge-allow functionCognitiveComplexity -- BFS over paired word and keyword NFA states collects post-keyword continuation characters
 // code-gauge-allow functionNcss -- BFS over paired word and keyword NFA states collects post-keyword continuation characters
+fn retain_keywords_with_conflicting_word(
+    state: &ParseState,
+    word: Option<Symbol>,
+    keywords: &TokenSet,
+    conflicts: &TokenConflictMap,
+    retained: &mut Vec<Symbol>,
+) {
+    let Some(word) = word.and_then(Symbol::terminal_index) else {
+        return;
+    };
+    if !state.terminal_entries.keys().any(|&direct| {
+        direct.terminal_index().is_some_and(|index| {
+            !keywords.contains(direct)
+                && (conflicts.does_overlap(word, index) || conflicts.does_overlap(index, word))
+        })
+    }) {
+        return;
+    }
+
+    for keyword in keywords.iter() {
+        if (state.terminal_entries.contains_key(keyword) || state.reserved_words.contains(keyword))
+            && !retained.contains(&keyword)
+        {
+            retained.push(keyword);
+        }
+    }
+}
+
 fn word_continuation_chars(
     grammar: &LexicalGrammar,
     word_index: usize,

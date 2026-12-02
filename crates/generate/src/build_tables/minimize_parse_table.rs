@@ -82,8 +82,7 @@ impl<T> StateLists<T> {
 
 pub(super) struct KeywordMergeConstraints<'a> {
     pub(super) always_substituted: TokenSet,
-    pub(super) word_substitutable: &'a TokenSet,
-    pub(super) conflicting_pairs: &'a [(Symbol, Symbol)],
+    pub(super) substituted_keywords: &'a TokenSet,
     pub(super) context_dependent: TokenSet,
 }
 
@@ -127,124 +126,10 @@ struct ConflictBits {
     /// Per state: which terminals have entries
     state_terminals: Vec<u64>,
     states_with_context_dependent_keywords: Vec<bool>,
-    word_substitution_conflicts: Option<WordSubstitutionConflicts>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
     internal_external: Vec<u64>,
-}
-
-struct WordSubstitutionConflicts {
-    word_shadows: Vec<u64>,
-    shadows_word: Vec<u64>,
-    word_states: Vec<bool>,
-}
-
-impl WordSubstitutionConflicts {
-    fn new(minimizer: &Minimizer, row_words: usize) -> Option<Self> {
-        let word = minimizer.syntax_grammar.word_token?.terminal_index()?;
-        // Only explicit raw-token fallbacks can change the effective word
-        // matcher for every keyword when the merge imports a single entry.
-        if !minimizer
-            .keyword_constraints
-            .conflicting_pairs
-            .iter()
-            .any(|&(_, other)| {
-                minimizer.lexical_grammar.variables[other.index as usize].is_nonkeyword
-            })
-        {
-            return None;
-        }
-        let mut word_shadows = vec![0; row_words];
-        let mut shadows_word = vec![0; row_words];
-        for index in 0..minimizer.lexical_grammar.variables.len() {
-            if index == word {
-                continue;
-            }
-            let bit = 1 << (index % 64);
-            if minimizer.token_conflict_map.does_conflict(word, index) {
-                word_shadows[index / 64] |= bit;
-            }
-            if minimizer.token_conflict_map.does_overlap(index, word) {
-                shadows_word[index / 64] |= bit;
-            }
-        }
-        if word_shadows
-            .iter()
-            .chain(&shadows_word)
-            .all(|&row| row == 0)
-        {
-            return None;
-        }
-        let word = Symbol::terminal(word);
-        let word_states = minimizer
-            .parse_table
-            .states
-            .iter()
-            .map(|state| Self::state_lexes_word(minimizer, state, word))
-            .collect();
-        Some(Self {
-            word_shadows,
-            shadows_word,
-            word_states,
-        })
-    }
-
-    fn state_lexes_word(minimizer: &Minimizer, state: &ParseState, word: Symbol) -> bool {
-        let entries = &state.terminal_entries;
-        if entries.contains_key(word) {
-            return true;
-        }
-        let pairs = minimizer.keyword_constraints.conflicting_pairs;
-        let retained = |keyword| {
-            pairs.iter().any(|&(candidate, other)| {
-                candidate == keyword
-                    && entries.contains_key(candidate)
-                    && entries.contains_key(other)
-            })
-        };
-        let fallback = pairs.iter().any(|&(candidate, other)| {
-            entries.contains_key(candidate)
-                && entries.contains_key(other)
-                && minimizer.lexical_grammar.variables[other.index as usize].is_nonkeyword
-        });
-        !fallback
-            && entries
-                .keys()
-                .copied()
-                .chain(state.reserved_words.iter())
-                .any(|symbol| {
-                    minimizer
-                        .keyword_constraints
-                        .word_substitutable
-                        .contains(symbol)
-                        && !(entries.contains_key(symbol)
-                            && minimizer.lexical_grammar.variables[symbol.index as usize]
-                                .is_immediate)
-                        && !retained(symbol)
-                })
-    }
-
-    fn conflicts(
-        &self,
-        state: ParseStateId,
-        state_tokens: &[u64],
-        new_token: usize,
-        new_is_keyword: bool,
-    ) -> bool {
-        // An imported keyword can enable the word matcher, and an imported
-        // direct token can displace a word match that was already available.
-        if self.word_states[state as usize] {
-            !new_is_keyword && self.shadows_word[new_token / 64] & (1 << (new_token % 64)) != 0
-        } else {
-            new_is_keyword
-                && self
-                    .word_shadows
-                    .iter()
-                    .zip(state_tokens)
-                    .any(|(lex, state)| lex & state != 0)
-        }
-    }
 }
 
 impl ConflictBits {
@@ -268,12 +153,42 @@ impl ConflictBits {
             }
         }
 
+        let is_substituted = (0..n_terminals)
+            .map(|index| {
+                minimizer
+                    .keyword_constraints
+                    .substituted_keywords
+                    .contains(Symbol::terminal(index))
+            })
+            .collect::<Vec<_>>();
+        let word = minimizer
+            .syntax_grammar
+            .word_token
+            .and_then(Symbol::terminal_index);
+        let direct_patterns = minimizer
+            .lexical_grammar
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(index, variable)| {
+                Some(index) != word
+                    && !is_substituted[index]
+                    && variable.implicit_precedence < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
+            })
+            .collect::<Vec<_>>();
         let mut conflict_rows = vec![0u64; n_terminals * row_words];
         for i in 0..n_terminals {
             let base = i * row_words;
             let row = &mut conflict_rows[base..base + row_words];
             for j in 0..n_terminals {
-                if minimizer.token_conflict_map.does_conflict(i, j) {
+                let raw_prefix = if is_substituted[i] {
+                    direct_patterns[j] && minimizer.token_conflict_map.does_match_prefix(j, i)
+                } else {
+                    direct_patterns[i]
+                        && is_substituted[j]
+                        && minimizer.token_conflict_map.does_match_prefix(i, j)
+                };
+                if raw_prefix || minimizer.token_conflict_map.does_conflict(i, j) {
                     set(row, j);
                 }
             }
@@ -293,7 +208,6 @@ impl ConflictBits {
         Self {
             row_words,
             state_terminals,
-            word_substitution_conflicts: WordSubstitutionConflicts::new(minimizer, row_words),
             states_with_context_dependent_keywords: minimizer
                 .parse_table
                 .states
@@ -1250,22 +1164,6 @@ impl Minimizer<'_> {
 
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
-        if new_token_is_terminal
-            && bits
-                .word_substitution_conflicts
-                .as_ref()
-                .is_some_and(|conflicts| {
-                    conflicts.conflicts(
-                        right_state.id,
-                        right_terminal_bits,
-                        new_token_index,
-                        self.keyword_constraints.word_substitutable.contains(symbol)
-                            && !self.lexical_grammar.variables[new_token_index].is_immediate,
-                    )
-                })
-        {
-            return Some(Conflict::KeywordLexMode);
-        }
         for (w, (&candidate, &present)) in row.iter().zip(right_terminal_bits).enumerate() {
             let mut candidates = candidate & present;
             while candidates != 0 {

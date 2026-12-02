@@ -1,0 +1,10 @@
+==============================
+Preserve keyword and regex lexical precedence
+==============================
+
+e () for!
+e()for!
+
+---
+
+(source (e (group)) (e (group)))
