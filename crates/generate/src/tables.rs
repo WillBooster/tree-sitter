@@ -18,6 +18,7 @@ pub enum ParseAction {
     Accept,
     Shift {
         state: ParseStateId,
+        starts_extra: bool,
     },
     ShiftExtra,
     Recover,
@@ -305,6 +306,11 @@ impl<V> ParseStateEntries<V> {
             .any(|&(entry_symbol, _)| entry_symbol == symbol)
     }
 
+    pub fn remove(&mut self, symbol: Symbol) -> Option<V> {
+        let index = self.0.iter().position(|entry| entry.0 == symbol)?;
+        Some(self.0.remove(index).1)
+    }
+
     pub fn insert(&mut self, symbol: Symbol, value: V) {
         match self
             .0
@@ -422,6 +428,22 @@ impl ParseState {
             .contains_key(Symbol::end_of_nonterminal_extra())
     }
 
+    pub fn split_extra_return_if_needed(&mut self) -> bool {
+        let [(first, left), (second, right)] = self.terminal_entries.0.as_slice() else {
+            return false;
+        };
+        let end = Symbol::end();
+        let extra = Symbol::end_of_nonterminal_extra();
+        if !((*first == end && *second == extra) || (*first == extra && *second == end)) {
+            return false;
+        }
+        if left.index() == right.index() {
+            self.terminal_entries.remove(end);
+            return false;
+        }
+        true
+    }
+
     pub fn referenced_states<'a>(
         &'a self,
         pool: &'a ActionListPool,
@@ -502,10 +524,16 @@ mod tests {
         let mut table = ParseTable::default();
         table
             .action_lists
-            .push(&ActionList::One(ParseAction::Shift { state: 0 }));
+            .push(&ActionList::One(ParseAction::Shift {
+                state: 0,
+                starts_extra: false,
+            }));
         table
             .action_lists
-            .push(&ActionList::One(ParseAction::Shift { state: 1 }));
+            .push(&ActionList::One(ParseAction::Shift {
+                state: 1,
+                starts_extra: false,
+            }));
         let mut state = ParseState::default();
         state
             .terminal_entries

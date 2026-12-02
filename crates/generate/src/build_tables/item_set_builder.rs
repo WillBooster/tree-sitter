@@ -9,7 +9,9 @@ use super::item::{
 use crate::{
     bitvec::{BitVec, SetBitsIter},
     build_tables::item::{LookaheadSetId, LookaheadSetPool},
-    grammars::{InlinedProductionMap, LexicalGrammar, ReservedWordSetId, SyntaxGrammar},
+    grammars::{
+        InlinedProductionMap, LexicalGrammar, ProductionStep, ReservedWordSetId, SyntaxGrammar,
+    },
     rules::{Symbol, SymbolType, TokenSet},
     strpool::StrPool,
 };
@@ -26,8 +28,25 @@ struct TransitiveClosureAddition<'a> {
 struct AdditionInfo {
     lookaheads: LookaheadSetId,
     reserved_lookaheads: ReservedWordSetId,
-    propagates_lookaheads: bool,
+    propagation: Propagation,
     contains_word: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Propagation {
+    #[default]
+    None,
+    End,
+    All,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum EofNullable {
+    #[default]
+    Never,
+    // Inlining removes EOF-gated alternatives followed by another step.
+    LastStep,
+    Anywhere,
 }
 
 /// the mutable accumulator for a non-terminal's follow set. `lookaheads` is a
@@ -37,7 +56,23 @@ struct AdditionInfo {
 struct FollowSetInfo {
     lookaheads: TokenSet,
     reserved_lookaheads: ReservedWordSetId,
-    propagates_lookaheads: bool,
+    propagation: Propagation,
+}
+
+impl FollowSetInfo {
+    fn merge(
+        &mut self,
+        tokens: &TokenSet,
+        reserved: ReservedWordSetId,
+        propagation: Propagation,
+    ) -> bool {
+        let new_tokens = self.lookaheads.insert_all(tokens);
+        let changed =
+            new_tokens || reserved > self.reserved_lookaheads || propagation > self.propagation;
+        self.reserved_lookaheads = self.reserved_lookaheads.max(reserved);
+        self.propagation = self.propagation.max(propagation);
+        changed
+    }
 }
 
 pub struct ParseItemSetBuilder<'a> {
@@ -47,6 +82,7 @@ pub struct ParseItemSetBuilder<'a> {
     first_set_ids: FxHashMap<Symbol, LookaheadSetId>,
     reserved_first_sets: FxHashMap<Symbol, ReservedWordSetId>,
     last_sets: FxHashMap<Symbol, TokenSet>,
+    eof_nullable: Vec<EofNullable>,
     inlines: &'a InlinedProductionMap,
     pub key_map: &'a ItemKeyMap,
     pub lookaheads: LookaheadSetPool,
@@ -245,6 +281,7 @@ impl<'a> ParseItemSetBuilder<'a> {
             first_set_ids: FxHashMap::default(),
             reserved_first_sets: FxHashMap::default(),
             last_sets: FxHashMap::default(),
+            eof_nullable: eof_nullable_variables(syntax_grammar),
             inlines,
             key_map,
             lookaheads: LookaheadSetPool::new(),
@@ -301,7 +338,10 @@ impl<'a> ParseItemSetBuilder<'a> {
             symbols_to_process.clear();
             symbols_to_process.push(symbol);
             while let Some(sym) = symbols_to_process.pop() {
-                for prod_id in syntax_grammar.variable_prod_ids(sym.index as usize) {
+                for prod_id in syntax_grammar
+                    .variable_prod_ids(sym.index as usize)
+                    .flat_map(|id| inlines.initial_prod_ids(id))
+                {
                     if let Some(step) = syntax_grammar.production(prod_id).steps.first() {
                         let symbol = step.symbol();
                         if symbol.is_terminal() || symbol.is_external() {
@@ -364,14 +404,11 @@ impl<'a> ParseItemSetBuilder<'a> {
         //   * `reserved_lookaheads` - the set of reserved lookahead tokens that can always come
         //     after `item` in the expansion of symbol `i`.
         //
-        //   * `propagates_lookaheads` - a boolean indicating whether or not `item` can occur at the
-        //     *end* of the expansion of symbol `i`, so that i's own current lookahead tokens can
-        //     occur after `item`.
+        //   * `propagation` - which lookaheads of `i` can occur after the item when
+        //     the rest of the expansion is empty or can match only at end of input.
         //
         // Rather than computing these additions recursively, we use an explicit stack.
         let empty_lookaheads = TokenSet::new();
-        let mut eof_lookaheads = TokenSet::new();
-        eof_lookaheads.insert(Symbol::end());
         let mut stack = Vec::new();
         let mut follow_set_info_by_non_terminal = FxHashMap::<usize, FollowSetInfo>::default();
         let mut additions = vec![Vec::new(); syntax_grammar.variables.len()];
@@ -381,49 +418,45 @@ impl<'a> ParseItemSetBuilder<'a> {
             // appear at the beginning of non-terminal `i`, and whose values store
             // information about the tokens that can follow those non-terminals.
             stack.clear();
-            stack.push((i, &empty_lookaheads, ReservedWordSetId::default(), true));
+            stack.push((
+                i,
+                &empty_lookaheads,
+                ReservedWordSetId::default(),
+                Propagation::All,
+            ));
             follow_set_info_by_non_terminal.clear();
-            while let Some((sym_ix, lookaheads, reserved_word_set_id, propagates_lookaheads)) =
-                stack.pop()
-            {
-                let mut did_add = false;
+            while let Some((sym_ix, lookaheads, reserved_word_set_id, propagation)) = stack.pop() {
                 let info = follow_set_info_by_non_terminal.entry(sym_ix).or_default();
-                did_add |= info.lookaheads.insert_all(lookaheads);
-                if reserved_word_set_id > info.reserved_lookaheads {
-                    info.reserved_lookaheads = reserved_word_set_id;
-                    did_add = true;
-                }
-                did_add |= propagates_lookaheads && !info.propagates_lookaheads;
-                info.propagates_lookaheads |= propagates_lookaheads;
-                if !did_add {
+                if !info.merge(lookaheads, reserved_word_set_id, propagation) {
                     continue;
                 }
 
-                for prod_id in syntax_grammar.variable_prod_ids(sym_ix) {
+                for prod_id in syntax_grammar
+                    .variable_prod_ids(sym_ix)
+                    .flat_map(|id| inlines.initial_prod_ids(id))
+                {
                     let production = syntax_grammar.production(prod_id);
                     if let Some(symbol) = production.first_symbol()
                         && symbol.is_non_terminal()
                     {
-                        if let Some(next_step) = production.steps.get(1) {
+                        let index = symbol.index as usize;
+                        let rest = &production.steps[1..];
+                        if let Some(next_step) = rest.first() {
                             stack.push((
-                                symbol.index as usize,
+                                index,
                                 &result.first_sets[&next_step.symbol()],
                                 result.reserved_first_sets[&next_step.symbol()],
-                                false,
+                                Propagation::None,
                             ));
-                        } else if production.requires_eof_lookahead {
+                        }
+                        if rest.is_empty() && !production.requires_eof_lookahead {
+                            stack.push((index, lookaheads, reserved_word_set_id, propagation));
+                        } else if nullable_suffix(&result.eof_nullable, rest) {
                             stack.push((
-                                symbol.index as usize,
-                                &eof_lookaheads,
+                                index,
+                                &empty_lookaheads,
                                 ReservedWordSetId::default(),
-                                false,
-                            ));
-                        } else {
-                            stack.push((
-                                symbol.index as usize,
-                                lookaheads,
-                                reserved_word_set_id,
-                                propagates_lookaheads,
+                                propagation.min(Propagation::End),
                             ));
                         }
                     }
@@ -441,12 +474,21 @@ impl<'a> ParseItemSetBuilder<'a> {
                 let info = AdditionInfo {
                     lookaheads: result.lookaheads.intern_ref(&follow_set_info.lookaheads),
                     reserved_lookaheads: follow_set_info.reserved_lookaheads,
-                    propagates_lookaheads: follow_set_info.propagates_lookaheads,
+                    propagation: follow_set_info.propagation,
                     contains_word: syntax_grammar
                         .word_token
                         .is_some_and(|w| follow_set_info.lookaheads.contains(w)),
                 };
-                for prod_id in syntax_grammar.variable_prod_ids(variable_index) {
+                let eof_info = AdditionInfo {
+                    lookaheads: LookaheadSetPool::EMPTY,
+                    reserved_lookaheads: ReservedWordSetId::default(),
+                    propagation: info.propagation.min(Propagation::End),
+                    contains_word: false,
+                };
+                for prod_id in syntax_grammar
+                    .variable_prod_ids(variable_index)
+                    .flat_map(|id| inlines.initial_prod_ids(id))
+                {
                     let item = ParseItem {
                         variable_index: variable_index as u32,
                         prod_id,
@@ -456,39 +498,16 @@ impl<'a> ParseItemSetBuilder<'a> {
                         is_extra_root: false,
                     };
 
-                    if let Some(ids) = inlines.inlined_prod_ids(item.prod_id, item.step_index) {
-                        for &id in ids {
-                            let mut item_info = info;
-                            if syntax_grammar.production(id).requires_eof_lookahead {
-                                item_info.lookaheads =
-                                    result.lookaheads.intern_ref(&eof_lookaheads);
-                                item_info.reserved_lookaheads = ReservedWordSetId::default();
-                                item_info.propagates_lookaheads = false;
-                                item_info.contains_word = false;
-                            }
-                            push_unique(
-                                additions_for_non_terminal,
-                                &mut addition_indices,
-                                (
-                                    item.substitute_production(id, key_map.keys_for(id)),
-                                    item_info,
-                                ),
-                            );
-                        }
+                    let item_info = if syntax_grammar.production(prod_id).requires_eof_lookahead {
+                        eof_info
                     } else {
-                        let mut item_info = info;
-                        if syntax_grammar.production(prod_id).requires_eof_lookahead {
-                            item_info.lookaheads = result.lookaheads.intern_ref(&eof_lookaheads);
-                            item_info.reserved_lookaheads = ReservedWordSetId::default();
-                            item_info.propagates_lookaheads = false;
-                            item_info.contains_word = false;
-                        }
-                        push_unique(
-                            additions_for_non_terminal,
-                            &mut addition_indices,
-                            (item, item_info),
-                        );
-                    }
+                        info
+                    };
+                    push_unique(
+                        additions_for_non_terminal,
+                        &mut addition_indices,
+                        (item, item_info),
+                    );
                 }
             }
         }
@@ -535,10 +554,12 @@ impl<'a> ParseItemSetBuilder<'a> {
                 })
                 .chain(ids.is_none().then(|| entry.clone()))
         });
-        for entry in kernel_entries.clone() {
+        for mut entry in kernel_entries.clone() {
+            self.restrict_eof_lookahead(&mut entry);
             self.accumulate_follow_context(&entry);
         }
-        for entry in kernel_entries {
+        for mut entry in kernel_entries {
+            self.restrict_eof_lookahead(&mut entry);
             self.add_item(&entry);
         }
 
@@ -589,18 +610,39 @@ impl<'a> ParseItemSetBuilder<'a> {
         result
     }
 
+    fn restrict_eof_lookahead(&mut self, entry: &mut ParseItemSetEntry) {
+        if entry
+            .item
+            .production(self.syntax_grammar)
+            .requires_eof_lookahead
+        {
+            let follow = self.lookaheads.get(entry.lookaheads);
+            entry.lookaheads = if can_end_input(follow) {
+                self.lookaheads.singleton(Symbol::end())
+            } else {
+                LookaheadSetPool::EMPTY
+            };
+            entry.following_reserved_word_set = ReservedWordSetId::default();
+        }
+    }
+
     fn accumulate_follow_context(&mut self, entry: &ParseItemSetEntry<'a>) {
         if let Some(index) = entry
             .item
             .symbol(self.syntax_grammar)
             .and_then(Symbol::non_terminal_index)
         {
+            let rest = &entry.item.production(self.syntax_grammar).steps
+                [entry.item.step_index as usize + 1..];
             let (following_tokens, following_reserved_tokens) =
-                if let Some(next_step) = entry.item.successor().step(self.syntax_grammar) {
-                    (
-                        self.first_set_ids[&next_step.symbol()],
-                        self.reserved_first_sets[&next_step.symbol()],
-                    )
+                if let Some(next_step) = rest.first() {
+                    let mut tokens = self.first_set_ids[&next_step.symbol()];
+                    if nullable_suffix(&self.eof_nullable, rest)
+                        && can_end_input(self.lookaheads.get(entry.lookaheads))
+                    {
+                        tokens = self.lookaheads.insert(tokens, Symbol::end());
+                    }
+                    (tokens, self.reserved_first_sets[&next_step.symbol()])
                 } else {
                     (entry.lookaheads, entry.following_reserved_word_set)
                 };
@@ -625,27 +667,28 @@ impl<'a> ParseItemSetBuilder<'a> {
             .item
             .symbol(self.syntax_grammar)
             .and_then(Symbol::non_terminal_index)
-        {
-            // Expand at the first occurrence to preserve the representative item chosen
-            // for each first-step rank, after combining every kernel's follow context.
-            if let Some((following_tokens, following_reserved_tokens)) =
+            && let Some((following_tokens, following_reserved_tokens)) =
                 self.closure_follow_contexts[index].take()
-            {
-                for addition in &self.transitive_closure_additions[index] {
-                    let e = self.closure_scratch.addition_entry(addition);
-                    e.lookaheads = self
-                        .lookaheads
-                        .union(e.lookaheads, addition.info.lookaheads);
-                    if addition.info.contains_word {
-                        e.following_reserved_word_set = e
-                            .following_reserved_word_set
-                            .max(addition.info.reserved_lookaheads);
-                    }
-                    if addition.info.propagates_lookaheads {
-                        e.lookaheads = self.lookaheads.union(e.lookaheads, following_tokens);
-                        e.following_reserved_word_set =
-                            e.following_reserved_word_set.max(following_reserved_tokens);
-                    }
+        {
+            // Expand once after combining every kernel's follow context for this symbol.
+            for addition in &self.transitive_closure_additions[index] {
+                let e = self.closure_scratch.addition_entry(addition);
+                e.lookaheads = self
+                    .lookaheads
+                    .union(e.lookaheads, addition.info.lookaheads);
+                if addition.info.contains_word {
+                    e.following_reserved_word_set = e
+                        .following_reserved_word_set
+                        .max(addition.info.reserved_lookaheads);
+                }
+                if addition.info.propagation == Propagation::All {
+                    e.lookaheads = self.lookaheads.union(e.lookaheads, following_tokens);
+                    e.following_reserved_word_set =
+                        e.following_reserved_word_set.max(following_reserved_tokens);
+                } else if addition.info.propagation == Propagation::End
+                    && can_end_input(self.lookaheads.get(following_tokens))
+                {
+                    e.lookaheads = self.lookaheads.insert(e.lookaheads, Symbol::end());
                 }
             }
         }
@@ -656,6 +699,72 @@ impl<'a> ParseItemSetBuilder<'a> {
             .following_reserved_word_set
             .max(entry.following_reserved_word_set);
     }
+}
+
+fn can_end_input(lookaheads: &TokenSet) -> bool {
+    // An extra returns to its enclosing rule at any lookahead, including physical EOF.
+    lookaheads.contains(Symbol::end()) || lookaheads.contains(Symbol::end_of_nonterminal_extra())
+}
+
+fn eof_nullable_variables(grammar: &SyntaxGrammar) -> Vec<EofNullable> {
+    let mut result = vec![EofNullable::Never; grammar.variables.len()];
+    loop {
+        let mut changed = false;
+        for index in 0..result.len() {
+            let nullable = grammar
+                .variable_prod_ids(index)
+                .map(|id| production_nullable(grammar, index, id, &result))
+                .max()
+                .unwrap_or_default();
+            if result[index] < nullable {
+                result[index] = nullable;
+                changed = true;
+            }
+        }
+        if !changed {
+            return result;
+        }
+    }
+}
+
+fn production_nullable(
+    grammar: &SyntaxGrammar,
+    index: usize,
+    id: u32,
+    variables: &[EofNullable],
+) -> EofNullable {
+    let production = grammar.production(id);
+    if !nullable_suffix(variables, production.steps) {
+        return EofNullable::Never;
+    }
+    if grammar
+        .variables_to_inline
+        .contains(&Symbol::non_terminal(index))
+        && (production.requires_eof_lookahead
+            || production
+                .steps
+                .last()
+                .is_some_and(|last| step_nullable(variables, *last) == EofNullable::LastStep))
+    {
+        EofNullable::LastStep
+    } else {
+        EofNullable::Anywhere
+    }
+}
+
+fn nullable_suffix(variables: &[EofNullable], steps: &[ProductionStep]) -> bool {
+    steps.split_last().is_none_or(|(last, rest)| {
+        step_nullable(variables, *last) != EofNullable::Never
+            && rest
+                .iter()
+                .all(|step| step_nullable(variables, *step) == EofNullable::Anywhere)
+    })
+}
+
+fn step_nullable(variables: &[EofNullable], step: ProductionStep) -> EofNullable {
+    step.symbol()
+        .non_terminal_index()
+        .map_or(EofNullable::Never, |index| variables[index])
 }
 
 #[expect(dead_code, reason = "Debugging aid")]

@@ -173,6 +173,7 @@ static inline TSParseAction ts_language_parse_action(const TSLanguage *self, uin
   } else {
     result.shift.state = (action >> 8) & 0xffff;
     result.shift.extra = (action & TS_PARSE_ACTION_EXTRA) != 0;
+    result.shift.starts_extra = (action & TS_PARSE_ACTION_EXTRA_START) != 0;
   }
   return result;
 }

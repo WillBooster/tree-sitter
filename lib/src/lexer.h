@@ -91,6 +91,7 @@ typedef struct {
   uint32_t scanner_state_id;
   uint32_t new_scanner_state_id;
   uint16_t external_lex_state;
+  TSStateId extra_probe_caller;
   TSSymbol result_symbol;
   bool found_token;
   bool valid;

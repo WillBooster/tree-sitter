@@ -442,6 +442,15 @@ impl InlinedProductionMap {
             .chain(expanded.is_none().then_some(prod_id))
     }
 
+    pub fn initial_prod_ids(&self, prod_id: u32) -> impl Iterator<Item = u32> + '_ {
+        let expanded = self.inlined_prod_ids(prod_id, 0);
+        expanded
+            .unwrap_or_default()
+            .iter()
+            .copied()
+            .chain(expanded.is_none().then_some(prod_id))
+    }
+
     #[must_use]
     pub fn inlined_prod_ids(&self, prod_id: u32, step_index: u32) -> Option<&[u32]> {
         self.map.get(&(prod_id, step_index)).map(Vec::as_slice)
