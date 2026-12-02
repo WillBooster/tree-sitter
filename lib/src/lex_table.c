@@ -43,20 +43,11 @@ typedef struct {
 } LexUnicodeRun;
 
 typedef struct {
-  TSLexUnicodeExc exc;
+  TSLexUnicodeBounds exc;
   uint32_t hit_lo;
   uint32_t hit_span;
   uint16_t hit_act;
 } LexUnicodeLoop;
-
-typedef struct {
-  uint32_t *cls_lo;
-  uint32_t *cls_hi;
-  uint32_t *min_lo;
-  uint32_t *max_hi;
-  uint32_t *tmpl_base;
-  uint16_t *tmpl_def;
-} LexUnicodeExcScratch;
 
 static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self, const TSLexTableView *v);
 static inline bool ts_lex_utf8_ascii_fast(
@@ -137,12 +128,10 @@ static inline uint32_t ts_lex_decode_non_ascii(
 );
 static inline LexFastPos ts_lex_step_ascii(LexFastPos cur, uint16_t ch, uint32_t step);
 static inline uint16_t ts_lex_read_u16le(const uint8_t *ptr);
-static inline const TSLexUnicodeExc *ts_lex_ensure_unicode_exc(TSLexTableView *v);
+static inline const TSLexUnicodeBounds *ts_lex_ensure_unicode_exc(TSLexTableView *v);
 static void ts_lex_build_unicode_exc(TSLexTableView *v);
-static void ts_lex_fill_unicode_class_bounds(const TSLexTableView *v, uint32_t *cls_lo, uint32_t *cls_hi);
-static void ts_lex_collect_template_meta(const TSLexTableView *v, uint32_t *tmpl_base, uint16_t *tmpl_def);
-static void ts_lex_accumulate_comb_exceptions(const TSLexTableView *v, const LexUnicodeExcScratch *s);
-static inline void ts_lex_widen_bounds(uint32_t *min_lo, uint32_t *max_hi, uint32_t lo, uint32_t hi);
+static void ts_lex_fill_unicode_class_bounds(const TSLexTableView *v, TSLexUnicodeBounds *classes);
+static void ts_lex_collect_template_bases(const TSLexTableView *v, uint32_t *bases);
 static inline void ts_lex_apply_accept(Lexer *self, const TSLexTableView *v, uint16_t acc, LexRunState *run);
 static void ts_lex_apply_ext_accept(Lexer *self, const uint16_t *p, LexRunState *run);
 static inline void ts_lex_restore_fallback_accept(Lexer *self, LexRunState *run);
@@ -517,8 +506,8 @@ static inline uint16_t ts_lex_utf16le_next(
 
 static inline uint16_t ts_lex_unicode_action(TSLexTableView *v, const uint16_t *sm, uint32_t cp) {
   uint16_t tmpl = sm[1];
-  TSLexUnicodeExc exc = ts_lex_ensure_unicode_exc(v)[tmpl];
-  if (cp - exc.lo > exc.span) return sm[2];
+  TSLexUnicodeBounds exc = ts_lex_ensure_unicode_exc(v)[tmpl];
+  if (cp < exc.lo || cp > exc.hi) return sm[2];
   uint16_t cls = ts_lex_unicode_class(v, cp);
   const uint16_t *ce = &v->comb[((uint32_t)sm[0] + cls) * 2u];
   return ce[0] == tmpl ? ce[1] : sm[2];
@@ -704,7 +693,7 @@ static inline uint32_t ts_lex_unicode_loop_step(
   uint32_t step = ts_lex_decode_non_ascii(ptr, run->ptr_limit, run->utf16, &cp);
   if (!step) return 0u;
   uint16_t next_act;
-  if (cp - uni->exc.lo > uni->exc.span) {
+  if (cp < uni->exc.lo || cp > uni->exc.hi) {
     next_act = sm[2];
   } else if (cp - uni->hit_lo <= uni->hit_span) {
     next_act = uni->hit_act;
@@ -758,7 +747,7 @@ static inline uint16_t ts_lex_read_u16le(const uint8_t *ptr) {
   return (uint16_t)ptr[0] | ((uint16_t)ptr[1] << 8);
 }
 
-static inline const TSLexUnicodeExc *ts_lex_ensure_unicode_exc(TSLexTableView *v) {
+static inline const TSLexUnicodeBounds *ts_lex_ensure_unicode_exc(TSLexTableView *v) {
   if (!v->unicode_exc) ts_lex_build_unicode_exc(v);
   return v->unicode_exc;
 }
@@ -766,97 +755,55 @@ static inline const TSLexUnicodeExc *ts_lex_ensure_unicode_exc(TSLexTableView *v
 static void ts_lex_build_unicode_exc(TSLexTableView *v) {
   uint32_t tmpl_n = v->template_count;
   uint32_t cls_n = v->class_count;
-  TSLexUnicodeExc *exc = ts_malloc((size_t)tmpl_n * sizeof(TSLexUnicodeExc));
-  size_t scratch_bytes = ((size_t)cls_n * 2u + (size_t)tmpl_n * 4u) * sizeof(uint32_t);
-  uint32_t *buf = ts_malloc(scratch_bytes);
-  LexUnicodeExcScratch s = {
-    .cls_lo = buf,
-    .cls_hi = buf + cls_n,
-    .min_lo = buf + cls_n * 2u,
-    .max_hi = buf + cls_n * 2u + tmpl_n,
-    .tmpl_base = buf + cls_n * 2u + tmpl_n * 2u,
-    .tmpl_def = (uint16_t *)(buf + cls_n * 2u + tmpl_n * 3u),
-  };
-
-  ts_lex_fill_unicode_class_bounds(v, s.cls_lo, s.cls_hi);
+  TSLexUnicodeBounds *exc = ts_malloc((size_t)tmpl_n * sizeof(TSLexUnicodeBounds));
+  TSLexUnicodeBounds *classes = ts_malloc((size_t)cls_n * sizeof(*classes));
+  uint32_t *bases = ts_malloc((size_t)tmpl_n * sizeof(*bases));
+  ts_lex_fill_unicode_class_bounds(v, classes);
+  ts_lex_collect_template_bases(v, bases);
   for (uint32_t t = 0; t < tmpl_n; t++) {
-    s.min_lo[t] = 0x110000u;
-    s.max_hi[t] = 0u;
-    s.tmpl_base[t] = UINT32_MAX;
-    s.tmpl_def[t] = 0;
+    exc[t] = (TSLexUnicodeBounds){0x110000u, 0u};
   }
-  ts_lex_collect_template_meta(v, s.tmpl_base, s.tmpl_def);
-  ts_lex_accumulate_comb_exceptions(v, &s);
-
-  for (uint32_t t = 0; t < tmpl_n; t++) {
-    exc[t] = s.min_lo[t] <= s.max_hi[t]
-      ? (TSLexUnicodeExc){s.min_lo[t], s.max_hi[t] - s.min_lo[t]}
-      : (TSLexUnicodeExc){0x110000u, 0u};
+  for (uint32_t i = 0; i < v->comb_len; i++) {
+    uint16_t t = v->comb[i * 2u];
+    if (t == 0 || t >= tmpl_n) continue;
+    uint32_t base = bases[t];
+    if (base == UINT32_MAX - 1u) {
+      exc[t] = (TSLexUnicodeBounds){0x80u, 0x10ffffu};
+    } else if (i >= base && i - base < cls_n) {
+      TSLexUnicodeBounds bounds = classes[i - base];
+      if (bounds.lo < exc[t].lo) exc[t].lo = bounds.lo;
+      if (bounds.hi > exc[t].hi) exc[t].hi = bounds.hi;
+    }
   }
-  ts_free(buf);
+  ts_free(bases);
+  ts_free(classes);
   v->unicode_exc = exc;
 }
 
-static void ts_lex_fill_unicode_class_bounds(
-  const TSLexTableView *v,
-  uint32_t *cls_lo,
-  uint32_t *cls_hi
-) {
+static void ts_lex_fill_unicode_class_bounds(const TSLexTableView *v, TSLexUnicodeBounds *classes) {
   for (uint32_t c = 0; c < v->class_count; c++) {
-    cls_lo[c] = 0x110000u;
-    cls_hi[c] = 0u;
+    classes[c] = (TSLexUnicodeBounds){0x110000u, 0u};
   }
   uint32_t start = 0x80u;
   for (uint32_t i = 0; i < v->unicode_range_count; i++) {
     uint32_t end = ts_lex_read_u32(&v->unicode_ends[i * 2u]);
-    uint16_t cls = v->unicode_classes[i];
-    if (start < cls_lo[cls]) cls_lo[cls] = start;
-    cls_hi[cls] = end;
+    TSLexUnicodeBounds *bounds = &classes[v->unicode_classes[i]];
+    if (start < bounds->lo) bounds->lo = start;
+    bounds->hi = end;
     start = end + 1u;
   }
 }
 
-static void ts_lex_collect_template_meta(
-  const TSLexTableView *v,
-  uint32_t *tmpl_base,
-  uint16_t *tmpl_def
-) {
+static void ts_lex_collect_template_bases(const TSLexTableView *v, uint32_t *bases) {
+  memset(bases, 0xff, (size_t)v->template_count * sizeof(*bases));
   for (uint32_t s = 0; s < v->state_count; s++) {
     TSLexStateMeta sm = ts_lex_state_meta(v, (uint16_t)s);
-    if (sm.tmpl == 0) continue;
-    if (tmpl_base[sm.tmpl] == UINT32_MAX) {
-      tmpl_base[sm.tmpl] = sm.base;
-      tmpl_def[sm.tmpl] = sm.def;
-    } else if (tmpl_base[sm.tmpl] != sm.base || tmpl_def[sm.tmpl] != sm.def) {
-      tmpl_base[sm.tmpl] = UINT32_MAX - 1u;
+    if (bases[sm.tmpl] == UINT32_MAX) {
+      bases[sm.tmpl] = sm.base;
+    } else if (bases[sm.tmpl] != sm.base) {
+      bases[sm.tmpl] = UINT32_MAX - 1u;
     }
   }
-}
-
-static void ts_lex_accumulate_comb_exceptions(
-  const TSLexTableView *v,
-  const LexUnicodeExcScratch *s
-) {
-  for (uint32_t i = 0; i < v->comb_len; i++) {
-    uint16_t t = v->comb[i * 2u];
-    if (t == 0 || t >= v->template_count) continue;
-    uint32_t base = s->tmpl_base[t];
-    if (base == UINT32_MAX - 1u) {
-      ts_lex_widen_bounds(&s->min_lo[t], &s->max_hi[t], 0x80u, 0x10ffffu);
-      continue;
-    }
-    if (base == UINT32_MAX || i < base) continue;
-    uint32_t cls = i - base;
-    if (cls < v->class_count && v->comb[i * 2u + 1u] != s->tmpl_def[t]) {
-      ts_lex_widen_bounds(&s->min_lo[t], &s->max_hi[t], s->cls_lo[cls], s->cls_hi[cls]);
-    }
-  }
-}
-
-static inline void ts_lex_widen_bounds(uint32_t *min_lo, uint32_t *max_hi, uint32_t lo, uint32_t hi) {
-  if (lo > hi) return;
-  if (lo < *min_lo) *min_lo = lo;
-  if (hi > *max_hi) *max_hi = hi;
 }
 
 static inline void ts_lex_apply_accept(

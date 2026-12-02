@@ -323,7 +323,47 @@ MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
-void wb_ts_subtree_compress(
+static const TSFieldMapEntry *ts_subtree__next_child_field(
+  const TSFieldMapEntry *entry, const TSFieldMapEntry *end, uint32_t child_index
+) {
+  while (entry != end && entry->child_index != child_index) entry++;
+  return entry;
+}
+
+static bool ts_subtree__compatible_repeat_edges(
+  const TSLanguage *language, uint16_t left_production, uint16_t right_production, uint32_t right_index
+) {
+  if (!left_production && !right_production) return true;
+  if (ts_language_alias_at(language, left_production, 0) ||
+      ts_language_alias_at(language, right_production, right_index)) return false;
+  const TSFieldMapEntry *left, *left_end, *right, *right_end;
+  ts_language_field_map(language, left_production, &left, &left_end);
+  ts_language_field_map(language, right_production, &right, &right_end);
+  for (;;) {
+    left = ts_subtree__next_child_field(left, left_end, 0);
+    right = ts_subtree__next_child_field(right, right_end, right_index);
+    if (left == left_end || right == right_end) return left == left_end && right == right_end;
+    if (!left->inherited || !right->inherited || left->field_id != right->field_id) return false;
+    left++;
+    right++;
+  }
+}
+
+static bool ts_subtree__can_rotate_last_edge(
+  const TSLanguage *language, uint16_t child_production, MutableSubtree grandchild
+) {
+  if (!child_production && !grandchild.ptr->production_id) return true;
+  const Subtree *children = ts_subtree_children(grandchild);
+  uint32_t last = grandchild.ptr->child_count - 1;
+  if (ts_subtree_extra(children[0]) || ts_subtree_extra(children[last])) return false;
+  uint32_t structural_index = 0;
+  for (uint32_t i = 0; i < last; i++) {
+    if (!ts_subtree_extra(children[i])) structural_index++;
+  }
+  return ts_subtree__compatible_repeat_edges(language, child_production, grandchild.ptr->production_id, structural_index);
+}
+
+unsigned wb_ts_subtree_compress(
   MutableSubtree self,
   unsigned count,
   const TSLanguage *language,
@@ -339,17 +379,19 @@ void wb_ts_subtree_compress(
     MutableSubtree child = ts_subtree_to_mut_unsafe(ts_subtree_children(tree)[0]);
     if (
       ts_mutable_subtree_is_inline(child) ||
-      child.ptr->child_count < 2 ||
+      !child.ptr->repeat_depth ||
       ts_subtree_heap_ref_count(child.ptr) > 1 ||
-      child.ptr->symbol != symbol
+      child.ptr->symbol != symbol ||
+      !ts_subtree__compatible_repeat_edges(language, tree.ptr->production_id, child.ptr->production_id, 0)
     ) break;
 
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(ts_subtree_children(child)[0]);
     if (
       ts_mutable_subtree_is_inline(grandchild) ||
-      grandchild.ptr->child_count < 2 ||
       ts_subtree_heap_ref_count(grandchild.ptr) > 1 ||
-      grandchild.ptr->symbol != symbol
+      grandchild.ptr->symbol != symbol ||
+      !grandchild.ptr->repeat_depth ||
+      !ts_subtree__can_rotate_last_edge(language, child.ptr->production_id, grandchild)
     ) break;
 
     ts_subtree_children(tree)[0] = ts_subtree_from_mut(grandchild);
@@ -359,6 +401,7 @@ void wb_ts_subtree_compress(
     tree = grandchild;
   }
 
+  unsigned rotations = stack->size - initial_stack_size;
   while (stack->size > initial_stack_size) {
     tree = array_pop(stack);
     MutableSubtree child = ts_subtree_to_mut_unsafe(ts_subtree_children(tree)[0]);
@@ -369,6 +412,7 @@ void wb_ts_subtree_compress(
     wb_ts_subtree_summarize_children(child, language);
     wb_ts_subtree_summarize_children(tree, language);
   }
+  return rotations;
 }
 
 typedef struct {
@@ -522,7 +566,8 @@ static inline void ts_subtree__summarize_ends(
   ) {
     uint16_t first_depth = (uint16_t)ts_subtree_repeat_depth(first_child);
     uint16_t last_depth = (uint16_t)ts_subtree_repeat_depth(last_child);
-    node->repeat_depth = (uint16_t)((first_depth > last_depth ? first_depth : last_depth) + 1);
+    uint16_t max_depth = first_depth > last_depth ? first_depth : last_depth;
+    node->repeat_depth = max_depth == UINT16_MAX ? UINT16_MAX : (uint16_t)(max_depth + 1);
     if ((uint32_t)first_depth > (uint32_t)last_depth + 1u) {
       ts_subtree_heap_set_flag(node, SUBTREE_FLAG_UNBALANCED_REPEAT, true);
     }

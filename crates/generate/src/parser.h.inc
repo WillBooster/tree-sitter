@@ -137,6 +137,10 @@ typedef struct {
 // The first word of a list also holds its action count in bits 25-31; an empty list is a single zero word.
 // Terminal parse-table cells store the action list index in bits 0-14 and `reusable` in bit 15. A reduce record
 // is two words: the symbol and child count, then the dynamic precedence and production id.
+// ABI 0x5742000f uses the full terminal cell as a list offset, bit 24 of the first
+// action for reuse, and bits 4-23 of a reduction for its record offset.
+#define TS_WIDE_ACTION_ABI 0x5742000fu
+#define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_EXTRA 0x8u
 #define TS_PARSE_ACTION_MASK 0xffffffu
@@ -246,6 +250,9 @@ static inline bool set_contains(const TSCharacterRange *ranges, uint32_t len, in
 #define REDUCE(record) (TSParseActionTypeReduce | ((uint32_t)(record) << 8))
 
 #define REDUCE_EXTRA(record) (TSParseActionTypeReduceExtra | ((uint32_t)(record) << 8))
+
+#define REDUCE_WIDE(record) (TSParseActionTypeReduce | ((uint32_t)(record) << 4))
+#define REDUCE_EXTRA_WIDE(record) (TSParseActionTypeReduceExtra | ((uint32_t)(record) << 4))
 
 #define RECOVER() TSParseActionTypeRecover
 

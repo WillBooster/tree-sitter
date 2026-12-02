@@ -63,10 +63,7 @@ static inline void ts_table_cache_entry(
     return;
   }
   uint16_t cell = ts_table_cache_lookup(self, language, state, symbol, false);
-  const uint32_t *actions = &language->parse_actions[cell & TS_PARSE_TABLE_ACTION_MASK];
-  result->action_count = *actions >> TS_PARSE_ACTION_COUNT_SHIFT;
-  result->is_reusable = (cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
-  result->actions = actions;
+  ts_language_decode_entry(language, cell, result);
 }
 
 static inline bool ts_table_cache_has_actions(
