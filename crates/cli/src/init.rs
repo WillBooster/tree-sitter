@@ -1136,10 +1136,8 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
         let test_target = Regex::new(
             r#"add_custom_target\(ts-test\s+"\$\{TREE_SITTER_CLI\}"\s+test\s+WORKING_DIRECTORY\s+"\$\{CMAKE_CURRENT_SOURCE_DIR\}"\s+COMMENT\s+"tree-sitter test"\)"#,
         ).unwrap();
-        let replaced_contents = test_target.replace(
-            &replaced_contents,
-            format!("tree_sitter_add_test_target({target_name} {language_name})"),
-        );
+        let replaced_contents =
+            test_target.replace(&replaced_contents, "tree_sitter_add_test_target()");
 
         replaced_contents
             .replace(

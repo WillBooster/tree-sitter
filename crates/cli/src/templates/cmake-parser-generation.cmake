@@ -200,104 +200,43 @@ else()
 endif()
 
 
-function(tree_sitter_add_test_target target language_name)
+function(tree_sitter_add_test_target)
   if(NOT TREE_SITTER_CLI)
     return()
   endif()
-
-  execute_process(COMMAND "${TREE_SITTER_CLI}" test --help
-                  OUTPUT_VARIABLE test_help ERROR_QUIET)
-  set(test_script "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-test.cmake")
-  file(GENERATE OUTPUT "${test_script}" CONTENT [=[
-    if(DEFINED host_stage)
-      file(REMOVE_RECURSE "${host_stage}")
-      file(MAKE_DIRECTORY "${host_stage}")
-      file(COPY "${stage}/" DESTINATION "${host_stage}")
-      set(host_project "${host_stage}/${project_path}")
-      foreach(name IN ITEMS tree-sitter.json grammar.js test)
-        if(EXISTS "${source_dir}/${name}")
-          file(COPY "${source_dir}/${name}" DESTINATION "${host_project}")
-        endif()
-      endforeach()
-      execute_process(COMMAND "${cli}" test WORKING_DIRECTORY "${host_project}" RESULT_VARIABLE result)
-      if(NOT result STREQUAL "0")
-        message(FATAL_ERROR "Tree-sitter corpus tests failed (${result})")
-      endif()
-      return()
-    endif()
-    if(NOT symbol)
-      file(STRINGS "${parser}" declaration LIMIT_COUNT 1
-           REGEX "^TS_PUBLIC[ \t]+const[ \t]+TSLanguage[ \t]+\\*tree_sitter_[A-Za-z0-9_]+\\(void\\)")
-      string(REGEX MATCH "tree_sitter_[A-Za-z0-9_]+" symbol "${declaration}")
-      if(NOT symbol)
-        message(FATAL_ERROR "Could not identify the parser export in ${parser}")
-      endif()
-    endif()
-    if(DEFINED wrapper)
-      file(WRITE "${wrapper}"
-"typedef struct TSLanguage TSLanguage;
-extern const TSLanguage *${symbol}(void);
-
-#if defined(_WIN32)
-__declspec(dllexport)
-#elif defined(__GNUC__)
-__attribute__((visibility(\"default\")))
-#endif
-const TSLanguage *wb_cmake_parser_test_language(void) {
-  return ${symbol}();
-}
-")
-    else()
-      execute_process(COMMAND "${cli}" test --lib-path "${library}" --lang-name "${language}" --lib-symbol "${symbol}"
-                      RESULT_VARIABLE result)
-      if(NOT result STREQUAL "0")
-        message(FATAL_ERROR "Tree-sitter corpus tests failed (${result})")
-      endif()
-    endif()
-  ]=])
-
-  if(TREE_SITTER_REUSE_ALLOCATOR OR CMAKE_CROSSCOMPILING
-     OR (APPLE AND CMAKE_OSX_ARCHITECTURES
-         AND NOT CMAKE_HOST_SYSTEM_PROCESSOR IN_LIST CMAKE_OSX_ARCHITECTURES)
-     OR NOT test_help MATCHES "--lib-symbol")
-    if(tree_sitter_stage)
-      add_custom_target(ts-test "${CMAKE_COMMAND}" "-Dcli=${TREE_SITTER_CLI}"
-                        "-Dhost_stage=${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-host-tests-$<CONFIG>"
-                        "-Dstage=${tree_sitter_stage}" "-Dproject_path=${tree_sitter_project_path}" "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}"
-                        -P "${test_script}" DEPENDS "${tree_sitter_parser}" VERBATIM)
-    else()
-      add_custom_target(ts-test "${TREE_SITTER_CLI}" test
-                        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
-    endif()
+  if(NOT tree_sitter_stage)
+    add_custom_target(ts-test "${TREE_SITTER_CLI}" test
+                      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
     return()
   endif()
 
-  get_target_property(parser_type "${target}" TYPE)
-  set(test_parser "${target}")
-  set(test_symbol "")
-  if(parser_type STREQUAL "STATIC_LIBRARY")
-    set(test_parser "${target}-test")
-    set(test_source "${CMAKE_CURRENT_BINARY_DIR}/${test_parser}.c")
-    add_custom_command(OUTPUT "${test_source}"
-                       COMMAND "${CMAKE_COMMAND}" "-Dparser=${tree_sitter_parser}" "-Dwrapper=${test_source}"
-                               -P "${test_script}"
-                       DEPENDS "${tree_sitter_parser}" "${test_script}"
-                       VERBATIM)
-    if(NOT DEFINED TREE_SITTER_STATIC_TEST_LIBRARY_TYPE)
-      set(TREE_SITTER_STATIC_TEST_LIBRARY_TYPE SHARED)
+  set(test_script "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-test.cmake")
+  file(GENERATE OUTPUT "${test_script}" CONTENT [=[
+    file(REMOVE_RECURSE "${host_stage}")
+    file(MAKE_DIRECTORY "${host_stage}")
+    file(COPY "${stage}/" DESTINATION "${host_stage}")
+    set(host_project "${host_stage}/${project_path}")
+    foreach(name IN ITEMS tree-sitter.json test)
+      if(EXISTS "${source_dir}/${name}")
+        file(COPY "${source_dir}/${name}" DESTINATION "${host_project}")
+      endif()
+    endforeach()
+    if(NOT EXISTS "${host_project}/src/grammar.json")
+      execute_process(COMMAND "${cli}" generate --no-parser -o "${host_project}/src" "${source_dir}/grammar.js"
+                      WORKING_DIRECTORY "${source_dir}" RESULT_VARIABLE result)
+      if(NOT result STREQUAL "0")
+        message(FATAL_ERROR "Tree-sitter corpus metadata generation failed (${result})")
+      endif()
     endif()
-    if(NOT TREE_SITTER_STATIC_TEST_LIBRARY_TYPE MATCHES "^(SHARED|MODULE)$")
-      message(FATAL_ERROR "TREE_SITTER_STATIC_TEST_LIBRARY_TYPE must be SHARED or MODULE")
+    execute_process(COMMAND "${cli}" test --rebuild
+                    WORKING_DIRECTORY "${host_project}" RESULT_VARIABLE result)
+    if(NOT result STREQUAL "0")
+      message(FATAL_ERROR "Tree-sitter corpus tests failed (${result})")
     endif()
-    add_library("${test_parser}" "${TREE_SITTER_STATIC_TEST_LIBRARY_TYPE}" EXCLUDE_FROM_ALL "${test_source}")
-    target_link_libraries("${test_parser}" PRIVATE "${target}")
-    set(test_symbol wb_cmake_parser_test_language)
-  endif()
-  add_custom_target(ts-test
-                    "${CMAKE_COMMAND}" "-Dcli=${TREE_SITTER_CLI}" "-Dparser=${tree_sitter_parser}"
-                    "-Dlibrary=$<TARGET_FILE:${test_parser}>" "-Dlanguage=${language_name}" "-Dsymbol=${test_symbol}"
-                    -P "${test_script}"
-                    DEPENDS "${test_parser}"
-                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-                    VERBATIM)
+  ]=])
+  add_custom_target(ts-test "${CMAKE_COMMAND}" "-Dcli=${TREE_SITTER_CLI}"
+                    "-Dhost_stage=${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-host-tests-$<CONFIG>"
+                    "-Dstage=${tree_sitter_stage}" "-Dproject_path=${tree_sitter_project_path}"
+                    "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}" -P "${test_script}"
+                    DEPENDS "${tree_sitter_stamp}" VERBATIM)
 endfunction()

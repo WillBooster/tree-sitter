@@ -319,9 +319,7 @@ struct Test {
     /// The configured grammar name, used to derive the default library export
     #[arg(long, requires = "lib_path")]
     pub lang_name: Option<String>,
-    /// The exact exported language function to load for the named grammar
-    #[arg(long, requires_all = ["lib_path", "lang_name"])]
-    pub lib_symbol: Option<String>,
+
     /// Update all syntax trees in corpus files with current parser output
     #[arg(long, short)]
     pub update: bool,
@@ -1289,7 +1287,6 @@ impl Test {
             current_dir,
             self.lib_path.as_ref(),
             self.lang_name.as_ref(),
-            self.lib_symbol.as_deref(),
         )?;
         let language = &languages
             .first()
@@ -1336,20 +1333,17 @@ fn load_test_languages(
     current_dir: &Path,
     lib_path: Option<&PathBuf>,
     lang_name: Option<&String>,
-    lib_symbol: Option<&str>,
 ) -> Result<Vec<(tree_sitter::Language, String)>> {
     let lib_info = get_lib_info(lib_path, lang_name, current_dir);
     if let Some((lib_path, language_name)) = &lib_info {
-        let language = match lib_symbol {
-            Some(symbol) => loader::Loader::load_language(lib_path, symbol),
-            None => loader.select_language(None, current_dir, None, lib_info.as_ref()),
-        }
-        .with_context(|| {
-            anyhow!(
-                "Failed to load language for path \"{}\"",
-                lib_path.display()
-            )
-        })?;
+        let language = loader
+            .select_language(None, current_dir, None, lib_info.as_ref())
+            .with_context(|| {
+                anyhow!(
+                    "Failed to load language for path \"{}\"",
+                    lib_path.display()
+                )
+            })?;
         Ok(loader.languages_at_path_using(current_dir, language_name, &language)?)
     } else {
         Ok(loader.languages_at_path(current_dir)?)
