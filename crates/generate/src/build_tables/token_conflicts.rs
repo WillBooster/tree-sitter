@@ -483,9 +483,8 @@ fn compute_conflict_status(
 
         // Examine each possible transition from this state to detect substring conflicts.
         for transition in cursor.transitions() {
-            // If there is already a completed token in this state, then determine
-            // if the next state can also match the completed token. If so, then
-            // this is *not* a conflict.
+            // A competing token can lose to the completed token's precedence
+            // even when both tokens advance through the same transition.
             if let Some((completed_id, completed_precedence)) = completion {
                 let mut advanced_id = None;
                 let mut successor_contains_completed_id = false;
