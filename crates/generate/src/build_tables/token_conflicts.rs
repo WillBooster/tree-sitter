@@ -13,7 +13,6 @@ use crate::{
 };
 
 bitflags! {
-    /// Per-(i,j) token conflict status, packed into a single byte.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     struct TokenConflictStatus: u16 {
         const MATCHES_PREFIX              = 1 << 0;
