@@ -210,6 +210,7 @@ pub fn build_lex_table(
                 state,
                 syntax_grammar.word_token,
                 keywords,
+                immediate_keywords,
                 token_conflict_map,
                 &mut retained,
             );
@@ -391,6 +392,7 @@ fn retain_keywords_with_conflicting_word(
     state: &ParseState,
     word: Option<Symbol>,
     keywords: &TokenSet,
+    immediate_keywords: &TokenSet,
     conflicts: &TokenConflictMap,
     retained: &mut Vec<Symbol>,
 ) {
@@ -409,6 +411,7 @@ fn retain_keywords_with_conflicting_word(
     for keyword in keywords.iter() {
         if (state.terminal_entries.contains_key(keyword) || state.reserved_words.contains(keyword))
             && !retained.contains(&keyword)
+            && !immediate_keywords.contains(keyword)
         {
             retained.push(keyword);
         }

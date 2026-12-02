@@ -1,0 +1,11 @@
+==============================
+Nested lexical precedence is checked against the next transition
+==============================
+
+e () for1!
+e()for1?
+e ()	for1!
+
+---
+
+(source (e (group) (kw)) (e (group) (kw)) (e (group) (kw)))

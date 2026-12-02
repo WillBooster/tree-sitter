@@ -14,7 +14,6 @@ use crate::{
     OptLevel,
     dedup::{SplitCriterion, split_state_id_groups},
     grammars::{LexicalGrammar, SyntaxGrammar, VariableType},
-    nfa::NfaState,
     rules::{AliasMap, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
     tables::{
@@ -166,23 +165,15 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        let mut lexical_precedences = vec![0; n_terminals];
-        for state in &minimizer.lexical_grammar.nfa.states {
-            if let NfaState::Accept {
-                variable_index,
-                precedence,
-            } = state
-            {
-                lexical_precedences[*variable_index] = *precedence;
-            }
-        }
         let keyword_prefix_conflicts = |raw: usize, keyword: usize| {
             Some(raw) != word
                 && !is_substituted[raw]
                 && (minimizer.token_conflict_map.does_match_prefix(keyword, raw)
-                    || ((minimizer.lexical_grammar.variables[raw].implicit_precedence
+                    || minimizer
+                        .token_conflict_map
+                        .wins_prefix_by_precedence(raw, keyword)
+                    || (minimizer.lexical_grammar.variables[raw].implicit_precedence
                         < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
-                        || lexical_precedences[raw] > lexical_precedences[keyword])
                         && minimizer.token_conflict_map.does_match_prefix(raw, keyword)))
         };
         let mut conflict_rows = vec![0u64; n_terminals * row_words];

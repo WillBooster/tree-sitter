@@ -22,6 +22,7 @@ bitflags! {
         const DOES_MATCH_SEPARATORS       = 1 << 3;
         const MATCHES_SAME_STRING         = 1 << 4;
         const MATCHES_DIFFERENT_STRING    = 1 << 5;
+        const WINS_PREFIX_BY_PRECEDENCE   = 1 << 6;
     }
 }
 
@@ -157,7 +158,9 @@ impl TokenConflictMap {
     pub fn has_same_conflict_status(&self, a: usize, b: usize, other: usize) -> bool {
         let left = &self.status_matrix[matrix_index(self.n, a, other)];
         let right = &self.status_matrix[matrix_index(self.n, b, other)];
-        left == right
+        (*left ^ *right)
+            .difference(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE)
+            .is_empty()
     }
 
     /// Does token `i` match any strings that token `j` does *not* match?
@@ -195,6 +198,12 @@ impl TokenConflictMap {
     #[allow(dead_code)]
     pub fn does_match_prefix(&self, i: usize, j: usize) -> bool {
         self.status_matrix[matrix_index(self.n, i, j)].contains(TokenConflictStatus::MATCHES_PREFIX)
+    }
+
+    #[must_use]
+    pub fn wins_prefix_by_precedence(&self, shorter: usize, longer: usize) -> bool {
+        self.status_matrix[matrix_index(self.n, shorter, longer)]
+            .contains(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE)
     }
 
     #[must_use]
@@ -522,10 +531,16 @@ fn compute_conflict_status(
                                 result.1.insert(TokenConflictStatus::DOES_MATCH_VALID_CONT);
                             }
                         }
-                    } else if completed_id == i {
-                        result.0.insert(TokenConflictStatus::MATCHES_PREFIX);
                     } else {
-                        result.1.insert(TokenConflictStatus::MATCHES_PREFIX);
+                        let prefix = if completed_id == i {
+                            &mut result.0
+                        } else {
+                            &mut result.1
+                        };
+                        prefix.insert(TokenConflictStatus::MATCHES_PREFIX);
+                        if transition.precedence < completed_precedence {
+                            prefix.insert(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE);
+                        }
                     }
                 }
             }
