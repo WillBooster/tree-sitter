@@ -330,12 +330,12 @@ static const TSFieldMapEntry *ts_subtree__next_child_field(
   return entry;
 }
 
-static bool ts_subtree__same_inherited_fields(
+static bool ts_subtree__compatible_repeat_edges(
   const TSLanguage *language, uint16_t left_production, uint16_t right_production, uint32_t right_index
 ) {
   if (!left_production && !right_production) return true;
-  if (ts_language_alias_sequence(language, left_production) ||
-      ts_language_alias_sequence(language, right_production)) return false;
+  if (ts_language_alias_at(language, left_production, 0) ||
+      ts_language_alias_at(language, right_production, right_index)) return false;
   const TSFieldMapEntry *left, *left_end, *right, *right_end;
   ts_language_field_map(language, left_production, &left, &left_end);
   ts_language_field_map(language, right_production, &right, &right_end);
@@ -349,14 +349,18 @@ static bool ts_subtree__same_inherited_fields(
   }
 }
 
-static bool ts_subtree__binary_repeat_edges(MutableSubtree tree) {
-  const Subtree *children = ts_subtree_children(tree);
-  uint32_t last = tree.ptr->child_count - 1;
+static bool ts_subtree__can_rotate_last_edge(
+  const TSLanguage *language, uint16_t child_production, MutableSubtree grandchild
+) {
+  if (!child_production && !grandchild.ptr->production_id) return true;
+  const Subtree *children = ts_subtree_children(grandchild);
+  uint32_t last = grandchild.ptr->child_count - 1;
   if (ts_subtree_extra(children[0]) || ts_subtree_extra(children[last])) return false;
-  for (uint32_t i = 1; i < last; i++) {
-    if (!ts_subtree_extra(children[i])) return false;
+  uint32_t structural_index = 0;
+  for (uint32_t i = 0; i < last; i++) {
+    if (!ts_subtree_extra(children[i])) structural_index++;
   }
-  return true;
+  return ts_subtree__compatible_repeat_edges(language, child_production, grandchild.ptr->production_id, structural_index);
 }
 
 unsigned wb_ts_subtree_compress(
@@ -378,7 +382,7 @@ unsigned wb_ts_subtree_compress(
       !child.ptr->repeat_depth ||
       ts_subtree_heap_ref_count(child.ptr) > 1 ||
       child.ptr->symbol != symbol ||
-      !ts_subtree__same_inherited_fields(language, tree.ptr->production_id, child.ptr->production_id, 0)
+      !ts_subtree__compatible_repeat_edges(language, tree.ptr->production_id, child.ptr->production_id, 0)
     ) break;
 
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(ts_subtree_children(child)[0]);
@@ -387,10 +391,7 @@ unsigned wb_ts_subtree_compress(
       ts_subtree_heap_ref_count(grandchild.ptr) > 1 ||
       grandchild.ptr->symbol != symbol ||
       !grandchild.ptr->repeat_depth ||
-      (grandchild.ptr->production_id && !ts_subtree__binary_repeat_edges(grandchild)) ||
-      !ts_subtree__same_inherited_fields(
-        language, child.ptr->production_id, grandchild.ptr->production_id, 1
-      )
+      !ts_subtree__can_rotate_last_edge(language, child.ptr->production_id, grandchild)
     ) break;
 
     ts_subtree_children(tree)[0] = ts_subtree_from_mut(grandchild);
