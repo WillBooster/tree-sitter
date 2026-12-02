@@ -37,9 +37,9 @@ pub struct TokenConflictMap {
     following_chars_by_index: Vec<CharacterSet>,
     /// Per-row bitsets for fast batch conflict checks.
     /// Row `i` spans `[i * row_words .. (i+1) * row_words]`.
-    /// Bit `j` is set iff [`does_conflict(i, j)`](Self::does_conflict) || [`does_match_prefix(i, j)`](Self::does_match_prefix).
+    /// Includes lexical conflicts, prefixes, and shared continuations by the word token.
     pub(crate) conflict_or_prefix_bits: Vec<u64>,
-    /// Bit `j` is set iff [`does_overlap(i, j)`](Self::does_overlap) || [`does_overlap(j, i)`](Self::does_overlap).
+    /// Includes overlaps and shared word continuations in either direction.
     pub(crate) overlap_either_bits: Vec<u64>,
     pub(crate) row_words: usize,
 }

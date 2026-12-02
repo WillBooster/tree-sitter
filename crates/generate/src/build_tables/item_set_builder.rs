@@ -623,7 +623,20 @@ impl<'a> ParseItemSetBuilder<'a> {
     }
 
     fn reserved_first_set_for_step(&self, step: ProductionStep) -> ReservedWordSetId {
-        self.reserved_first_sets[&step.symbol()].max(ReservedWordSetId(u32::from(step.reserved)))
+        let symbol = step.symbol();
+        if !self
+            .syntax_grammar
+            .word_token
+            .is_some_and(|word| self.first_set(symbol).contains(word))
+        {
+            return ReservedWordSetId::default();
+        }
+        let inner = self.reserved_first_sets[&symbol];
+        if inner == ReservedWordSetId::default() {
+            ReservedWordSetId(u32::from(step.reserved))
+        } else {
+            inner
+        }
     }
 
     fn add_item(&mut self, entry: &ParseItemSetEntry<'a>) {
