@@ -193,7 +193,7 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
 void wb_ts_subtree_set_symbol(
   SubtreePool *pool, MutableSubtree *self, TSSymbol symbol, const TSLanguage *language
 );
-void wb_ts_subtree_compress(
+unsigned wb_ts_subtree_compress(
   MutableSubtree self, unsigned count, const TSLanguage *language, MutableSubtreeArray *stack
 );
 void wb_ts_subtree_summarize_children(MutableSubtree self, const TSLanguage *language);

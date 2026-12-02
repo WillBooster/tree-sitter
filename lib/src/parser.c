@@ -2698,18 +2698,17 @@ static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {
   if (ts_subtree_repeat_depth(ts_subtree_from_mut(tree)) == 0) return true;
   Subtree child1 = ts_subtree_children(tree)[0];
   Subtree child2 = ts_subtree_children(tree)[tree.ptr->child_count - 1];
-  long repeat_delta = (long)ts_subtree_repeat_depth(child1) - (long)ts_subtree_repeat_depth(child2);
-  if (repeat_delta <= 0) return true;
+  uint32_t left_depth = ts_subtree_repeat_depth(child1);
+  uint32_t right_depth = ts_subtree_repeat_depth(child2);
+  if (left_depth <= right_depth) return true;
 
-  unsigned n = (unsigned)repeat_delta;
-  for (unsigned i = n / 2; i > 0; i /= 2) {
-    wb_ts_subtree_compress(tree, i, self->language, &self->tree_pool.tree_stack);
-    n -= i;
-
-    // We scale the operation count increment in `ts_parser__check_progress` proportionately to the compression
-    // size since larger values of i take longer to process. Shifting by 4 empirically provides good check
-    // intervals (e.g. 193 operations when i=3100) to prevent blocking during large compressions.
-    unsigned operations = i >> 4 > 0 ? i >> 4 : 1;
+  // A saturated height bounds this pass. The traversal visits any unbalanced
+  // descendants after the upper portion has been compressed.
+  unsigned limit = (left_depth - right_depth) / 2;
+  while (limit > 0) {
+    unsigned rotations = wb_ts_subtree_compress(tree, limit, self->language, &self->tree_pool.tree_stack);
+    limit = rotations / 2;
+    unsigned operations = rotations >> 4 > 0 ? rotations >> 4 : 1;
     if (!ts_parser__check_progress(self, NULL, NULL, operations)) {
       return false;
     }
