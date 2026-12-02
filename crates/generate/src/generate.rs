@@ -62,7 +62,7 @@ struct GeneratedParser {
     node_types_json: String,
 }
 
-const LANGUAGE_VERSION: usize = 0x5742_000e;
+const LANGUAGE_VERSION: usize = 0x5742_000f;
 
 pub const ALLOC_HEADER: &str = include_str!("templates/alloc.h");
 pub const ARRAY_HEADER: &str = include_str!("templates/array.h");
@@ -852,26 +852,11 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_action_list_and_reduce_record_offset_limits() {
-        let action_overflow = build_aliased_conflict_grammar(85, 390);
-        let err =
-            generate_parser_for_grammar(&action_overflow, None, OptLevel::empty(), &mut Vec::new())
-                .unwrap_err()
-                .to_string();
-        assert!(
-            err.contains("Parse action list offset")
-                && err.contains("exceeds maximum value of 32767"),
-            "unexpected error: {err}"
-        );
-
-        let reduce_overflow = build_aliased_conflict_grammar(85, 260);
-        let err =
-            generate_parser_for_grammar(&reduce_overflow, None, OptLevel::empty(), &mut Vec::new())
-                .unwrap_err()
-                .to_string();
-        assert!(
-            err.contains("Reduce record offset") && err.contains("exceeds maximum value of 65535"),
-            "unexpected error: {err}"
-        );
+    fn test_generates_large_conflicting_grammar() {
+        let grammar = build_aliased_conflict_grammar(85, 390);
+        let (name, source) =
+            generate_parser_for_grammar(&grammar, None, OptLevel::empty(), &mut Vec::new())
+                .unwrap();
+        assert!(source.contains(&format!("tree_sitter_{name}(void)")));
     }
 }

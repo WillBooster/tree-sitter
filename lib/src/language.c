@@ -174,10 +174,7 @@ void wb_ts_language_table_entry(
     return;
   }
   uint16_t cell = ts_language_lookup(self, state, symbol);
-  const uint32_t *actions = &self->parse_actions[cell & TS_PARSE_TABLE_ACTION_MASK];
-  result->action_count = *actions >> TS_PARSE_ACTION_COUNT_SHIFT;
-  result->is_reusable = (cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
-  result->actions = actions;
+  ts_language_decode_entry(self, cell, result);
 }
 
 static uint16_t ts_language_lookup_shared_set(
