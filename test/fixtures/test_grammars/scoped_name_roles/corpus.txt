@@ -3,12 +3,15 @@ Scoped binding and competing statement
 ===================
 type T;
 T/*one*//*two*/(i);
+| type U; U(i); | U(i);
 { value T; T(i); } endblock
 T(i);
 ---
 (document
   (type_binding name: (name))
   (declaration (type_use (name)) (comment) (comment) (type_argument))
+  (fenced_block (type_binding name: (name)) (declaration (type_use (name)) (type_argument)))
+  (call (value_use (name)) (value_argument))
   (block (value_binding name: (name)) (call (value_use (name)) (value_argument)))
   (declaration (type_use (name)) (type_argument)))
 

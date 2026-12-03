@@ -214,12 +214,21 @@ static uint32_t name_scope_destination(TSParser *self, StackVersion version, con
   return op[3] | ((op[2] & 2) ? ((uint32_t)op[1] << 16) : 0);
 }
 
-static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
-                            uint32_t pending, uint32_t next) {
+static bool name_scope_should_open(TSParser *self, StackVersion version, uint16_t current, const uint16_t *op) {
   const uint16_t *owners = op + 4;
-  if (*owners && !name_scope_has_owner(self, version, owners)) {
-    return;
+  if (*owners) return name_scope_has_owner(self, version, owners);
+  if (op[1] == current) {
+    for (const uint16_t *event = name_role_next_op(op); *event; event = name_role_next_op(event)) {
+      if (*event == NameRoleClose && event[1] == current) return false;
+    }
   }
+  return true;
+}
+
+static bool name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
+                            uint32_t pending, uint32_t next) {
+  if (!name_scope_should_open(self, version, scope->scope, op)) return false;
+  const uint16_t *owners = op + 4;
   const uint16_t *transparent = owners + 1 + *owners;
   const uint16_t *transfer = transparent + 1 + *transparent;
   uint16_t kind = op[1];
@@ -243,6 +252,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .entry_locals = choice && (destination || share_locals) ? locals : 0,
     .invalidated = scope->invalidated,
   };
+  return true;
 }
 
 static void name_scope_branch(TSParser *self, NameScope *scope, bool otherwise) {
@@ -268,11 +278,12 @@ static TS_NOINLINE void ts_name_roles_shift(TSParser *self, StackVersion version
   uint32_t pending = scope.pending;
   scope.pending_scope = 0;
   scope.pending = 0;
+  bool opened = false;
   for (; op && *op; op = name_role_next_op(op)) {
     if (*op == NameRoleOpen) {
-      name_scope_open(self, version, &scope, op, pending, next);
+      opened |= name_scope_open(self, version, &scope, op, pending, next);
     }
-    if (op[1] != initial || scope.scope != initial) {
+    if (opened || op[1] != initial || scope.scope != initial) {
       continue;
     }
     if (*op == NameRoleClose) {
