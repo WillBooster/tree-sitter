@@ -880,17 +880,19 @@ static void ts_lexer__ascii_columns(
   ColumnData *column,
   ColumnData *display_column
 ) {
-  const uint8_t *start = (const uint8_t *)self->chunk + (from.bytes - self->chunk_start);
-  const uint8_t *end = start + (to.bytes - from.bytes);
-  const uint8_t *line = end;
-  while (line > start && line[-1] != '\n') line--;
-  if (line > start) {
-    *column = (ColumnData) {(uint32_t)(end - line), true, true};
+  bool new_line = to.extent.row != from.extent.row;
+  if (new_line) {
+    *column = (ColumnData) {to.extent.column, true, true};
   } else if (column->valid) {
-    column->value += (uint32_t)(end - start);
+    column->value += to.bytes - from.bytes;
   }
   if (!display_column->valid || !self->display_tab_width) return;
-  if (line > start) *display_column = (ColumnData) {0, true, true};
+  const uint8_t *end = (const uint8_t *)self->chunk + (to.bytes - self->chunk_start);
+  const uint8_t *line = (const uint8_t *)self->chunk + (from.bytes - self->chunk_start);
+  if (new_line) {
+    line = end - to.extent.column;
+    *display_column = (ColumnData) {0, true, true};
+  }
   ts_lexer__advance_ascii_display_column(self, line, end, display_column);
 }
 
