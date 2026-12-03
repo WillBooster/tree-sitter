@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Deserialize;
 
@@ -73,6 +73,7 @@ struct ProfileCompiler<'a> {
     token_count: usize,
     tags: Vec<u16>,
     events: Vec<Vec<u16>>,
+    assigned: HashSet<usize>,
     roles: HashMap<&'a str, u16>,
     scopes: HashMap<&'a str, u16>,
     owner_starts_with: &'a dyn Fn(usize, &[String]) -> bool,
@@ -106,6 +107,7 @@ impl NameRoles {
             token_count,
             tags: vec![0; names.len()],
             events: vec![Vec::new(); names.len()],
+            assigned: HashSet::new(),
             roles: HashMap::new(),
             scopes: HashMap::new(),
             owner_starts_with,
@@ -124,14 +126,17 @@ impl NameRoles {
         }
         for (i, scope) in self.scopes.iter().enumerate() {
             for name in scope.open.names() {
-                if compiler.scopes.insert(name, word(i + 1)?).is_some() {
-                    return Err(format!("multiple scopes starting at '{name}'"));
-                }
+                compiler.scopes.insert(name, word(i + 1)?);
             }
         }
         for (i, scope) in self.scopes.iter().enumerate() {
             compiler.add_scope(scope, word(i + 1)?)?;
         }
+        compiler.assigned.clear();
+        for (i, scope) in self.scopes.iter().enumerate() {
+            compiler.emit_scope_handoff(scope, word(i + 1)?)?;
+        }
+        compiler.assigned.clear();
         for binding in &self.bindings {
             compiler.add_binding(binding)?;
         }
@@ -190,7 +195,6 @@ impl<'a> ProfileCompiler<'a> {
         for name in opens {
             self.emit_token(name, &op)?;
         }
-        self.emit_scope_handoff(scope, id, destination)?;
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
                 self.emit_token(name, &[code, id])?;
@@ -219,7 +223,7 @@ impl<'a> ProfileCompiler<'a> {
                         ));
                     }
                     op.push(word(rule)?);
-                    self.events[rule].extend_from_slice(&[3, id]);
+                    self.assign(rule, owner, &[3, id])?;
                 }
             }
             _ => return Err("a name-role scope must specify exactly one of close or owner".into()),
@@ -227,13 +231,9 @@ impl<'a> ProfileCompiler<'a> {
         Ok(())
     }
 
-    fn emit_scope_handoff(
-        &mut self,
-        scope: &Scope,
-        id: u16,
-        destination: u16,
-    ) -> Result<(), String> {
+    fn emit_scope_handoff(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
         if let Some(owner) = &scope.next_scope_at {
+            let destination = self.destination(scope.destination.as_deref())?;
             if destination == 0 || scope.next_scope_in.is_empty() {
                 return Err(
                     "nextScopeAt requires nextScope and its source rules in nextScopeIn".into(),
@@ -264,8 +264,10 @@ impl<'a> ProfileCompiler<'a> {
         if names.is_empty() {
             return Err("a name-role instruction must name a grammar rule".into());
         }
-        for id in self.rule_indices(names)? {
-            self.events[usize::from(id)].extend_from_slice(op);
+        for name in names {
+            for id in self.rule_ids(name)?.to_vec() {
+                self.assign(id, name, op)?;
+            }
         }
         Ok(())
     }
@@ -334,23 +336,32 @@ impl<'a> ProfileCompiler<'a> {
         let ids = self
             .symbols
             .get(name)
-            .ok_or_else(|| format!("unknown name-role token '{name}'"))?;
+            .ok_or_else(|| format!("unknown name-role token '{name}'"))?
+            .clone();
         let mut emitted = false;
-        for &id in ids {
+        for id in ids {
             if id >= self.token_count {
                 continue;
             }
-            if !self.events[id].is_empty() {
-                return Err(format!(
-                    "name-role token '{name}' has multiple scope events. Use one event per token and close the preceding scope on its grammar rule"
-                ));
-            }
-            self.events[id].extend_from_slice(op);
+            self.assign(id, name, op)?;
             emitted = true;
         }
         if !emitted {
             return Err(format!("'{name}' has no matching parser token"));
         }
+        Ok(())
+    }
+
+    fn assign(&mut self, id: usize, name: &str, op: &[u16]) -> Result<(), String> {
+        if !self.assigned.insert(id) {
+            let event = match op[0] {
+                7 => "name bindings",
+                9 | 10 => "parameter handoffs",
+                _ => "structural scope events",
+            };
+            return Err(format!("name-role symbol '{name}' has multiple {event}"));
+        }
+        self.events[id].extend_from_slice(op);
         Ok(())
     }
 
