@@ -769,8 +769,25 @@ static TSFieldId ts_node__projection_field(const FieldProjectionFrame *frame, TS
   return direct ? direct : frame->inherited;
 }
 
+static bool ts_node__owns_field(TSNode node, TSFieldId field) {
+  if (!field || !ts_subtree_child_count(ts_node__subtree(node))) {
+    return false;
+  }
+  const TSFieldMapEntry *start, *end, *match = NULL;
+  ts_language_field_map(node.tree->language, ts_subtree_production_id(ts_node__subtree(node)), &start, &end);
+  bool direct = false;
+  for (const TSFieldMapEntry *entry = start; entry != end; entry++) {
+    if (entry->field_id != field) continue;
+    if (match && match->child_index != entry->child_index) return false;
+    match = entry;
+    direct |= !entry->inherited;
+  }
+  return direct;
+}
+
 // code-gauge-allow functionCognitiveComplexity -- one traversal carries fields across hidden wrappers and excludes unrelated visible siblings
-void wb_ts_node_project_children(TSNode node, TSFieldId field, uint32_t limit, TSNodeArray *out) {
+void wb_ts_node_project_children(TSNode node, TSFieldId field, TSFieldId recursive_field,
+                                 uint32_t limit, TSNodeArray *out) {
   array_clear(out);
   if (!wb_ts_node_child_count(node)) {
     return;
@@ -790,8 +807,12 @@ void wb_ts_node_project_children(TSNode node, TSFieldId field, uint32_t limit, T
     }
     bool may_inherit;
     TSFieldId effective = ts_node__projection_field(&frame, child, field, &may_inherit);
-    if (ts_node__is_relevant(child, true)) {
-      if (field ? effective == field : wb_ts_node_is_named(child)) {
+    bool visible = ts_node__is_relevant(child, true);
+    // A hidden rule can own the next declarator link before its fields are flattened in the public tree.
+    bool hidden_target = !visible && (field ? effective == field : wb_ts_node_named_child_count(child) == 1) &&
+                         ts_node__owns_field(child, recursive_field);
+    if (visible || hidden_target) {
+      if (hidden_target || (field ? effective == field : wb_ts_node_is_named(child))) {
         array_push(out, child);
         if (out->size == limit) break;
       }
