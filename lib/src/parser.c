@@ -106,6 +106,11 @@ typedef struct {
 } NameProjection;
 
 typedef struct {
+  Subtree tree;
+  uint32_t names;
+} NameProjectionResult;
+
+typedef struct {
   uint32_t parent;
   uint32_t names;
   uint32_t pending;
@@ -136,6 +141,8 @@ typedef struct {
   ScannerStateTable scope_pairs;
   Array(uint32_t) pair_results;
   Array(ScopeJoinStep) scope_join_path;
+  ScannerStateTable projection_keys;
+  Array(NameProjectionResult) projection_results;
   Array(NameProjection) projections;
   TSNodeArray projected_children;
 } NameRolesWorkspace;
@@ -3053,6 +3060,7 @@ static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *la
       self->name_roles->ranks.seed = self->scanner_states.seed;
       self->name_roles->scopes.seed = self->scanner_states.seed;
       self->name_roles->scope_pairs.seed = self->scanner_states.seed;
+      self->name_roles->projection_keys.seed = self->scanner_states.seed;
     }
     self->tree_pool.role_store = &self->name_roles->ranks;
   }
@@ -3073,10 +3081,24 @@ static void ts_parser__delete_name_roles(TSParser *self) {
     array_delete(&self->name_roles->scope_pairs.buckets);
     array_delete(&self->name_roles->pair_results);
     array_delete(&self->name_roles->scope_join_path);
+    array_delete(&self->name_roles->projection_keys.bytes);
+    array_delete(&self->name_roles->projection_keys.entries);
+    array_delete(&self->name_roles->projection_keys.buckets);
+    array_delete(&self->name_roles->projection_results);
     array_delete(&self->name_roles->projections);
     array_delete(&self->name_roles->projected_children);
     ts_free(self->name_roles);
   }
+}
+
+static void ts_parser__clear_projections(TSParser *self) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  if (!workspace || !workspace->projection_results.size) return;
+  for (uint32_t i = 0; i < workspace->projection_results.size; i++) {
+    wb_ts_subtree_release(&self->tree_pool, array_get(&workspace->projection_results, i)->tree);
+  }
+  array_clear(&workspace->projection_results);
+  scanner_state_table_reset(&workspace->projection_keys);
 }
 
 static void ts_parser__reset_name_roles(TSParser *self) {
@@ -3266,6 +3288,7 @@ void wb_ts_parser_reset(TSParser *self) {
     wb_ts_subtree_release(&self->tree_pool, self->finished_tree);
     self->finished_tree = NULL_SUBTREE;
   }
+  ts_parser__clear_projections(self);
   wb_ts_subtree_pool_clear(&self->tree_pool);
   scanner_state_table_reset(&self->scanner_states);
   ts_parser__reset_name_roles(self);
@@ -3389,6 +3412,7 @@ TSTree *wb_ts_parser_parse(
   } while (version_count != 0);
 
 balance:
+  ts_parser__clear_projections(self);
   ts_assert(self->finished_tree.ptr);
   if (!ts_parser__balance_subtree(self)) {
     if (self->exceeded_max_operations) goto exit;
