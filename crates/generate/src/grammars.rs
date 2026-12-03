@@ -328,6 +328,11 @@ pub struct SyntaxGrammar {
 }
 
 impl SyntaxGrammar {
+    #[must_use]
+    pub fn conflict_owner(&self, symbol: Symbol) -> Symbol {
+        self.conflict_owners.get(&symbol).copied().unwrap_or(symbol)
+    }
+
     pub fn supertype_alias(&self, symbol: Symbol, aliases: &AliasMap) -> Option<Symbol> {
         if !self.supertype_symbols.contains(&symbol) {
             return None;
