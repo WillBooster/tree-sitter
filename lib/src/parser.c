@@ -1699,8 +1699,15 @@ static void ts_parser__push_reduced_node(
   StackVersion slice_version,
   TSSymbol symbol,
   MutableSubtree parent,
-  bool is_extra
+  bool is_extra,
+  bool can_bind_names
 );
+
+typedef enum {
+  ReductionSingleAction,
+  ReductionMultipleActions,
+  ReductionWithoutLookahead,
+} ReductionContext;
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
                                        TSRoleRank rank,const uint16_t *roles) {
@@ -1716,14 +1723,14 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
   if (roles) ts_name_roles_rank_reduction(self,version,parent,roles);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, rank);
-  ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra);
+  ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra, true);
   return true;
 }
 
 // code-gauge-allow functionParameterCount -- the parse loop passes every property of the reduction action
 static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSymbol symbol, uint32_t count,
-                                      TSRoleRank dynamic_precedence, uint16_t production_id, bool is_fragile,
-                                      bool is_extra,const uint16_t *roles) {
+                                      TSRoleRank dynamic_precedence, uint16_t production_id, ReductionContext context,
+                                      bool is_extra, const uint16_t *roles) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
   ReduceAction action = {
     .count = count,
@@ -1731,7 +1738,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     .production_id = production_id,
     .is_extra = is_extra,
   };
-  if (!is_fragile && ts_parser__reduce_in_place(self, version, action, dynamic_precedence,roles)) {
+  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence, roles)) {
     return version;
   }
 
@@ -1757,7 +1764,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, dynamic_precedence);
-    ts_parser__push_reduced_node(self, slice_version, symbol, parent, is_extra);
+    ts_parser__push_reduced_node(self, slice_version, symbol, parent, is_extra, context != ReductionWithoutLookahead);
 
     for (StackVersion j = 0; j < slice_version; j++) {
       if (j != version && wb_ts_stack_merge(self->stack, j, slice_version)) {
@@ -1835,7 +1842,8 @@ static void ts_parser__push_reduced_node(
   StackVersion slice_version,
   TSSymbol symbol,
   MutableSubtree parent,
-  bool is_extra
+  bool is_extra,
+  bool can_bind_names
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
@@ -1850,7 +1858,7 @@ static void ts_parser__push_reduced_node(
 
   if (TS_UNLIKELY(self->tree_pool.role_store)) {
     const uint16_t *op=name_role_ops(self->language,symbol);
-    if (op) ts_name_roles_reduce(self,slice_version,parent,op);
+    if (op) ts_name_roles_reduce(self, slice_version, parent, op, can_bind_names);
   }
   wb_ts_stack_push(self->stack, slice_version, ts_subtree_from_mut(parent), next_state);
   for (uint32_t j = 0; j < self->trailing_extras.size; j++) {
@@ -2048,7 +2056,7 @@ static bool ts_parser__do_all_potential_reductions(
       reduction_version = ts_parser__reduce(
         self, version, action.symbol, action.count,
         action.dynamic_precedence, action.production_id,
-        true, action.is_extra, NULL
+        lookahead_symbol ? ReductionMultipleActions : ReductionWithoutLookahead, action.is_extra, NULL
       );
     }
 
@@ -2742,12 +2750,12 @@ static bool ts_parser__advance(
 
         case TSParseActionTypeReduce:
         case TSParseActionTypeReduceExtra: {
-          bool is_fragile = table_entry.action_count > 1;
+          ReductionContext context = table_entry.action_count > 1 ? ReductionMultipleActions : ReductionSingleAction;
           bool is_extra = action.type == TSParseActionTypeReduceExtra;
           LOG("reduce sym:%s, child_count:%u, state:%u", SYM_NAME(action.reduce.symbol), action.reduce.child_count, state);
           StackVersion reduction_version = ts_parser__reduce(
             self, version, action.reduce.symbol, action.reduce.child_count,
-            action.reduce.dynamic_precedence,action.reduce.production_id,is_fragile,is_extra,
+            action.reduce.dynamic_precedence, action.reduce.production_id, context, is_extra,
             !is_extra && action.reduce.child_count==1 ? roles : NULL);
           did_reduce = true;
           if (reduction_version != STACK_VERSION_NONE) {
