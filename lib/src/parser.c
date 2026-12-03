@@ -1713,7 +1713,7 @@ typedef enum {
 } ReductionContext;
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
-                                       TSRoleRank rank,const uint16_t *roles) {
+                                       TSRoleRank rank) {
   uint32_t child_count;
   SubtreeHeapData *data = wb_ts_stack_pop_count_in_place(
     self->stack, version, action.count, &child_count, &self->trailing_extras
@@ -1723,7 +1723,6 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
   ts_parser__confirm_incorporated_recovery(self, version, &children, true);
   MutableSubtree parent = wb_ts_subtree_finish_node(&self->tree_pool, data, action.symbol, child_count,
                                                     action.production_id, self->language);
-  if (roles) ts_name_roles_rank_reduction(self,version,parent,roles);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, rank);
   ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra, true);
@@ -1741,7 +1740,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     .production_id = production_id,
     .is_extra = is_extra,
   };
-  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence, roles)) {
+  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence)) {
     return version;
   }
 
