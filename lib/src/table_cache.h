@@ -19,6 +19,8 @@ typedef struct {
   // Keeping the epoch in the parser lets the slot allocation fit a 16 KiB size class.
   uint64_t *slots;
   uint16_t epoch;
+  // Decodes the entries of the parser's current language; it stays with the parser when caches are swapped.
+  ActionLayout layout;
 } TableCache;
 
 // Called whenever the language changes, so that no slot stored for another language matches.
@@ -63,7 +65,7 @@ static inline void ts_table_cache_entry(
     return;
   }
   uint16_t cell = ts_table_cache_lookup(self, language, state, symbol, false);
-  ts_language_decode_entry(language, cell, result);
+  ts_language_decode_entry(language, self.layout, cell, result);
 }
 
 static inline bool ts_table_cache_has_actions(
@@ -86,7 +88,7 @@ static inline TSStateId ts_table_cache_next_state(
   TableEntry entry;
   ts_table_cache_entry(self, language, state, symbol, &entry);
   if (entry.action_count == 0) return 0;
-  TSParseAction action = ts_language_parse_action(language, entry.actions[entry.action_count - 1]);
+  TSParseAction action = ts_language_parse_action(language, self.layout, entry.actions[entry.action_count - 1]);
   if (action.type != TSParseActionTypeShift) return 0;
   return action.shift.extra ? state : action.shift.state;
 }
