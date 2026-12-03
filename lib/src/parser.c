@@ -1867,7 +1867,7 @@ static void ts_parser__push_reduced_node(
   if (TS_UNLIKELY(self->tree_pool.role_store)) {
     const uint16_t *op=name_role_ops(self->language,symbol);
     if (op) ts_name_roles_reduce(self, slice_version, parent, op, can_bind_names);
-    if (extra_context_id) name_scope_exchange_handoff(self, slice_version, extra_context.handoff);
+    if (extra_context.handoff.scope) name_scope_exchange_handoff(self, slice_version, extra_context.handoff);
   }
   wb_ts_stack_push(self->stack, slice_version, ts_subtree_from_mut(parent), next_state);
   for (uint32_t j = 0; j < self->trailing_extras.size; j++) {

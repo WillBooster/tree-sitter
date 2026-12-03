@@ -45,6 +45,9 @@ static NameHandoff name_scope_exchange_handoff(TSParser *self, StackVersion vers
   if (!(*id & NAME_SCOPE_PENDING) && !incoming.scope) return (NameHandoff){0};
   NameScope scope = name_scope_load(self, *id);
   NameHandoff outgoing = {scope.pending_scope, scope.pending};
+  if (incoming.scope && incoming.scope == outgoing.scope) {
+    incoming.names = name_map_merge(&self->name_roles->maps, incoming.names, outgoing.names, NameMapOverlay);
+  }
   scope.pending_scope = incoming.scope;
   scope.pending = incoming.names;
   *id = name_scope_save(self, scope);
