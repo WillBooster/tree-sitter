@@ -1371,6 +1371,7 @@ static bool ts_parser__token_shift_reduces_on(TSParser *self, TSStateId state, T
   return false;
 }
 
+// code-gauge-allow functionParameterCount -- callers pass the position and scanner state they already read to key the token cache
 TS_ALWAYS_INLINE LookaheadToken ts_parser__get_cached_token(
   TSParser *self,
   StackVersion version,
