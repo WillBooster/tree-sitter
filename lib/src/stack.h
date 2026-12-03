@@ -29,7 +29,7 @@ typedef struct {
 typedef Array(StackSummaryEntry) StackSummary;
 
 // Create a stack.
-typedef uint32_t (*StackNameRoleJoin)(void *,uint32_t,uint32_t);
+typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, bool);
 Stack *wb_ts_stack_new(SubtreePool *subtree_pool,void *payload,StackNameRoleJoin join_name_roles);
 
 // Release the memory reserved for a given stack.

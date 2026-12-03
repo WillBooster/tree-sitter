@@ -1316,21 +1316,49 @@ static int stack__preferred_completed_role_path(const Stack *stack, const StackH
   return stack__compare_completed_links(stack->subtree_pool, x, y);
 }
 
+static bool stack__same_parse_state(const StackHead *head1, const StackHead *head2) {
+  return
+    head1->status == StackStatusActive &&
+    head2->status == StackStatusActive &&
+    head1->node->state == head2->node->state &&
+    head1->node->after_extra == head2->node->after_extra &&
+    head1->node->position.bytes == head2->node->position.bytes &&
+    head1->node->error_cost == head2->node->error_cost &&
+    head1->scanner_state_id == head2->scanner_state_id &&
+    head1->extra_context_id == head2->extra_context_id;
+}
+
+typedef struct {
+  uint32_t role_context;
+  int preferred;
+} StackMerge;
+
+static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge) {
+  if (!stack__same_parse_state(head1, head2)) return false;
+  *merge = (StackMerge){.role_context = head1->name_role_context_id};
+  if (merge->role_context == head2->name_role_context_id) return true;
+  merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
+  return merge->preferred || self->join_name_roles(
+    self->name_role_payload, &merge->role_context, head2->name_role_context_id, !head1->node->error_cost
+  );
+}
+
+bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
+  StackMerge merge;
+  return stack__prepare_merge(self, array_get(&self->heads, version1), array_get(&self->heads, version2), &merge);
+}
+
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
-  if (!wb_ts_stack_can_merge(self,version1,version2)) return false;
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
-  if (head1->name_role_context_id != head2->name_role_context_id) {
-    int preferred = stack__preferred_completed_role_path(self, head1, head2);
-    if (preferred) {
-      if (preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
-      wb_ts_stack_remove_version(self, version2);
-      return true;
-    }
-    head1->name_role_context_id = self->join_name_roles(
-      self->name_role_payload, head1->name_role_context_id, head2->name_role_context_id
-    );
+  StackMerge merge;
+  if (!stack__prepare_merge(self, head1, head2, &merge)) return false;
+  if (merge.preferred) {
+    if (merge.preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
+    wb_ts_stack_remove_version(self, version2);
+    return true;
   }
+  head1->name_role_context_id = merge.role_context;
   stack_node_expand_extra_groups(self, head1->node);
   stack_node_expand_extra_groups(self, head2->node);
   if (!head2->unconfirmed_recovery) head1->unconfirmed_recovery = 0;
@@ -1343,20 +1371,6 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   }
   wb_ts_stack_remove_version(self, version2);
   return true;
-}
-
-bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
-  StackHead *head1 = array_get(&self->heads, version1);
-  StackHead *head2 = array_get(&self->heads, version2);
-  return
-    head1->status == StackStatusActive &&
-    head2->status == StackStatusActive &&
-    head1->node->state == head2->node->state &&
-    head1->node->after_extra == head2->node->after_extra &&
-    head1->node->position.bytes == head2->node->position.bytes &&
-    head1->node->error_cost == head2->node->error_cost &&
-    head1->scanner_state_id == head2->scanner_state_id &&
-    head1->extra_context_id == head2->extra_context_id;
 }
 
 void wb_ts_stack_halt(Stack *self, StackVersion version) {

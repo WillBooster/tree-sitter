@@ -106,6 +106,7 @@ typedef struct {
 
 typedef struct {
   uint32_t parent;
+  uint32_t opening_byte;
   uint32_t names;
   uint32_t locals;
   uint32_t entry_names;

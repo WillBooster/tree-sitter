@@ -4,6 +4,8 @@
 #include "./name_role_table.h"
 
 #define NAME_SCOPE_PENDING ((uint32_t)1 << 31)
+// A pending scope always has a nonzero table index in its remaining bits.
+#define NAME_SCOPE_INCOMPATIBLE NAME_SCOPE_PENDING
 
 static uint32_t name_role_intern(TSParser *self, const void *data, uint32_t size) {
   return scanner_state_table_intern(&self->scanner_states, data, size);
@@ -40,8 +42,12 @@ typedef struct {
   uint32_t names;
 } NameHandoff;
 
-static NameScope name_scope_agreement(NameMapPool *maps, NameScope x, NameScope y, uint32_t parent) {
+static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_t parent) {
+  if (parent == NAME_SCOPE_INCOMPATIBLE) return parent;
+  NameScope x = name_scope_load(self, pair.left), y = name_scope_load(self, pair.right);
+  NameMapPool *maps = &self->name_roles->maps;
   NameScope joined = {
+    .opening_byte = x.opening_byte == y.opening_byte ? x.opening_byte : 0,
     .parent = parent,
     .scope = x.scope,
     .closing_destination = x.closing_destination == y.closing_destination ? x.closing_destination : 0,
@@ -64,12 +70,15 @@ static NameScope name_scope_agreement(NameMapPool *maps, NameScope x, NameScope 
     joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapLocalAlternatives);
     joined.pending_scope = x.pending_scope;
   }
-  return joined;
+  if (!memcmp(&joined, &x, sizeof(x))) return pair.left;
+  if (!memcmp(&joined, &y, sizeof(y))) return pair.right;
+  return name_scope_save(self, joined);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
-static uint32_t ts_name_roles_join(void *payload, uint32_t a, uint32_t b) {
+static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool require_same_scopes) {
+  uint32_t a = *left;
   TSParser *self = payload;
   array_clear(&self->name_roles->scope_join_path);
   uint32_t parent;
@@ -80,7 +89,7 @@ static uint32_t ts_name_roles_join(void *payload, uint32_t a, uint32_t b) {
       parent = a;
       break;
     }
-    uint32_t pair[2] = {a < b ? a : b, a < b ? b : a};
+    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, require_same_scopes};
     uint32_t index =
       scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
     if (index < workspace->pair_results.size) {
@@ -93,9 +102,10 @@ static uint32_t ts_name_roles_join(void *payload, uint32_t a, uint32_t b) {
       array_push(&workspace->pair_results, UINT32_MAX);
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
-    if (x.scope != y.scope) {
-      parent = name_scope_save(self, (NameScope){.invalidated = name_map_merge(
-                                                   &workspace->maps, x.invalidated, y.invalidated, NameMapOverlay)});
+    if (x.scope != y.scope || (require_same_scopes && x.opening_byte != y.opening_byte)) {
+      parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
+        .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
+      });
       *array_get(&workspace->pair_results, index) = parent;
       break;
     }
@@ -105,18 +115,12 @@ static uint32_t ts_name_roles_join(void *payload, uint32_t a, uint32_t b) {
   }
   while (workspace->scope_join_path.size) {
     ScopeJoinStep pair = array_pop(&workspace->scope_join_path);
-    NameScope x = name_scope_load(self, pair.left), y = name_scope_load(self, pair.right);
-    NameScope joined = name_scope_agreement(&workspace->maps, x, y, parent);
-    if (!memcmp(&joined, &x, sizeof(x))) {
-      parent = pair.left;
-    } else if (!memcmp(&joined, &y, sizeof(y))) {
-      parent = pair.right;
-    } else {
-      parent = name_scope_save(self, joined);
-    }
+    parent = name_scope_agreement(self, pair, parent);
     *array_get(&workspace->pair_results, pair.index) = parent;
   }
-  return parent;
+  if (parent == NAME_SCOPE_INCOMPATIBLE) return false;
+  *left = parent;
+  return true;
 }
 
 static uint32_t name_role_key(TSParser *self, Length start, uint32_t size, bool create) {
@@ -233,6 +237,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
   *scope = (NameScope){
     .parent = name_scope_save(self, *scope),
+    .opening_byte = wb_ts_stack_position(self->stack, version).bytes,
     .scope = kind,
     .choice = choice,
     .transparent = expose,

@@ -14,6 +14,7 @@ export default grammar({
     ],
     scopes: [
       {open: '{', owner: 'block'},
+      {open: 'when', owner: 'when_statement'},
       {open: 'branch_if', otherwise: ['branch_else'], close: 'branch_end'},
       {open: 'else', close: '_else_arm'},
       {open: 'if', close: '_then_arm', nextScope: '{'},
@@ -29,11 +30,12 @@ export default grammar({
     ],
   },
   extras: $ => [/\s/, $.comment, $.directive],
-  conflicts: $ => [[$._type_use, $.value_use]],
+  conflicts: $ => [[$._type_use, $.value_use], [$.when_statement]],
   rules: {
     document: $ => repeat($._item),
-    _item: $ => choice($.export_directive, $.branch_if, $.branch_else, $.branch_end, $.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
+    _item: $ => choice($.when_statement, $.export_directive, $.branch_if, $.branch_else, $.branch_end, $.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
                        $.block, alias($.object, $.block), $.private_group, $.branches, $.fenced_block, $.conditional, $.declaration, $.call, $.function),
+    when_statement: $ => seq('when', $._item, optional(seq('otherwise_when', $._item))),
     branches: $ => seq($._then_arm, $._else_arm),
     _then_arm: $ => seq('if', repeat($._item)),
     _else_arm: $ => seq('else', repeat($._item), 'endif'),
