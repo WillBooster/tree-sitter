@@ -1597,16 +1597,23 @@ static bool ts_parser__select_children(
   );
 }
 
+#include "./name_roles.h"
+
 typedef struct {
   uint32_t parent;
   uint32_t caller;
+  NameHandoff handoff;
 } ExtraContext;
 
 // Intern nested caller states with the immutable scanner snapshots so GLR versions
 // with the same enclosing lexical context keep a common identity.
 static void ts_parser__enter_extra(TSParser *self, StackVersion version, TSStateId caller) {
-  ExtraContext context = {wb_ts_stack_extra_context(self->stack, version), caller};
-  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, sizeof(context));
+  ExtraContext context = {.parent = wb_ts_stack_extra_context(self->stack, version), .caller = caller};
+  if (TS_UNLIKELY(self->tree_pool.role_store)) {
+    context.handoff = name_scope_exchange_handoff(self, version, (NameHandoff){0});
+  }
+  uint32_t size = context.handoff.scope ? sizeof(context) : offsetof(ExtraContext, handoff);
+  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, size);
   wb_ts_stack_set_extra_context(self->stack, version, id);
 }
 
@@ -1615,13 +1622,11 @@ static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
   if (id) {
     uint32_t size;
     const char *bytes = scanner_state_table_get(&self->scanner_states, id, &size);
-    ts_assert(size == sizeof(context));
-    memcpy(&context, bytes, sizeof(context));
+    ts_assert(size == offsetof(ExtraContext, handoff) || size == sizeof(context));
+    memcpy(&context, bytes, size);
   }
   return context;
 }
-
-#include "./name_roles.h"
 
 TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank) {
   TSRoleTuple tuple;
@@ -1848,10 +1853,12 @@ static void ts_parser__push_reduced_node(
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
+  uint32_t extra_context_id = is_extra ? wb_ts_stack_extra_context(self->stack, slice_version) : 0;
+  ExtraContext extra_context = {0};
   if (is_extra) {
-    if (self->table_cache.layout.extra_returns) {
-      uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
-      wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
+    if (extra_context_id) {
+      extra_context = ts_parser__extra_context(self, extra_context_id);
+      wb_ts_stack_set_extra_context(self->stack, slice_version, extra_context.parent);
     }
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
@@ -1860,6 +1867,7 @@ static void ts_parser__push_reduced_node(
   if (TS_UNLIKELY(self->tree_pool.role_store)) {
     const uint16_t *op=name_role_ops(self->language,symbol);
     if (op) ts_name_roles_reduce(self, slice_version, parent, op, can_bind_names);
+    if (extra_context_id) name_scope_exchange_handoff(self, slice_version, extra_context.handoff);
   }
   wb_ts_stack_push(self->stack, slice_version, ts_subtree_from_mut(parent), next_state);
   for (uint32_t j = 0; j < self->trailing_extras.size; j++) {

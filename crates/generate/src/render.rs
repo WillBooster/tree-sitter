@@ -2469,7 +2469,9 @@ impl Generator {
             ParseAction::Shift {
                 state,
                 starts_extra: true,
-            } if self.track_extra_callers => format!("SHIFT_EXTRA_START({state})"),
+            } if self.track_extra_callers || self.name_roles.is_some() => {
+                format!("SHIFT_EXTRA_START({state})")
+            }
             ParseAction::Shift { state, .. } => format!("SHIFT({state})"),
             ParseAction::Reduce {
                 symbol,

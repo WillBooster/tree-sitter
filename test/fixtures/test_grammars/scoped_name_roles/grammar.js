@@ -68,7 +68,7 @@ export default grammar({
     type_argument: () => choice('i', '!'),
     value_argument: $ => prec.dynamic(9, choice('i', '?', $._word)),
     directive: $ => seq('@', 'directive', $._parameter, ';'),
-    comment: () => /\/\*[^*]*\*\//,
+    comment: () => seq('/*', /[^*]+/, '*/'),
     _word: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
   },
 });
