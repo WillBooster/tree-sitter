@@ -133,7 +133,7 @@ impl NameRoles {
         rule_opening_tokens: &'a dyn Fn(usize) -> Option<BTreeSet<usize>>,
     ) -> Result<Vec<u16>, String> {
         let mut symbols = HashMap::<_, Vec<_>>::new();
-        for (id, &name) in names.iter().enumerate() {
+        for (id, &name) in names.iter().enumerate().skip(1) {
             symbols.entry(name).or_default().push(id);
         }
         let mut rules = HashMap::<_, Vec<_>>::new();
