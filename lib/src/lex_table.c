@@ -178,10 +178,14 @@ bool wb_ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_s
   return ts_lex_run_fallback(self, v, init);
 }
 
+// A run never crosses into the next included range, so only its start can be the start of a later range, where
+// `mark_end` places an empty token at the previous range's end; the general loop handles that position.
 static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self) {
   return self->current_position.bytes < self->utf8_fast_limit &&
     !self->has_decode_error &&
-    (uint32_t)self->data.lookahead < 0x80u;
+    (uint32_t)self->data.lookahead < 0x80u &&
+    (self->current_included_range_index == 0 ||
+     self->current_position.bytes != self->included_ranges[self->current_included_range_index].start_byte);
 }
 
 // Instantiated per state record layout so that the loop reads fixed offsets.

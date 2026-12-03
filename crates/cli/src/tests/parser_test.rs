@@ -5364,6 +5364,35 @@ fn test_parsing_with_multiple_included_ranges() {
 }
 
 #[test]
+fn test_empty_token_at_later_included_range_start_ends_at_previous_range_end() {
+    let source_code = "`EXCLUDED`   ";
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("nullable_regex_parts"))
+        .unwrap();
+    parser
+        .set_included_ranges(&[
+            Range {
+                start_byte: 0,
+                end_byte: 1,
+                start_point: Point::new(0, 0),
+                end_point: Point::new(0, 1),
+            },
+            Range {
+                start_byte: 9,
+                end_byte: 13,
+                start_point: Point::new(0, 9),
+                end_point: Point::new(0, 13),
+            },
+        ])
+        .unwrap();
+    let tree = parser.parse(source_code).unwrap();
+    let content = tree.root_node().child(1).unwrap();
+    assert_eq!(content.kind(), "raw_content");
+    assert_eq!(content.byte_range(), 1..1);
+}
+
+#[test]
 fn test_parsing_with_included_range_containing_mismatched_positions() {
     let source_code = "<div>test</div>{_ignore_this_part_}";
 
