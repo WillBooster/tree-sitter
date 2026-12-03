@@ -187,7 +187,6 @@ struct Generator {
     alias_sequence_count: usize,
     lex_mode_count: usize,
     uses_reserved_word_slices: bool,
-    external_state_stride: usize,
     profile: Option<GenerationProfile>,
     syntax_grammar: SyntaxGrammar,
     lexical_grammar: LexicalGrammar,
@@ -1343,38 +1342,9 @@ impl Generator {
         add_line!(self, "");
     }
 
+    // `bool` rows that scanners read in place. Packing them into bits saved about 2 KB for C and C++ but made every
+    // scanner call expand its row first, which cost up to 0.8% of all parse instructions.
     fn add_external_scanner_states_list(&mut self) {
-        let tokens = self.syntax_grammar.external_tokens.len();
-        let stride = tokens.div_ceil(8);
-        if u8::try_from(stride).is_ok()
-            && self.parse_table.external_lex_states.len() * (tokens - stride) > 128
-        {
-            self.external_state_stride = stride;
-            add_line!(
-                self,
-                "static const uint8_t ts_external_scanner_states[{}][{stride}] = {{",
-                self.parse_table.external_lex_states.len()
-            );
-            indent!(self);
-            for (i, state) in self.parse_table.external_lex_states.iter().enumerate() {
-                let mut bytes = vec![0u8; stride];
-                for token in state.iter() {
-                    bytes[token.index as usize / 8] |= 1 << (token.index as usize % 8);
-                }
-                add_line!(
-                    self,
-                    "[{i}] = {{ {} }},",
-                    bytes
-                        .iter()
-                        .map(u8::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-            }
-            dedent!(self);
-            add_line!(self, "}};");
-            return;
-        }
         add_line!(
             self,
             "static const bool ts_external_scanner_states[{}][EXTERNAL_TOKEN_COUNT] = {{",
@@ -2538,30 +2508,6 @@ impl Generator {
             }
             add_line!(self, "");
         }
-        if self.external_state_stride > 0 {
-            add_line!(
-                self,
-                "static bool ts_external_scanner_scan(void *payload, TSLexer *lexer, const bool *states) {{"
-            );
-            indent!(self);
-            // Expanding whole bytes costs a fraction of a per-token bit loop on every scan; the entries past
-            // EXTERNAL_TOKEN_COUNT take the row's padding bits, which scanners never read.
-            for stmt in [
-                "const uint8_t *bits = (const uint8_t *)states;",
-                "bool valid[(EXTERNAL_TOKEN_COUNT + 7) / 8 * 8];",
-                "for (unsigned i = 0; i < (EXTERNAL_TOKEN_COUNT + 7) / 8; i++) {",
-                "  uint8_t byte = bits[i];",
-                "  bool *v = valid + 8 * i;",
-                "  v[0] = byte & 1; v[1] = (byte >> 1) & 1; v[2] = (byte >> 2) & 1; v[3] = (byte >> 3) & 1;",
-                "  v[4] = (byte >> 4) & 1; v[5] = (byte >> 5) & 1; v[6] = (byte >> 6) & 1; v[7] = (byte >> 7) & 1;",
-                "}",
-            ] {
-                add_line!(self, "{stmt}");
-            }
-            add_line!(self, "return {name}_scan(payload, lexer, valid);");
-            dedent!(self);
-            add_line!(self, "}}");
-        }
     }
 
     fn add_language_table_fields(&mut self) {
@@ -2645,22 +2591,11 @@ impl Generator {
             add_line!(self, "ts_external_scanner_symbol_map,");
             add_line!(self, "{external_scanner_name}_create,");
             add_line!(self, "{external_scanner_name}_destroy,");
-            if self.external_state_stride > 0 {
-                add_line!(self, "ts_external_scanner_scan,");
-            } else {
-                add_line!(self, "{external_scanner_name}_scan,");
-            }
+            add_line!(self, "{external_scanner_name}_scan,");
             add_line!(self, "{external_scanner_name}_serialize,");
             add_line!(self, "{external_scanner_name}_deserialize,");
             dedent!(self);
             add_line!(self, "}},");
-        }
-        if self.external_state_stride > 0 {
-            add_line!(
-                self,
-                ".external_state_stride = {},",
-                self.external_state_stride
-            );
         }
         self.add_language_reserved_and_metadata_fields();
     }

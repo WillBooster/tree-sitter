@@ -28,19 +28,45 @@ extern "C" {
 typedef struct {
   const uint32_t *actions;
   uint32_t action_count;
-  bool is_reusable;
+  uint16_t cell;
 } TableEntry;
 
-static inline const uint32_t *ts_language_action_list(const TSLanguage *language, uint16_t cell) {
-  return language->parse_actions + (language->abi_version >= TS_WIDE_ACTION_ABI ? cell : cell & TS_PARSE_TABLE_ACTION_MASK);
+// Where a language's terminal cells and reductions keep their action offsets (see `parser.h`). The parser derives
+// it once per language: comparing ABI versions on every table lookup measurably slowed parsing.
+typedef struct {
+  uint16_t list_mask;
+  uint8_t record_shift;
+} ActionLayout;
+
+static inline ActionLayout ts_language_action_layout(const TSLanguage *language) {
+  bool wide = language->abi_version >= TS_WIDE_ACTION_ABI;
+  return (ActionLayout){
+    .list_mask = wide ? UINT16_MAX : TS_PARSE_TABLE_ACTION_MASK,
+    .record_shift = wide ? 4 : 8,
+  };
 }
 
-static inline void ts_language_decode_entry(const TSLanguage *language, uint16_t cell, TableEntry *entry) {
-  entry->actions = ts_language_action_list(language, cell);
+static inline const uint32_t *ts_language_action_list(const TSLanguage *language, ActionLayout layout, uint16_t cell) {
+  return language->parse_actions + (cell & layout.list_mask);
+}
+
+static inline void ts_language_decode_entry(
+  const TSLanguage *language,
+  ActionLayout layout,
+  uint16_t cell,
+  TableEntry *entry
+) {
+  entry->actions = ts_language_action_list(language, layout, cell);
   entry->action_count = *entry->actions >> TS_PARSE_ACTION_COUNT_SHIFT;
-  entry->is_reusable = language->abi_version >= TS_WIDE_ACTION_ABI
-    ? (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
-    : (cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
+  entry->cell = cell;
+}
+
+// Only token reuse reads this, so decoding it on every lookup would cost more than the ABI check here. An entry for
+// a symbol without terminal actions, such as `ts_builtin_sym_error`, has no action list.
+static inline bool ts_table_entry_is_reusable(const TSLanguage *language, const TableEntry *entry) {
+  return language->abi_version >= TS_WIDE_ACTION_ABI
+    ? entry->actions && (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
+    : (entry->cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
 }
 
 typedef enum {
@@ -162,10 +188,10 @@ static inline bool ts_packed_parse_action_is_reduce(uint32_t action) {
 }
 
 // Decode an action packed as `parser.h` describes.
-static inline TSParseAction ts_language_parse_action(const TSLanguage *self, uint32_t action) {
+static inline TSParseAction ts_language_parse_action(const TSLanguage *self, ActionLayout layout, uint32_t action) {
   TSParseAction result = {.type = action & TS_PARSE_ACTION_TYPE_MASK};
   if (ts_packed_parse_action_is_reduce(action)) {
-    const uint32_t *record = self->parse_actions + ((action & TS_PARSE_ACTION_MASK) >> (self->abi_version >= TS_WIDE_ACTION_ABI ? 4 : 8));
+    const uint32_t *record = self->parse_actions + ((action & TS_PARSE_ACTION_MASK) >> layout.record_shift);
     result.reduce.symbol = record[0] & 0xffff;
     result.reduce.child_count = (record[0] >> 16) & 0xff;
     result.reduce.dynamic_precedence = (int16_t)(record[1] & 0xffff);
@@ -303,7 +329,7 @@ static inline bool ts_lookahead_iterator__next(LookaheadIterator *self) {
     self->phase = LookaheadDone;
     return false;
   }
-  self->actions = ts_language_action_list(self->language, self->table_value);
+  self->actions = ts_language_action_list(self->language, ts_language_action_layout(self->language), self->table_value);
   self->action_count = *self->actions >> TS_PARSE_ACTION_COUNT_SHIFT;
   self->phase = LookaheadPositioned;
   return true;

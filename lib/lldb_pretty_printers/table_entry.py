@@ -1,9 +1,9 @@
 from lldb import SBValue
 
 # typedef struct {
-#   const TSParseAction *actions;
+#   const uint32_t *actions;
 #   uint32_t action_count;
-#   bool is_reusable;
+#   uint16_t cell;
 # } TableEntry;
 
 # TODO: Same inline issue as with `TSTreeSyntheticProvider`.
@@ -15,11 +15,11 @@ class TableEntrySyntheticProvider:
         self.update()
 
     def num_children(self) -> int:
-        # is_reusable, action_count, actions
+        # cell, action_count, actions
         return 2 + max(1, self.action_count.GetValueAsUnsigned())
 
     def get_child_index(self, name: str) -> int:
-        if name == "is_reusable":
+        if name == "cell":
             return 0
         elif name == "action_count":
             return 1
@@ -34,7 +34,7 @@ class TableEntrySyntheticProvider:
 
     def get_child_at_index(self, index: int) -> SBValue:
         if index == 0:
-            return self.is_reusable
+            return self.cell
         elif index == 1:
             return self.action_count
         else:
@@ -49,7 +49,7 @@ class TableEntrySyntheticProvider:
             return element
 
     def update(self):
-        self.is_reusable: SBValue = self.valobj.GetChildMemberWithName("is_reusable")
+        self.cell: SBValue = self.valobj.GetChildMemberWithName("cell")
         self.action_count: SBValue = self.valobj.GetChildMemberWithName("action_count")
         self.actions: SBValue = self.valobj.GetChildMemberWithName("actions")
 
