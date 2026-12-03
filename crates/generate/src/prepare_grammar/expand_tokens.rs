@@ -10,6 +10,7 @@ use crate::{
 };
 
 struct NfaBuilder {
+    case_insensitive_keywords: bool,
     nfa: Nfa,
     is_sep: bool,
     precedence_stack: Vec<i32>,
@@ -74,8 +75,10 @@ pub fn expand_tokens(
     pool: &mut RulePool,
     lexical_variables: &[LexicalToken],
     separator_roots: &[RuleId],
+    case_insensitive_keywords: bool,
 ) -> ExpandTokensResult<LexicalGrammar> {
     let mut builder = NfaBuilder {
+        case_insensitive_keywords,
         nfa: Nfa::new(),
         is_sep: true,
         precedence_stack: vec![0],
@@ -254,14 +257,7 @@ impl NfaBuilder {
                 self.expand_regex(&hir, next_state_id)
                     .map_err(ExpandRuleError::ExpandRegex)
             }
-            Rule::String(s) => {
-                let s = pool.resolve(s);
-                for c in s.chars().rev() {
-                    self.push_advance(CharacterSet::from_char(c), next_state_id);
-                    next_state_id = self.nfa.last_state_id();
-                }
-                Ok(!s.is_empty())
-            }
+            Rule::String(s) => Ok(self.expand_literal(pool.resolve(s), next_state_id)),
             Rule::Choice(range) => {
                 let elements = pool.child_slice(range);
                 let mut alternative_state_ids = Vec::with_capacity(elements.len());
@@ -332,6 +328,22 @@ impl NfaBuilder {
             // `NamedSymbol` is interned to `Sym` by intern_symbols
             Rule::NamedSymbol(_) => unreachable!(),
         }
+    }
+
+    fn expand_literal(&mut self, s: &str, mut next_state_id: u32) -> bool {
+        let fold = self.case_insensitive_keywords
+            && s.starts_with(|c: char| c.is_ascii_uppercase())
+            && s.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+        for c in s.chars().rev() {
+            let mut chars = CharacterSet::from_char(c);
+            if fold && c.is_ascii_uppercase() {
+                chars = chars.add_char(c.to_ascii_lowercase());
+            }
+            self.push_advance(chars, next_state_id);
+            next_state_id = self.nfa.last_state_id();
+        }
+        !s.is_empty()
     }
 
     fn expand_regex(&mut self, hir: &Hir, mut next_state_id: u32) -> ExpandRegexResult<bool> {
@@ -574,7 +586,7 @@ mod tests {
                 root,
             })
             .collect::<Vec<_>>();
-        let grammar = expand_tokens(&mut pool, &vars, &separators).unwrap();
+        let grammar = expand_tokens(&mut pool, &vars, &separators, false).unwrap();
         for &(input, expected) in examples {
             assert_eq!(simulate_nfa(&grammar, input), expected, "input {input}");
         }
@@ -1200,7 +1212,7 @@ mod tests {
             root,
         }];
         assert_eq!(
-            expand_tokens(&mut pool, &vars, &[]).unwrap_err(),
+            expand_tokens(&mut pool, &vars, &[], false).unwrap_err(),
             ExpandTokensError::Processing(ExpandTokensProcessingError {
                 rule: "tok".to_string(),
                 error: ExpandRuleError::ExpandRegex(ExpandRegexError::NonAsciiByteClass(

@@ -397,6 +397,19 @@ pub(super) fn assemble_syntax_grammar(
         .map(|(v, &kind)| SyntaxVariable { name: v.name, kind })
         .collect::<Vec<_>>();
 
+    let mut conflict_owners = FxHashMap::default();
+    if !g.conflict_owner_names.is_empty() {
+        let symbols: FxHashMap<_, _> = variables
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (v.name, Symbol::non_terminal(i)))
+            .collect();
+        for (name, owner) in g.conflict_owner_names {
+            if let (Some(&symbol), Some(&owner)) = (symbols.get(&name), symbols.get(&owner)) {
+                conflict_owners.insert(symbol, owner);
+            }
+        }
+    }
     let interner = g.pool.into_interner();
 
     (
@@ -405,6 +418,7 @@ pub(super) fn assemble_syntax_grammar(
             extra_symbols: meta.extra_symbols,
             external_only_extra_symbols: meta.external_only_extra_symbols,
             expected_conflicts: meta.conflicts,
+            conflict_owners,
             external_tokens: meta.external_tokens,
             supertype_symbols: meta.supertypes,
             variables_to_inline: meta.inline,

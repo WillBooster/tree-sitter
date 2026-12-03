@@ -1665,6 +1665,9 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
         symbols.extend(self.resolve_repetition_owners(repetitions));
+        for symbol in &mut symbols {
+            *symbol = self.syntax_grammar.conflict_owner(*symbol);
+        }
         symbols.sort_unstable();
         symbols.dedup();
         symbols
@@ -1738,9 +1741,9 @@ impl<'a> ParseTableBuilder<'a> {
             |entry: &PrecedenceEntry, precedence: Precedence, symbols: &[Symbol]| -> bool {
                 match entry {
                     PrecedenceEntry::Name(n) => precedence == Precedence::Name(*n),
-                    PrecedenceEntry::Symbol(n) => symbols
-                        .iter()
-                        .any(|s| &grammar.variables[s.index as usize].name == n),
+                    PrecedenceEntry::Symbol(n) => symbols.iter().any(|&s| {
+                        grammar.variables[grammar.conflict_owner(s).index as usize].name == *n
+                    }),
                 }
             };
 

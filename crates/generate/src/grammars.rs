@@ -35,12 +35,14 @@ pub enum PrecedenceEntry {
 #[derive(Default)]
 pub struct InputGrammar {
     pub pool: RulePool,
+    pub case_insensitive_keywords: bool,
     pub name: StrId,
     pub variables: Vec<Variable>,
     pub external_roots: Vec<RuleId>,
     pub extra_roots: Vec<RuleId>,
     pub reserved_sets: Vec<ReservedWordContext>,
     pub supertype_names: Vec<StrId>,
+    pub conflict_owner_names: FxHashMap<StrId, StrId>,
     pub conflict_names: Vec<Vec<StrId>>,
     pub inline_names: Vec<StrId>,
     pub mergeable_external_names: Vec<StrId>,
@@ -311,6 +313,7 @@ pub struct SyntaxGrammar {
     pub variables: Vec<SyntaxVariable>,
     pub extra_symbols: Vec<Symbol>,
     pub external_only_extra_symbols: Vec<Symbol>,
+    pub conflict_owners: FxHashMap<Symbol, Symbol>,
     pub expected_conflicts: Vec<Vec<Symbol>>,
     pub external_tokens: Vec<ExternalToken>,
     pub supertype_symbols: Vec<Symbol>,
@@ -325,6 +328,11 @@ pub struct SyntaxGrammar {
 }
 
 impl SyntaxGrammar {
+    #[must_use]
+    pub fn conflict_owner(&self, symbol: Symbol) -> Symbol {
+        self.conflict_owners.get(&symbol).copied().unwrap_or(symbol)
+    }
+
     pub fn supertype_alias(&self, symbol: Symbol, aliases: &AliasMap) -> Option<Symbol> {
         if !self.supertype_symbols.contains(&symbol) {
             return None;

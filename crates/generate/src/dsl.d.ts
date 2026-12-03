@@ -92,6 +92,9 @@ export interface Grammar<
    */
   name: string;
 
+  /** Match string literals of the form [A-Z][A-Z0-9_]* in either ASCII case. */
+  caseInsensitiveKeywords?: boolean;
+
   /** Mapping of grammar rule names to rule builder functions. */
   rules: Rules;
 
@@ -229,6 +232,7 @@ export type GrammarSchema<RuleName extends string> = {
     inline: string[];
     supertypes: string[];
     mergeable_externals?: string[];
+    case_insensitive_keywords?: boolean;
     word: string | undefined;
     reserved: Record<string, Rule[]>;
   };
@@ -236,6 +240,29 @@ export type GrammarSchema<RuleName extends string> = {
 
 /** Globals injected into grammar modules by the Tree-sitter CLI. */
 export interface DSL {
+  /**
+   * Spread into rules to define a separated list with nested conditional arms.
+   * Items and separators must form a legal list in every branch. allowEmpty
+   * permits arms to project to an empty list. Wrap the list reference in
+   * optional() to also accept physically empty input.
+   * The opener and elif rules include their conditions and line terminators.
+   */
+  conditionalList<Name extends string>(this: void, name: Name, options: {
+    item: RuleOrLiteral;
+    /** An item that must end the list in every arm where it appears. */
+    finalItem?: RuleOrLiteral;
+    separator: RuleOrLiteral;
+    open: RuleOrLiteral;
+    elif?: RuleOrLiteral;
+    else: RuleOrLiteral;
+    close: RuleOrLiteral;
+    allowEmpty?: boolean;
+    trailingSeparator?: boolean;
+    branchName?: string;
+    /** Rule used for conflict declarations and rule-based precedence. Defaults to the list name. */
+    conflictOwner?: string;
+  }): Record<Name, ($: GrammarSymbols<string>) => Rule>;
+
   RustRegex: new (pattern: string) => RustRegex;
 
   /**

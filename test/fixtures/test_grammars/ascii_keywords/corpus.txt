@@ -1,0 +1,20 @@
+==================
+Mixed case keywords, contextual names and Unicode identifiers
+==================
+sElEcT kEy.SeLeCt;
+SELECT ſelect.name;
+SELECT Key.name;
+select keyhole.key;
+---
+(source
+  (identifier)
+  (identifier) (identifier)
+  (identifier) (identifier)
+  (identifier) (identifier))
+
+==================
+A mixed-case reserved word cannot be an unquoted column name
+==================
+SELECT SeLeCt.name;
+---
+(source (ERROR (ERROR) (identifier)))

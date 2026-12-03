@@ -135,6 +135,7 @@ pub fn prepare_grammar(
         &mut g.pool,
         &ext_meta.lexical_variables,
         &ext_meta.separator_roots,
+        g.case_insensitive_keywords,
     )?;
     let nullable_tokens = lexical_grammar
         .variables
