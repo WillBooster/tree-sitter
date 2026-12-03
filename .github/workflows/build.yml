@@ -73,6 +73,26 @@ jobs:
         run: |
           cargo build --release --locked -p tree-sitter-cli --features wasm
           ./target/release/tree-sitter test --help | grep -q -- --wasm
+      - name: Check out the Ruby grammar with more than 65,535 unmerged states
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: WillBooster/tree-sitter-ruby
+          ref: 56c85a47f3ff83b3a12c44a90d63d71b9800326c
+          path: .tmp/ruby-grammar
+          persist-credentials: false
+      - name: Generate the Ruby parser and parse its corpus
+        if: matrix.os == 'ubuntu-24.04'
+        working-directory: .tmp/ruby-grammar
+        run: |
+          cli="$GITHUB_WORKSPACE/target/release/tree-sitter"
+          "$cli" generate src/grammar.json
+          cc -Os -Isrc -c src/parser.c -o "$RUNNER_TEMP/ruby-parser.o"
+          bytes=$(wc -c < "$RUNNER_TEMP/ruby-parser.o")
+          echo "Ruby parser object: $bytes bytes (4 MiB budget)"
+          test "$bytes" -le 4194304
+          "$cli" test -p .
+          "$cli" test -p . --wasm
   # code-gauge compiles the library for wasm32-wasip1 (Cloudflare Workers), and ultra-uni for Wasm as well.
   wasm:
     name: wasm (${{ matrix.target }})

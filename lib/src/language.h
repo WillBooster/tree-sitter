@@ -10,7 +10,9 @@ extern "C" {
 
 #define ts_builtin_sym_error_repeat (ts_builtin_sym_error - 1)
 
-// Each small state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
+// In block ABIs two 32-bit offsets locate the goto blocks and lookahead sets. Terminal blocks follow
+// these offsets. The sparse layout below applies to the other ABIs.
+// Each sparse state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
 // states start `small_parse_table`: per-nonterminal defaults, then a 64-state directory bitmap, then the
 // 32-bit map entries of non-empty goto rows. Bits 29-31 of a map entry identify its encoding: grouped (`0`),
 // descriptor (`SMALL_STATE_DESCRIPTOR_FLAG`), 64-bit bitmap (`SMALL_STATE_BITMAP_FLAG`), default-only goto
@@ -39,22 +41,27 @@ typedef struct {
   bool extra_returns;
 } ActionLayout;
 
-static inline bool ts_language_wide_actions(const TSLanguage *language) {
-  return language->abi_version == TS_NAME_ROLES_ABI ? (language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS) != 0
-                                                    : language->abi_version >= TS_WIDE_ACTION_ABI;
+static inline bool ts_language_uses_block_table(const TSLanguage *language) {
+  return language->abi_version == TS_NAME_ROLES_ABI
+    ? (language->flags & TS_LANGUAGE_FLAG_BLOCK_TABLE) != 0
+    : language->abi_version >= TS_BLOCK_TABLE_ABI;
 }
 
-static inline bool ts_language_extra_returns(const TSLanguage *language) {
-  return language->abi_version == TS_NAME_ROLES_ABI ? (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) != 0
-                                                    : language->abi_version >= TS_EXTRA_RETURN_ABI;
+static inline uint32_t ts_language_action_abi(const TSLanguage *language) {
+  if (language->abi_version == TS_NAME_ROLES_ABI) {
+    if (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) return TS_EXTRA_RETURN_ABI;
+    return language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS ? TS_WIDE_ACTION_ABI : TS_WIDE_ACTION_ABI-1;
+  }
+  return ts_language_uses_block_table(language) ? language->abi_version-3 : language->abi_version;
 }
 
 static inline ActionLayout ts_language_action_layout(const TSLanguage *language) {
-  bool wide = ts_language_wide_actions(language);
+  uint32_t action_abi = ts_language_action_abi(language);
+  bool wide = action_abi >= TS_WIDE_ACTION_ABI;
   return (ActionLayout){
     .list_mask = wide ? UINT16_MAX : TS_PARSE_TABLE_ACTION_MASK,
     .record_shift = wide ? 4 : 8,
-    .extra_returns = ts_language_extra_returns(language),
+    .extra_returns = action_abi >= TS_EXTRA_RETURN_ABI,
   };
 }
 
@@ -99,6 +106,7 @@ typedef struct {
   uint16_t group_count;
   const uint16_t *descriptor;
   bool is_small_state;
+  bool is_block_state;
   bool is_pair_state;
   bool is_bitmap_state;
   bool is_set_state;
@@ -113,8 +121,7 @@ typedef struct {
 // Languages with another ABI version may lay out `TSLanguage` differently after `abi_version`,
 // so accessors called before a parser accepts a language must check `ts_language_has_supported_abi` first.
 static inline bool ts_language_abi_version_is_supported(uint32_t abi_version) {
-  return (abi_version >= TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION && abi_version <= TS_EXTRA_RETURN_ABI) ||
-    abi_version == TS_NAME_ROLES_ABI;
+  return abi_version >= TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION && abi_version <= TREE_SITTER_LANGUAGE_VERSION;
 }
 
 static inline bool ts_language_has_supported_abi(const TSLanguage *self) {
@@ -241,6 +248,22 @@ static inline uint16_t ts_language_lex_mode_id(const TSLanguage *self, uint32_t 
     : ((const uint16_t *)self->lex_mode_ids)[state];
 }
 
+static inline uint16_t ts_language_block_lookup(
+  const uint16_t *table, uint32_t columns, TSStateId state, TSSymbol symbol
+) {
+  uint32_t column = table[symbol];
+  uint32_t levels = table[columns];
+  const uint16_t *descriptor = table + columns + 1;
+  uint32_t id = descriptor[5 * levels + state];
+  for (; levels; levels--, descriptor += 5) {
+    uint32_t width = descriptor[3];
+    uint32_t index = id * width + ((column >> descriptor[2]) & (width - 1));
+    const uint16_t *values = table + ts_language__small_offset(descriptor);
+    id = descriptor[4] ? ts_language__small_offset(values + 2 * index) : values[index];
+  }
+  return (uint16_t)id;
+}
+
 // Look up the terminal parse-table cell for `(state, symbol)`.
 static inline uint16_t ts_language_lookup(
   const TSLanguage *self,
@@ -249,6 +272,9 @@ static inline uint16_t ts_language_lookup(
 ) {
   if (symbol >= self->token_count) return 0;
   if (state >= self->large_state_count) {
+    if (ts_language_uses_block_table(self)) {
+      return ts_language_block_lookup(self->small_parse_table + 4, self->token_count, state - self->large_state_count, symbol);
+    }
     uint32_t index = self->small_parse_table_map[state - self->large_state_count];
     return ts_language_lookup_small_row(self, index, symbol);
   }
@@ -262,6 +288,11 @@ static inline TSStateId ts_language_lookup_goto(
   TSSymbol symbol
 ) {
   uint32_t nonterm_count = self->symbol_count - self->token_count;
+  if (ts_language_uses_block_table(self)) {
+    const uint16_t *table = self->small_parse_table + ts_language__small_offset(self->small_parse_table);
+    uint16_t target = ts_language_block_lookup(table, nonterm_count, state, symbol - self->token_count);
+    return target == UINT16_MAX ? state : target;
+  }
   const uint16_t *dir = &self->small_parse_table[nonterm_count];
   uint32_t block = state / 64u;
   const uint16_t *blk = &dir[block * 6u];
@@ -319,12 +350,22 @@ static inline LookaheadIterator ts_language_lookaheads(
   LookaheadIterator result = {
     .language = self,
     .is_small_state = state >= self->large_state_count,
+    .is_block_state = state >= self->large_state_count && ts_language_uses_block_table(self),
     .state = state,
     .phase = LookaheadFresh,
     .symbol = UINT16_MAX,
   };
   if (result.is_small_state) {
-    ts_lookahead_iterator__start_small_row(&result);
+    if (result.is_block_state) {
+      const uint16_t *sets = self->small_parse_table + ts_language__small_offset(self->small_parse_table + 2);
+      uint32_t words = (self->token_count + 15) / 16;
+      uint32_t id = sets[state - self->large_state_count];
+      result.set_data = sets + (self->state_count - self->large_state_count) + id * words;
+      result.group_end = result.set_data + words;
+      result.set_symbol = 0u - 16u;
+    } else {
+      ts_lookahead_iterator__start_small_row(&result);
+    }
   } else if (self->token_count > 0) {
     result.data = &self->parse_table[(uint32_t)state * self->token_count];
   }
@@ -349,7 +390,22 @@ static inline bool ts_lookahead_iterator__next(LookaheadIterator *self) {
   return true;
 }
 
+static inline bool ts_lookahead_iterator__next_block(LookaheadIterator *self) {
+  while (!self->set_bits) {
+    if (self->set_data == self->group_end) return false;
+    self->set_bits = *self->set_data++;
+    self->set_symbol += 16;
+  }
+  self->symbol = self->set_symbol + ts_language__trailing_zeros(self->set_bits);
+  self->set_bits &= self->set_bits - 1;
+  self->table_value = ts_language_lookup(self->language, self->state, self->symbol);
+  return true;
+}
+
 static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self) {
+  if (self->is_block_state) {
+    return ts_lookahead_iterator__next_block(self);
+  }
   if (self->descriptor) return ts_lookahead_iterator__next_described(self);
   if (self->is_set_state) return ts_lookahead_iterator__next_set(self);
   if (self->is_bitmap_state) return ts_lookahead_iterator__next_bitmap(self);

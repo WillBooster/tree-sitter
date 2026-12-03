@@ -542,7 +542,7 @@ bool wb_ts_language_name_roles_valid(const TSLanguage *language) {
     return true;
   }
   if (language->flags & ~(TS_LANGUAGE_FLAG_WASM | TS_LANGUAGE_FLAG_UNPARSEABLE |
-                          TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS)) return false;
+                          TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE)) return false;
   const uint16_t *words = language->name_roles;
   uint32_t length = language->name_role_word_count;
   uint32_t symbols = language->symbol_count + language->alias_count;

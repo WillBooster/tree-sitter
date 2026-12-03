@@ -624,7 +624,7 @@ unsafe extern "C" {
     pub fn ts_language_symbol_type(self_: *const TSLanguage, symbol: TSSymbol) -> TSSymbolType;
 }
 unsafe extern "C" {
-    #[doc = " Get the ABI version number for this language. The library loads only\n languages with ABI 0x5742000d through 0x57420010 and 0x57420014.\n\n See also [`ts_parser_set_language`]."]
+    #[doc = " Get the ABI version number for this language. The library loads only\n languages whose number is from [`TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION`]\n to [`TREE_SITTER_LANGUAGE_VERSION`].\n\n See also [`ts_parser_set_language`]."]
     #[link_name = "wb_ts_language_abi_version"]
     pub fn ts_language_abi_version(self_: *const TSLanguage) -> u32;
 }

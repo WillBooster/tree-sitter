@@ -1,3 +1,5 @@
+mod block_table;
+
 use std::{
     cmp,
     collections::{BTreeMap, BTreeSet},
@@ -186,6 +188,7 @@ struct Generator {
     large_state_count: usize,
     token_count: usize,
     wide_actions: bool,
+    uses_block_table: bool,
     track_extra_callers: bool,
     string_data_size: usize,
     /// The most common goto value of each nonterminal, by its position after the tokens.
@@ -1409,15 +1412,21 @@ impl Generator {
             }
             result => result?,
         }
-        let abi = if self.name_roles.is_some() {
-            LANGUAGE_VERSION
-        } else if !extra_returns.is_empty() {
+        let abi = if !extra_returns.is_empty() {
             0x5742_0010
         } else if self.wide_actions {
             0x5742_000f
         } else {
             0x5742_000e
         };
+        let abi = if self.name_roles.is_some() {
+            LANGUAGE_VERSION
+        } else if self.uses_block_table {
+            abi + 3
+        } else {
+            abi
+        };
+        debug_assert!(abi <= LANGUAGE_VERSION);
         add_line!(self, "#define LANGUAGE_VERSION {abi:#x}");
         Ok(())
     }
@@ -1520,6 +1529,18 @@ impl Generator {
             next_parse_action_list_index,
             &mut tables,
         )?;
+        self.uses_block_table = false;
+        if let Some(values) = self.block_table(
+            parse_table_entries,
+            next_parse_action_list_index,
+            tables.next_index + 2 * terminal_map.len(),
+        ) {
+            self.uses_block_table = true;
+            add_line!(self, "static const uint16_t ts_small_parse_table[] = {{");
+            self.add_small_parse_row(&SmallParseRow { index: 0, values });
+            add_line!(self, "}};\n");
+            return Ok(());
+        }
         let goto_map_words = non_empty_goto_states
             .into_iter()
             .flat_map(|state_id| {
@@ -2544,7 +2565,7 @@ impl Generator {
         if self.has_small_parse_table() {
             add_line!(self, ".small_parse_table = ts_small_parse_table,");
         }
-        if self.large_state_count < self.parse_table.states.len() {
+        if !self.uses_block_table && self.large_state_count < self.parse_table.states.len() {
             add_line!(self, ".small_parse_table_map = ts_small_parse_table_map,");
         }
         add_line!(self, ".parse_actions = ts_parse_actions,");

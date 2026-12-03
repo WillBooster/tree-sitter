@@ -113,7 +113,12 @@ impl Generator {
             } else {
                 "0"
             };
-            add_line!(self, ".flags = {flags},");
+            let block = if self.uses_block_table {
+                " | TS_LANGUAGE_FLAG_BLOCK_TABLE"
+            } else {
+                ""
+            };
+            add_line!(self, ".flags = {flags}{block},");
             add_line!(self, ".name_roles = ts_name_roles,");
             add_line!(
                 self,

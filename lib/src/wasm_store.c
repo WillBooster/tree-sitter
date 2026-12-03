@@ -13,6 +13,7 @@
 #include "./lexer.h"
 #include "./wasm-stdlib/external_scanner_stdlib.h"
 #include "./wasm_store.h"
+#include "./wasm_block_table.h"
 
 #include <string.h>
 #include <wasm.h>
@@ -615,6 +616,7 @@ static void *copy_unsized_static_array(
   int32_t start_address,
   const int32_t all_addresses[],
   size_t address_count,
+  size_t *copied_size,
   bool *ok
 ) {
   if (!*ok || start_address == 0) return NULL;
@@ -640,6 +642,7 @@ static void *copy_unsized_static_array(
   }
   void *result = ts_malloc(size);
   memcpy(result, &memory->data[start_address], size);
+  if (copied_size) *copied_size = size;
   return result;
 }
 
@@ -1604,7 +1607,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     wasm_error->kind = TSWasmErrorKindInstantiate;
     format(
       &wasm_error->message,
-      "incompatible language ABI version 0x%x; expected 0x%x through 0x57420010 or 0x%x",
+      "incompatible language ABI version 0x%x; expected 0x%x to 0x%x",
       abi_version,
       TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION,
       TREE_SITTER_LANGUAGE_VERSION
@@ -1621,7 +1624,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (abi_version == TS_NAME_ROLES_ABI &&
-      (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS))) {
+      (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE))) {
     goto invalid_language_memory;
   }
 
@@ -1669,6 +1672,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   };
   uint32_t address_count = array_len(addresses);
 
+  size_t action_bytes = 0;
   result = ts_calloc(1, sizeof(TSWasmLanguage));
   language = &result->language;
   *language = (TSLanguage) {
@@ -1690,7 +1694,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     .string_data_size = wasm_language.string_data_size,
     .keyword_capture_token = wasm_language.keyword_capture_token,
     .flags = TS_LANGUAGE_FLAG_WASM |
-      (wasm_language.flags & (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS)),
+      (wasm_language.flags & (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE)),
     .metadata = wasm_language.metadata,
     .parse_table = copy(
       &wasm_memory,
@@ -1703,6 +1707,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
       wasm_language.parse_actions,
       addresses,
       address_count,
+      &action_bytes,
       &valid_wasm_memory
     ),
     .string_data = copy(
@@ -1877,16 +1882,19 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (language->state_count > language->large_state_count || language->symbol_count > language->token_count) {
+    size_t bytes = 0;
     language->small_parse_table = copy_unsized_static_array(
       &wasm_memory,
       wasm_language.small_parse_table,
       addresses,
       address_count,
+      &bytes,
       &valid_wasm_memory
     );
     if (!valid_wasm_memory || !language->small_parse_table) goto invalid_language_memory;
+    if (ts_language_uses_block_table(language) && !valid_block_tables(language, bytes, action_bytes)) goto invalid_language_memory;
   }
-  if (language->state_count > language->large_state_count) {
+  if (!ts_language_uses_block_table(language) && language->state_count > language->large_state_count) {
     uint32_t small_state_count = wasm_language.state_count - wasm_language.large_state_count;
     language->small_parse_table_map = copy(
       &wasm_memory,

@@ -825,7 +825,8 @@ TSSymbolType wb_ts_language_symbol_type(const TSLanguage *self, TSSymbol symbol)
 
 /**
  * Get the ABI version number for this language. The library loads only
- * languages with ABI 0x5742000d through 0x57420010 and 0x57420014.
+ * languages whose number is from [`TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION`]
+ * to [`TREE_SITTER_LANGUAGE_VERSION`].
  *
  * See also [`wb_ts_parser_set_language`].
  */

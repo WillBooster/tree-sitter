@@ -466,9 +466,7 @@ impl Parser {
     #[doc(alias = "ts_parser_set_language")]
     pub fn set_language(&mut self, language: &Language) -> Result<(), LanguageError> {
         let version = language.abi_version();
-        if (MIN_COMPATIBLE_LANGUAGE_VERSION..=0x5742_0010).contains(&version)
-            || version == LANGUAGE_VERSION
-        {
+        if (MIN_COMPATIBLE_LANGUAGE_VERSION..=LANGUAGE_VERSION).contains(&version) {
             if !language.is_parseable() {
                 return Err(LanguageError::NotParseable);
             }
@@ -1825,7 +1823,7 @@ impl fmt::Display for LanguageError {
             Self::Version(version) => {
                 write!(
                     f,
-                    "Incompatible language version {version:#x}. Expected {MIN_COMPATIBLE_LANGUAGE_VERSION:#x} through 0x57420010 or {LANGUAGE_VERSION:#x}",
+                    "Incompatible language version {version:#x}. Expected {MIN_COMPATIBLE_LANGUAGE_VERSION:#x} to {LANGUAGE_VERSION:#x}",
                 )
             }
             Self::NotParseable => {
