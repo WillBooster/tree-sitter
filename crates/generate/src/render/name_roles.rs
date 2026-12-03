@@ -17,6 +17,12 @@ impl Generator {
                 .iter()
                 .map(|(_, name)| self.str_pool.resolve(*name))
                 .collect::<Vec<_>>();
+            let grammar_names = self
+                .parse_table
+                .symbols
+                .iter()
+                .map(|&symbol| self.str_pool.resolve(self.metadata_for_symbol(symbol).0))
+                .collect::<Vec<_>>();
             let fields = self
                 .field_names
                 .iter()
@@ -25,6 +31,7 @@ impl Generator {
             self.name_role_words = profile
                 .compile(
                     &names,
+                    &grammar_names,
                     &fields,
                     self.token_count,
                     self.parse_table.symbols.len(),

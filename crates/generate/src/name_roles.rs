@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NameRoles {
     identifiers: Vec<String>,
-    uses: BTreeMap<String, String>,
+    uses: BTreeMap<String, SymbolNames>,
     bindings: Vec<Binding>,
     #[serde(default)]
     scopes: Vec<Scope>,
@@ -26,7 +26,7 @@ struct Binding {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scope {
-    open: ScopeStart,
+    open: SymbolNames,
     close: String,
     #[serde(default)]
     reset: Vec<String>,
@@ -51,12 +51,12 @@ struct ScopeOwner {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
-enum ScopeStart {
+enum SymbolNames {
     One(String),
     Many(Vec<String>),
 }
 
-impl ScopeStart {
+impl SymbolNames {
     fn names(&self) -> &[String] {
         match self {
             Self::One(name) => std::slice::from_ref(name),
@@ -67,6 +67,7 @@ impl ScopeStart {
 
 struct ProfileCompiler<'a> {
     symbols: HashMap<&'a str, Vec<usize>>,
+    rules: HashMap<&'a str, Vec<usize>>,
     fields: &'a [&'a str],
     token_count: usize,
     symbol_count: usize,
@@ -84,6 +85,7 @@ impl NameRoles {
     pub fn compile<'a>(
         &'a self,
         names: &[&'a str],
+        grammar_names: &[&'a str],
         fields: &'a [&'a str],
         token_count: usize,
         symbol_count: usize,
@@ -92,8 +94,13 @@ impl NameRoles {
         for (id, &name) in names.iter().enumerate() {
             symbols.entry(name).or_default().push(id);
         }
+        let mut rules = HashMap::<_, Vec<_>>::new();
+        for (id, &name) in grammar_names.iter().enumerate().skip(token_count) {
+            rules.entry(name).or_default().push(id);
+        }
         let mut compiler = ProfileCompiler {
             symbols,
+            rules,
             fields,
             token_count,
             symbol_count,
@@ -103,12 +110,16 @@ impl NameRoles {
             scopes: HashMap::new(),
         };
         for name in &self.identifiers {
-            for id in compiler.ids(name)?.to_vec() {
+            let ids = compiler
+                .symbols
+                .get(name.as_str())
+                .ok_or_else(|| format!("unknown public name-role identifier '{name}'"))?;
+            for &id in ids {
                 compiler.tags[id] = 0x8000;
             }
         }
-        for (i, (role, symbol)) in self.uses.iter().enumerate() {
-            compiler.add_use(role, symbol, word(i + 1)?)?;
+        for (i, (role, symbols)) in self.uses.iter().enumerate() {
+            compiler.add_use(role, symbols.names(), word(i + 1)?)?;
         }
         for (i, scope) in self.scopes.iter().enumerate() {
             for name in scope.open.names() {
@@ -128,34 +139,39 @@ impl NameRoles {
 }
 
 impl<'a> ProfileCompiler<'a> {
-    fn ids(&self, name: &str) -> Result<&[usize], String> {
+    fn scope_ids(&self, name: &str) -> Result<&[usize], String> {
         self.symbols
             .get(name)
+            .or_else(|| self.rules.get(name))
             .map(Vec::as_slice)
             .ok_or_else(|| format!("unknown name-role symbol '{name}'"))
     }
 
-    fn add_use(&mut self, role: &'a str, symbol: &str, id: u16) -> Result<(), String> {
+    fn add_use(&mut self, role: &'a str, names: &[String], id: u16) -> Result<(), String> {
         if id >= 0x8000 {
             return Err("too many name roles".into());
         }
-        self.roles.insert(role, id);
-        let mut found = false;
-        let ids = self.ids(symbol)?.to_vec();
-        for index in ids {
-            if index < self.token_count || index >= self.symbol_count {
-                continue;
-            }
-            found = true;
-            if self.tags[index] & 0x7fff != 0 {
-                return Err(format!("multiple roles for '{symbol}'"));
-            }
-            self.tags[index] |= id;
+        if names.is_empty() {
+            return Err(format!("role '{role}' must name a use rule"));
         }
-        if !found {
-            return Err(format!("'{symbol}' must name a reducible rule"));
+        self.roles.insert(role, id);
+        for name in names {
+            for index in self.rule_ids(name)?.to_vec() {
+                let existing = self.tags[index] & 0x7fff;
+                if existing != 0 && existing != id {
+                    return Err(format!("multiple roles for '{name}'"));
+                }
+                self.tags[index] |= id;
+            }
         }
         Ok(())
+    }
+
+    fn rule_ids(&self, name: &str) -> Result<&[usize], String> {
+        self.rules
+            .get(name)
+            .map(Vec::as_slice)
+            .ok_or_else(|| format!("unknown name-role grammar rule '{name}'"))
     }
 
     fn add_scope(&mut self, scope: &'a Scope, id: u16) -> Result<(), String> {
@@ -229,7 +245,7 @@ impl<'a> ProfileCompiler<'a> {
     fn nonterminal_ids(&self, names: &[String]) -> Result<Vec<u16>, String> {
         let mut result = Vec::new();
         for name in names {
-            for &id in self.ids(name)? {
+            for &id in self.scope_ids(name)? {
                 if id >= self.token_count && id < self.symbol_count {
                     result.push(word(id)?);
                 }
@@ -259,7 +275,10 @@ impl<'a> ProfileCompiler<'a> {
         let next = self.destination(binding.next_scope.as_deref())?;
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
         let op = [7, role, next, self.field_selector(&binding.field)?];
-        self.emit(&binding.rule, &op, self.token_count..self.symbol_count)
+        for id in self.rule_ids(&binding.rule)?.to_vec() {
+            self.events[id].extend_from_slice(&op);
+        }
+        Ok(())
     }
 
     fn destination(&self, name: Option<&str>) -> Result<u16, String> {
@@ -298,7 +317,7 @@ impl<'a> ProfileCompiler<'a> {
         op: &[u16],
         range: std::ops::Range<usize>,
     ) -> Result<(), String> {
-        let ids = self.ids(name)?.to_vec();
+        let ids = self.scope_ids(name)?.to_vec();
         let mut emitted = false;
         for id in ids {
             if range.contains(&id) {
