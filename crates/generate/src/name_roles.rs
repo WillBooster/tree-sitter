@@ -75,6 +75,7 @@ struct ProfileCompiler<'a> {
     events: Vec<Vec<u16>>,
     roles: HashMap<&'a str, u16>,
     scopes: HashMap<&'a str, u16>,
+    owner_starts_with: &'a dyn Fn(usize, &[String]) -> bool,
 }
 
 fn word(value: usize) -> Result<u16, String> {
@@ -88,6 +89,7 @@ impl NameRoles {
         grammar_names: &[&'a str],
         fields: &'a [&'a str],
         token_count: usize,
+        owner_starts_with: &'a dyn Fn(usize, &[String]) -> bool,
     ) -> Result<Vec<u16>, String> {
         let mut symbols = HashMap::<_, Vec<_>>::new();
         for (id, &name) in names.iter().enumerate() {
@@ -106,6 +108,7 @@ impl NameRoles {
             events: vec![Vec::new(); names.len()],
             roles: HashMap::new(),
             scopes: HashMap::new(),
+            owner_starts_with,
         };
         for name in &self.identifiers {
             let ids = compiler
@@ -210,6 +213,11 @@ impl<'a> ProfileCompiler<'a> {
                 let rules = self.rule_ids(owner)?.to_vec();
                 op.push(word(rules.len())?);
                 for rule in rules {
+                    if !(self.owner_starts_with)(rule, scope.open.names()) {
+                        return Err(format!(
+                            "every production of scope owner '{owner}' must start with a configured opening token"
+                        ));
+                    }
                     op.push(word(rule)?);
                     self.events[rule].extend_from_slice(&[3, id]);
                 }

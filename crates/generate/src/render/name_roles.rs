@@ -29,10 +29,29 @@ impl Generator {
                 .map(|field| self.str_pool.resolve(*field))
                 .collect::<Vec<_>>();
             self.name_role_words = profile
-                .compile(&names, &grammar_names, &fields, self.token_count)
+                .compile(
+                    &names,
+                    &grammar_names,
+                    &fields,
+                    self.token_count,
+                    &|rule, opens| self.owner_starts_with(rule, opens, &names),
+                )
                 .map_err(RenderError::NameRoles)?;
         }
         Ok(())
+    }
+
+    fn owner_starts_with(&self, rule: usize, opens: &[String], names: &[&str]) -> bool {
+        let variable = self.parse_table.symbols[rule].index as usize;
+        self.syntax_grammar.variable_prod_ids(variable).all(|id| {
+            self.syntax_grammar
+                .production(id)
+                .first_symbol()
+                .and_then(|symbol| self.symbol_order.get(&symbol))
+                .is_some_and(|&index| {
+                    index < self.token_count && opens.iter().any(|open| open == names[index])
+                })
+        })
     }
 
     // code-gauge-allow functionNcss -- action-list offsets and their deduplicated role lists are emitted as one table
