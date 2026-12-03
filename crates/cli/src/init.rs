@@ -1043,7 +1043,12 @@ fn update_c_makefile(path: &Path, language_name: &str, opts: &GenerateOpts) -> R
 }
 
 fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
-    let contents = fs::read_to_string(path)?;
+    let target_name = format!("tree-sitter-{}", language_name.to_kebab_case());
+    let original = fs::read_to_string(path)?;
+    let uses_crlf = original
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'));
+    let contents = original.replace("\r\n", "\n");
     let generation_command = indoc! {r#"
         add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/src/parser.c"
                                   "${CMAKE_CURRENT_SOURCE_DIR}/src/grammar.json"
@@ -1057,14 +1062,11 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                            COMMENT "Generating parser.c")
         "#};
     let replaced_contents = contents
+        .replace("\n                            --abi=${TREE_SITTER_ABI_VERSION}", "")
         .replace("add_custom_target(test", "add_custom_target(ts-test")
         .replace(
-            "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\")",
-            "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\" REQUIRED)",
-        )
-        .replace(
             &formatdoc! {r#"
-            install(FILES bindings/c/tree-sitter-{language_name}.h
+            install(FILES bindings/c/{target_name}.h
                     DESTINATION "${{CMAKE_INSTALL_INCLUDEDIR}}/tree_sitter")
             "#},
             indoc! {r#"
@@ -1073,9 +1075,9 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
                     FILES_MATCHING PATTERN "*.h")
             "#}
         ).replace(
-            &format!("target_include_directories(tree-sitter-{language_name} PRIVATE src)"),
+            &format!("target_include_directories({target_name} PRIVATE src)"),
             &formatdoc! {"
-            target_include_directories(tree-sitter-{language_name}
+            target_include_directories({target_name}
                                        PRIVATE src
                                        INTERFACE $<BUILD_INTERFACE:${{CMAKE_CURRENT_SOURCE_DIR}}/bindings/c>
                                                  $<INSTALL_INTERFACE:${{CMAKE_INSTALL_INCLUDEDIR}}>)
@@ -1085,7 +1087,6 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
             add_custom_command(OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/src/parser.c"
                                DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/grammar.json"
                                COMMAND "${TREE_SITTER_CLI}" generate src/grammar.json
-                                        --abi=${TREE_SITTER_ABI_VERSION}
                                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                                COMMENT "Generating parser.c")
             "#},
@@ -1112,12 +1113,35 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
             generation_command
         )
         .replace(
-            "\n                            --abi=${TREE_SITTER_ABI_VERSION}",
-            "",
-        )
-        .replace(
             r#"SOVERSION "${TREE_SITTER_ABI_VERSION}.${PROJECT_VERSION_MAJOR}""#,
             r#"SOVERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}""#,
+        );
+    let find_cli = "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\")\n";
+    let required_find_cli =
+        "find_program(TREE_SITTER_CLI tree-sitter DOC \"Tree-sitter CLI\" REQUIRED)\n";
+    let template = CMAKELISTS_TXT_TEMPLATE;
+    let guarded_generation = format!(
+        "{}\n",
+        template[template.find("find_program(").unwrap()..template.find("add_library(").unwrap()]
+            .trim_end()
+    );
+    let guarded_test = &template[template.find("if(TREE_SITTER_CLI)\n").unwrap()..];
+    let replaced_contents = replaced_contents
+        .replace(
+            &format!("{required_find_cli}\n{generation_command}"),
+            &guarded_generation,
+        )
+        .replace(
+            &format!("{find_cli}\n{generation_command}"),
+            &guarded_generation,
+        )
+        .replace(
+            indoc! {r#"
+            add_custom_target(ts-test "${TREE_SITTER_CLI}" test
+                              WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                              COMMENT "tree-sitter test")
+            "#},
+            guarded_test,
         );
     // The default version in this block differs between the CLI versions that wrote it.
     let replaced_contents = Regex::new(indoc! {r#"
@@ -1133,6 +1157,11 @@ fn update_c_cmakelists(path: &Path, language_name: &str) -> Result<()> {
     .into_owned();
     if !replaced_contents.eq(&contents) {
         info!("Updating CMakeLists.txt");
+        let replaced_contents = if uses_crlf {
+            replaced_contents.replace('\n', "\r\n")
+        } else {
+            replaced_contents
+        };
         write_file(path, replaced_contents)?;
     }
     Ok(())
