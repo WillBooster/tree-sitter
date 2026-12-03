@@ -1703,7 +1703,7 @@ static void ts_parser__push_reduced_node(
   TSSymbol symbol,
   MutableSubtree parent,
   bool is_extra,
-  bool can_bind_names
+  bool has_lookahead
 );
 
 typedef enum {
@@ -1846,7 +1846,7 @@ static void ts_parser__push_reduced_node(
   TSSymbol symbol,
   MutableSubtree parent,
   bool is_extra,
-  bool can_bind_names
+  bool has_lookahead
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
@@ -1858,7 +1858,7 @@ static void ts_parser__push_reduced_node(
   } else if (TS_UNLIKELY(self->tree_pool.role_store)) {
     const uint16_t *op = name_role_ops(self->language, symbol);
     if (op && !wb_ts_stack_extra_context(self->stack, slice_version)) {
-      ts_name_roles_reduce(self, slice_version, parent, op, can_bind_names);
+      ts_name_roles_reduce(self, slice_version, parent, op, has_lookahead);
     }
   }
   wb_ts_stack_push(self->stack, slice_version, ts_subtree_from_mut(parent), next_state);

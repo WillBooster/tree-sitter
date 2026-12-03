@@ -451,7 +451,7 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
 }
 
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
-                                             const uint16_t *op, bool can_bind_names) {
+                                             const uint16_t *op, bool has_lookahead) {
   uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
   NameScope original = name_scope_load(self, *id);
   NameBinding binding = {.scope = original};
@@ -463,12 +463,12 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
     if (*op == NameRoleClose && op[1] == initial) {
       name_scope_close(self, &binding.scope, initial);
     }
-    if (ts_subtree_error_cost(tree.root)) continue;
+    if (!has_lookahead || ts_subtree_error_cost(tree.root)) continue;
     if (*op == NameRoleCaptureScope || *op == NameRolePublishScope) {
       name_transfer_scope(self, node, &binding.scope, op);
       continue;
     }
-    if (*op != NameRoleBind || !can_bind_names) continue;
+    if (*op != NameRoleBind) continue;
     binding.role = op[1] & NameRoleValueMask;
     binding.only_when_bound = (op[1] & NameRoleRequireBinding) != 0;
     binding.next = op[2];
