@@ -13,6 +13,8 @@ export default grammar({
     ],
     scopes: [
       {open: '{', close: '_block_end'},
+      {open: 'else', close: 'endif'},
+      {open: 'if', close: 'else'},
       {open: 'do', close: 'fenced_block'},
       {open: '<', close: '>', transparentIn: ['parameter_group'], nextScope: '{'},
       {open: 'maybe', close: 'end', otherwise: ['otherwise']},
@@ -27,7 +29,8 @@ export default grammar({
   rules: {
     document: $ => repeat($._item),
     _item: $ => choice($.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
-                       $.block, $.fenced_block, $.conditional, $.declaration, $.call, $.function),
+                       $.block, $.branches, $.fenced_block, $.conditional, $.declaration, $.call, $.function),
+    branches: $ => seq('if', repeat($._item), 'else', repeat($._item), 'endif'),
     conditional: $ => seq('maybe', repeat($._item), optional(seq('otherwise', repeat($._item))), 'end'),
     function: $ => seq('fn', $._function_declarator, choice(';', $.block)),
     _function_declarator: $ => seq(optional(field('declarator', $.group)),

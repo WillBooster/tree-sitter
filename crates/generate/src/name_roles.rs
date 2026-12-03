@@ -131,6 +131,9 @@ impl NameRoles {
             }
         }
         for (i, scope) in self.scopes.iter().enumerate() {
+            compiler.add_scope_boundaries(scope, word(i + 1)?)?;
+        }
+        for (i, scope) in self.scopes.iter().enumerate() {
             compiler.add_scope(scope, word(i + 1)?)?;
         }
         for binding in &self.bindings {
@@ -213,8 +216,11 @@ impl<'a> ProfileCompiler<'a> {
             }
             self.emit(name, &op, 0..self.token_count)?;
         }
+        self.emit_scope_handoff(scope, id, destination)
+    }
+
+    fn add_scope_boundaries(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
         self.emit(&scope.close, &[3, id], 0..self.symbol_count)?;
-        self.emit_scope_handoff(scope, id, destination)?;
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
                 self.emit(name, &[code, id], 0..self.token_count)?;
