@@ -3,7 +3,7 @@ Scoped binding and competing statement
 ===================
 type T;
 T/*one*//*two*/(i);
-{ value T; T(i); }
+{ value T; T(i); } endblock
 T(i);
 ---
 (document

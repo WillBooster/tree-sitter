@@ -29,6 +29,8 @@ struct Scope {
     open: SymbolNames,
     close: String,
     #[serde(default)]
+    open_in: Vec<String>,
+    #[serde(default)]
     reset: Vec<String>,
     #[serde(default)]
     otherwise: Vec<String>,
@@ -187,12 +189,10 @@ impl<'a> ProfileCompiler<'a> {
             conditional | (u16::from(scope.next_scope_at.is_some()) << 1),
             destination,
         ];
-        let owners = self.nonterminal_ids(std::slice::from_ref(&scope.close))?;
-        Self::append_symbols(&mut op, &owners)?;
         if scope.destination.is_none() && !scope.next_scope_in.is_empty() {
             return Err("nextScopeIn requires a destination scope".into());
         }
-        for contexts in [&scope.transparent_in, &scope.next_scope_in] {
+        for contexts in [&scope.open_in, &scope.transparent_in, &scope.next_scope_in] {
             let ids = self.nonterminal_ids(contexts)?;
             if !contexts.is_empty() && ids.is_empty() {
                 return Err("scope context must name a rule".into());

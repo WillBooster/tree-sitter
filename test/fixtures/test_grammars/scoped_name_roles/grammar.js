@@ -12,7 +12,7 @@ export default grammar({
       {rule: 'shadow_type', role: 'type', field: 'name', onlyWhenBound: true},
     ],
     scopes: [
-      {open: '{', close: '}'},
+      {open: '{', close: '_block_end'},
       {open: '<', close: '>', transparentIn: ['parameter_group'], nextScope: '{'},
       {open: 'maybe', close: 'end', otherwise: ['otherwise']},
       {
@@ -37,7 +37,8 @@ export default grammar({
     conditional_parameter: $ => seq('maybe', $._parameter, optional(seq('otherwise', $._parameter)), 'end'),
     parameter_group: $ => seq('<', $._parameter, optional(seq(',', $.parameter_group)), '>'),
     _parameter: $ => field('name', identifier($)),
-    block: $ => seq('{', repeat($._item), '}'),
+    block: $ => seq('{', repeat($._item), $._block_end),
+    _block_end: () => seq('}', optional('endblock')),
     type_binding: $ => seq('type', $._type_binding_item, repeat(seq(',', $._type_binding_item)), ';'),
     _type_binding_item: $ => field('name', identifier($)),
     _value_binding: $ => seq('value', field('name', identifier($)), ';'),
