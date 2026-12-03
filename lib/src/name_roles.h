@@ -362,44 +362,38 @@ static const uint16_t *name_role_site(const TSLanguage *language, TableEntry ent
          sites[2 * low + 1];
 }
 
-static TS_NOINLINE uint16_t ts_name_roles_conflict(TSParser *self, StackVersion version, TableEntry entry) {
-  const uint16_t *roles = name_role_site(self->language, entry);
-  if (!roles) {
-    return 0;
-  }
-  Subtree top = wb_ts_stack_top_leaf(self->stack, version);
-  if (!top.ptr || ts_subtree_symbol(top) >= self->language->symbol_count ||
-      !(self->language->name_roles[ts_subtree_symbol(top)] & NameRoleIdentifier) ||
-      ts_subtree_size(top).extent.row || ts_subtree_error_cost(top)) {
-    return 0;
-  }
-  Length end = wb_ts_stack_position(self->stack, version);
-  Length size = ts_subtree_size(top);
-  Length start = {end.bytes - size.bytes, {end.extent.row, end.extent.column - size.extent.column}};
-  uint32_t key = name_role_key(self, start, size.bytes, false);
-  if (!key) {
-    return 0;
-  }
-  NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
-  if (name_map_get(&self->name_roles->maps, scope.invalidated, key)) {
-    return 0;
-  }
-  uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
-  if (!known) {
-    return 0;
-  }
-  for (uint16_t i = 0; i < roles[0]; i++) {
-    if (roles[i + 1] == known) {
-      return known;
+static TS_NOINLINE void ts_name_roles_rank_reduction(
+  TSParser *self, StackVersion version, MutableSubtree parent, const uint16_t *roles
+) {
+  uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
+  if (!use) return;
+  Length start=wb_ts_stack_position(self->stack,version);
+  const Subtree *children=ts_subtree_children(parent);
+  for (uint32_t i=0;i<parent.ptr->child_count;i++) {
+    Subtree child=children[i];
+    if (ts_subtree_extra(child)) {
+      start=length_add(start,ts_subtree_total_size(child));
+      continue;
     }
+    TSSymbol symbol=ts_subtree_symbol(child);
+    Length size=ts_subtree_size(child);
+    if (ts_subtree_child_count(child) || ts_subtree_error_cost(child) || size.extent.row ||
+        symbol>=self->language->symbol_count || !(self->language->name_roles[symbol]&NameRoleIdentifier)) return;
+    start=length_add(start,ts_subtree_padding(child));
+    uint32_t key=name_role_key(self,start,size.bytes,false);
+    if (!key) return;
+    NameScope scope=name_scope_load(self,*wb_ts_stack_name_roles(self->stack,version));
+    uint16_t known=name_map_get(&self->name_roles->maps,scope.names,key);
+    if (!known || known==use || name_map_get(&self->name_roles->maps,scope.invalidated,key)) return;
+    for (uint16_t j=0;j<roles[0];j++) {
+      if (roles[j+1]==known) {
+        TSRoleRank mismatch=wb_ts_rank_save(self->tree_pool.role_store,(TSRoleTuple){1,0});
+        parent.ptr->dynamic_precedence=ts_rank_add(self->tree_pool.role_store,parent.ptr->dynamic_precedence,mismatch);
+        break;
+      }
+    }
+    return;
   }
-  return 0;
-}
-
-static TSRoleRank ts_name_roles_rank(TSParser *self, TSSymbol sym, uint16_t known, int32_t precedence) {
-  uint16_t role = self->language->name_roles[sym] & NameRoleValueMask;
-  return !role || role == known ? (uint32_t)precedence
-                                : wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, precedence});
 }
 
 #endif

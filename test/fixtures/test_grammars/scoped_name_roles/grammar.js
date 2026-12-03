@@ -11,6 +11,7 @@ export default grammar({
     ],
     scopes: [{open: '{', close: '}'}, {open: 'maybe', close: 'end', otherwise: ['otherwise']}],
   },
+  extras: $ => [/\s/, $.comment],
   conflicts: $ => [[$.type_use, $.value_use]],
   rules: {
     document: $ => repeat($._item),
@@ -28,6 +29,7 @@ export default grammar({
     value_use: $ => $.name,
     type_argument: () => choice('i', '!'),
     value_argument: () => prec.dynamic(9, choice('i', '?')),
+    comment: () => /\/\*[^*]*\*\//,
     name: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
   },
 });

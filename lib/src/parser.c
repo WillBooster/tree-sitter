@@ -1570,15 +1570,18 @@ static bool ts_parser__select_tree(TSParser *self, Subtree left, Subtree right) 
 
 // Determine if a given tree's children should be replaced by an alternative
 // array of children.
+static void ts_name_roles_rank_reduction(TSParser *,StackVersion,MutableSubtree,const uint16_t *);
+
 static bool ts_parser__select_children(
   TSParser *self,
   Subtree left,
-  const SubtreeArray *children
+  const SubtreeArray *children, StackVersion version, const uint16_t *roles
 ) {
   array_assign(&self->scratch_trees, children);
 
   MutableSubtree scratch_tree = wb_ts_subtree_init_scratch_node(&self->tree_pool, ts_subtree_symbol(left),
                                                                 &self->scratch_trees, 0, self->language);
+  if (roles) ts_name_roles_rank_reduction(self,version,scratch_tree,roles);
 
   return ts_parser__select_tree(
     self,
@@ -1683,7 +1686,7 @@ static uint32_t ts_parser__discard_overflow_slices(
 );
 static MutableSubtree ts_parser__build_slice_parent(
   TSParser *self, const StackSliceArray *pop, uint32_t *index,
-  StackVersion slice_version, TSSymbol symbol, uint16_t production_id
+  StackVersion slice_version, TSSymbol symbol, uint16_t production_id,const uint16_t *roles
 );
 static void ts_parser__push_reduced_node(
   TSParser *self,
@@ -1694,7 +1697,7 @@ static void ts_parser__push_reduced_node(
 );
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
-                                       TSRoleRank rank) {
+                                       TSRoleRank rank,const uint16_t *roles) {
   uint32_t child_count;
   SubtreeHeapData *data = wb_ts_stack_pop_count_in_place(
     self->stack, version, action.count, &child_count, &self->trailing_extras
@@ -1704,6 +1707,7 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
   ts_parser__confirm_incorporated_recovery(self, version, &children, true);
   MutableSubtree parent = wb_ts_subtree_finish_node(&self->tree_pool, data, action.symbol, child_count,
                                                     action.production_id, self->language);
+  if (roles) ts_name_roles_rank_reduction(self,version,parent,roles);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, rank);
   ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra);
@@ -1713,7 +1717,7 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
 // code-gauge-allow functionParameterCount -- the parse loop passes every property of the reduction action
 static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSymbol symbol, uint32_t count,
                                       TSRoleRank dynamic_precedence, uint16_t production_id, bool is_fragile,
-                                      bool is_extra) {
+                                      bool is_extra,const uint16_t *roles) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
   ReduceAction action = {
     .count = count,
@@ -1721,7 +1725,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     .production_id = production_id,
     .is_extra = is_extra,
   };
-  if (!is_fragile && ts_parser__reduce_in_place(self, version, action, dynamic_precedence)) {
+  if (!is_fragile && ts_parser__reduce_in_place(self, version, action, dynamic_precedence,roles)) {
     return version;
   }
 
@@ -1743,7 +1747,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     }
 
     MutableSubtree parent = ts_parser__build_slice_parent(
-      self, &pop, &i, slice_version, symbol, production_id
+      self, &pop, &i, slice_version, symbol, production_id,roles
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, dynamic_precedence);
@@ -1788,13 +1792,14 @@ static MutableSubtree ts_parser__build_slice_parent(
   uint32_t *index,
   StackVersion slice_version,
   TSSymbol symbol,
-  uint16_t production_id
+  uint16_t production_id,const uint16_t *roles
 ) {
   StackSlice slice = *array_get(pop, *index);
   SubtreeArray children = slice.subtrees;
   wb_ts_subtree_array_remove_trailing_extras(&children, &self->trailing_extras);
   ts_parser__confirm_incorporated_recovery(self, slice_version, &children, true);
   MutableSubtree parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &children, production_id, self->language);
+  if (roles) ts_name_roles_rank_reduction(self,slice_version,parent,roles);
 
   while (*index + 1 < pop->size) {
     StackSlice next_slice = *array_get(pop, *index + 1);
@@ -1803,11 +1808,12 @@ static MutableSubtree ts_parser__build_slice_parent(
 
     SubtreeArray next_slice_children = next_slice.subtrees;
     wb_ts_subtree_array_remove_trailing_extras(&next_slice_children, &self->trailing_extras2);
-    if (ts_parser__select_children(self, ts_subtree_from_mut(parent), &next_slice_children)) {
+    if (ts_parser__select_children(self, ts_subtree_from_mut(parent), &next_slice_children,slice_version,roles)) {
       wb_ts_subtree_array_clear(&self->tree_pool, &self->trailing_extras);
       wb_ts_subtree_release(&self->tree_pool, ts_subtree_from_mut(parent));
       array_swap(&self->trailing_extras, &self->trailing_extras2);
       parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &next_slice_children, production_id, self->language);
+      if (roles) ts_name_roles_rank_reduction(self,slice_version,parent,roles);
     } else {
       array_clear(&self->trailing_extras2);
       wb_ts_subtree_array_delete(&self->tree_pool, &next_slice.subtrees);
@@ -2034,7 +2040,7 @@ static bool ts_parser__do_all_potential_reductions(
       reduction_version = ts_parser__reduce(
         self, version, action.symbol, action.count,
         action.dynamic_precedence, action.production_id,
-        true, action.is_extra
+        true, action.is_extra, NULL
       );
     }
 
@@ -2696,9 +2702,7 @@ static bool ts_parser__advance(
 
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
-    uint16_t known_role = self->tree_pool.role_store && table_entry.action_count > 1
-                            ? ts_name_roles_conflict(self, version, table_entry)
-                            : 0;
+    const uint16_t *roles=self->tree_pool.role_store && table_entry.action_count>1 ? name_role_site(self->language,table_entry) : NULL;
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 
@@ -2735,10 +2739,8 @@ static bool ts_parser__advance(
           LOG("reduce sym:%s, child_count:%u, state:%u", SYM_NAME(action.reduce.symbol), action.reduce.child_count, state);
           StackVersion reduction_version = ts_parser__reduce(
             self, version, action.reduce.symbol, action.reduce.child_count,
-            known_role && action.type == TSParseActionTypeReduce && action.reduce.child_count == 1
-              ? ts_name_roles_rank(self, action.reduce.symbol, known_role, action.reduce.dynamic_precedence)
-              : (TSRoleRank)action.reduce.dynamic_precedence,
-            action.reduce.production_id, is_fragile, is_extra);
+            action.reduce.dynamic_precedence,action.reduce.production_id,is_fragile,is_extra,
+            !is_extra && action.reduce.child_count==1 ? roles : NULL);
           did_reduce = true;
           if (reduction_version != STACK_VERSION_NONE) {
             last_reduction_version = reduction_version;

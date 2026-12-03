@@ -880,15 +880,6 @@ bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->after_extra;
 }
 
-Subtree wb_ts_stack_top_leaf(const Stack *stack, StackVersion version) {
-  StackNode *node = array_get(&stack->heads, version)->node;
-  if (node->link_count != 1) {
-    return NULL_SUBTREE;
-  }
-  Subtree top = stack_node_links_const(node)[0].subtree;
-  return top.ptr && !ts_subtree_child_count(top) ? top : NULL_SUBTREE;
-}
-
 uint32_t *wb_ts_stack_name_roles(Stack *stack, StackVersion version) {
   return &array_get(&stack->heads, version)->name_role_context_id;
 }
