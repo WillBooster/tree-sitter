@@ -1,0 +1,11 @@
+==============================
+Implicit word tokens preserve direct lexer matches
+==============================
+
+c () if:
+c () IF:
+c()if:
+
+---
+
+(source (c (group) (raw)) (c (group) (raw)) (c (group) (raw)))

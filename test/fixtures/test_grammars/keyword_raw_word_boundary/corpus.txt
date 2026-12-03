@@ -1,0 +1,16 @@
+==============================
+Keywords preserve word boundaries and sibling raw tokens
+==============================
+
+e()forx!
+e () for x!
+c () ix:
+c () @:
+
+---
+
+(source
+  (ERROR (group) (identifier) (UNEXPECTED '!'))
+  (keyword_value (group) (keyword) (suffix))
+  (raw_value (group) (raw))
+  (raw_value (group) (raw)))

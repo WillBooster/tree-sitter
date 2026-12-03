@@ -1,0 +1,12 @@
+======================================
+An immediate keyword in another state leaves a label intact
+======================================
+
+a ()if1
+c ()if1
+
+---
+
+(source
+  (a (value) (label (identifier)))
+  (c (value) (keyword) (digits)))

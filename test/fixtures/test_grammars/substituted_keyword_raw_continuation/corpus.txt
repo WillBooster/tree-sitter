@@ -1,0 +1,23 @@
+==============================
+A raw token cannot consume a substituted keyword and its punctuation
+==============================
+
+e () for!
+e()for?
+e ()	for!
+
+---
+
+(source (e (group) (kw)) (e (group) (kw)) (e (group) (kw)))
+
+==============================
+A retained keyword cannot cut off a longer raw token
+==============================
+
+c () for!:
+c()for?:
+c ()	for!:
+
+---
+
+(source (c (group) (raw)) (c (group) (raw)) (c (group) (raw)))

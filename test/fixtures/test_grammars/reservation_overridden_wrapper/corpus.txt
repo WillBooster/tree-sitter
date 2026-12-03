@@ -1,0 +1,12 @@
+==============================
+An inner word reservation overrides its enclosing rule
+==============================
+
+a () for
+a()for
+
+---
+
+(source
+  (label (group) (name (identifier)))
+  (label (group) (name (identifier))))
