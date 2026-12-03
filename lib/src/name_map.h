@@ -12,7 +12,7 @@ typedef struct {
 typedef Array(NameMapNode) NameMapPool;
 
 // An optional subtree records writes made on only some paths without copying its leaves.
-#define NAME_MAP_OPTIONAL (UINT32_C(1) << 31)
+#define NAME_MAP_OPTIONAL ((uint32_t)1 << 31)
 
 static NameMapNode name_map_node(const NameMapPool *pool, uint32_t id) {
   NameMapNode node = *array_get(pool, (id & ~NAME_MAP_OPTIONAL) - 1);
