@@ -325,11 +325,7 @@ fn competing_opener_rule(
         .filter(|(token, _)| openers.contains(token))
         .flat_map(|(_, id)| table.action_lists.get(*id))
         .find_map(|action| {
-            let ParseAction::Shift {
-                state,
-                starts_extra: false,
-            } = action
-            else {
+            let ParseAction::Shift { state, .. } = action else {
                 return None;
             };
             let kernel = info.item_set(table.states[*state as usize].id);
