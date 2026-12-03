@@ -90,12 +90,15 @@ typedef struct {
   unsigned node_count_at_last_error;
   uint32_t scanner_state_id;
   uint32_t extra_context_id;
-  LookaheadToken lookahead_when_paused;
   StackStatus status;
-  bool has_unconfirmed_missing_token;
+  LookaheadToken lookahead_when_paused;
   uint64_t unconfirmed_recovery;
   unsigned node_count_at_recovery;
+  bool has_unconfirmed_missing_token;
 } StackHead;
+
+// Every parse step reads a stack head, and growing it past 64 bytes measurably slowed parsing.
+_Static_assert(sizeof(StackHead) <= 64, "a stack head must fit in 64 bytes");
 
 typedef struct {
   Subtree subtree;
