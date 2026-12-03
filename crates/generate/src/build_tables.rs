@@ -292,6 +292,9 @@ fn validate_scope_owner_shifts(
         if !owners.contains(owner) {
             continue;
         }
+        if grammar.extra_symbols.contains(&Symbol::non_terminal(index)) {
+            return Err(ParseTableBuilderError::ExtraScopeOwner(owner.into()));
+        }
         let openers = grammar
             .variable_prod_ids(index)
             .filter_map(|id| grammar.production(id).first_symbol())

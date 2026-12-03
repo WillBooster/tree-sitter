@@ -13,6 +13,7 @@ export default grammar({
     ],
     scopes: [
       {open: '{', owner: 'block'},
+      {open: 'directive', close: 'directive'},
       {open: 'else', close: '_else_arm'},
       {open: 'if', close: '_then_arm', nextScope: '{'},
       {open: 'do', close: '_fence_end'},
@@ -26,7 +27,7 @@ export default grammar({
       },
     ],
   },
-  extras: $ => [/\s/, $.comment],
+  extras: $ => [/\s/, $.comment, $.directive],
   conflicts: $ => [[$._type_use, $.value_use]],
   rules: {
     document: $ => repeat($._item),
@@ -66,6 +67,7 @@ export default grammar({
     value_use: $ => identifier($),
     type_argument: () => choice('i', '!'),
     value_argument: $ => prec.dynamic(9, choice('i', '?', $._word)),
+    directive: $ => seq('@', 'directive', $._parameter, ';'),
     comment: () => /\/\*[^*]*\*\//,
     _word: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
   },

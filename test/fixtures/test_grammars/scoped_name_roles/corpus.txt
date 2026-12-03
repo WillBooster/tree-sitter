@@ -2,6 +2,7 @@
 Scoped binding and competing statement
 ===================
 type T;
+@ directive T;
 T/*one*//*two*/(i);
 | do type U; | do value U; U(i); | U(i); | U(i);
 if value T; else { T(i); } endif { T(i); }
@@ -10,6 +11,7 @@ T(i);
 ---
 (document
   (type_binding name: (name))
+  (directive name: (name))
   (declaration (type_use (name)) (comment) (comment) (type_argument))
   (fenced_block (type_binding name: (name))
     (fenced_block (value_binding name: (name)) (call (value_use (name)) (value_argument)))
