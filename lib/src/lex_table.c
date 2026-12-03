@@ -198,6 +198,7 @@ TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   bool wide
 ) {
   uint16_t state = *state_ptr;
+  uint16_t initial_state = state;
   Length start = self->current_position;
   bool marked_end = false;
   const uint8_t *ptr_start = (const uint8_t *)self->chunk + (start.bytes - self->chunk_start);
@@ -215,6 +216,7 @@ TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
     }
     if (act == 0) {
       ts_lex_end_ascii_run(self, start, ptr_start, cur, marked_end);
+      ts_lex_maybe_record_dead_ends(self, v, initial_state, start, *result);
       return true;
     }
     if (act & TS_LEX_SIMPLE_TAG0_FLAG) *tag0 = (TSLexerCheckpoint){{pos.bytes, cur.row, cur.col}};
