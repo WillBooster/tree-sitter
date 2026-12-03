@@ -1970,6 +1970,17 @@ fn test_scoped_name_roles_across_input_encodings() {
                 )
                 .unwrap(),
         );
+        let adjacent = "type TT; TT(i);";
+        for cut in [6, 10] {
+            parser
+                .set_included_ranges(&ranges(cut, cut, adjacent.len()))
+                .unwrap();
+            let tree = parser.parse(adjacent).unwrap();
+            assert_eq!(
+                tree.root_node().named_child(1).unwrap().kind(),
+                "declaration"
+            );
+        }
     }
 }
 

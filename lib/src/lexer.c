@@ -347,10 +347,12 @@ const char *wb_ts_lexer_identifier_bytes(Lexer *self, Length start, uint32_t siz
   if (index >= self->included_range_count) {
     return NULL;
   }
-  const TSRange *range = &self->included_ranges[index];
-  if (start.bytes < range->start_byte || start.bytes > range->end_byte ||
-      size > range->end_byte - start.bytes) {
-    return NULL;
+  const TSRange *range=&self->included_ranges[index];
+  if (start.bytes<range->start_byte || size>UINT32_MAX-start.bytes) return NULL;
+  uint32_t end=start.bytes+size;
+  while(end>range->end_byte) {
+    if (++index==self->included_range_count || self->included_ranges[index].start_byte!=range->end_byte) return NULL;
+    range=&self->included_ranges[index];
   }
   if (self->chunk && start.bytes >= self->chunk_start) {
     uint32_t offset = start.bytes - self->chunk_start;
