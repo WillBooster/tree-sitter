@@ -35,12 +35,18 @@ maybe type T; otherwise type T; end
 T(i);
 maybe value T; end
 T(i);
+type T, U; fn(maybe T end) { T(i); U(i); } T(i);
 ---
 (document
   (conditional (type_binding name: (name)) (type_binding name: (name)))
   (declaration (type_use (name)) (type_argument))
   (conditional (value_binding name: (name)))
-  (call (value_use (name)) (value_argument)))
+  (call (value_use (name)) (value_argument))
+  (type_binding name: (name) name: (name))
+  (function parameters: (parameters (conditional_parameter name: (name)))
+    (block (call (value_use (name)) (value_argument))
+           (declaration (type_use (name)) (type_argument))))
+  (declaration (type_use (name)) (type_argument)))
 
 ===================
 Early declaration shadows an existing binding
