@@ -14,6 +14,7 @@ export default grammar({
     ],
     scopes: [
       {open: '{', owner: 'block'},
+      {open: 'branch_if', otherwise: ['branch_else'], close: 'branch_end'},
       {open: 'directive', close: 'directive'},
       {open: 'else', close: '_else_arm'},
       {open: 'if', close: '_then_arm', nextScope: '{'},
@@ -32,7 +33,7 @@ export default grammar({
   conflicts: $ => [[$._type_use, $.value_use]],
   rules: {
     document: $ => repeat($._item),
-    _item: $ => choice($.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
+    _item: $ => choice($.branch_if, $.branch_else, $.branch_end, $.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
                        $.block, alias($.object, $.block), $.private_group, $.branches, $.fenced_block, $.conditional, $.declaration, $.call, $.function),
     branches: $ => seq($._then_arm, $._else_arm),
     _then_arm: $ => seq('if', repeat($._item)),
@@ -68,6 +69,9 @@ export default grammar({
     value_use: $ => identifier($),
     type_argument: () => choice('i', '!'),
     value_argument: $ => prec.dynamic(9, choice('i', '?', $._word)),
+    branch_if: () => token(seq('#if ', /[^\n]+/)),
+    branch_else: () => '#else',
+    branch_end: () => '#endif',
     export_directive: $ => seq('@', 'export', field('name', identifier($)), ';'),
     directive: $ => seq('@', 'directive', $._parameter, ';'),
     comment: () => seq('/*', optional(/[^*]+/), '*/'),

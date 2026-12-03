@@ -201,11 +201,7 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
     outer.invalidated = scope->invalidated;
   }
   if (outer.collect_locals && (scope->choice || scope->transparent)) {
-    if (scope->closing_destination) {
-      outer.locals = name_map_merge(maps, outer.locals, locals, NameMapOverlay);
-    } else {
-      outer.locals = locals;
-    }
+    outer.locals = scope->closing_destination ? name_map_merge(maps, outer.locals, locals, NameMapOverlay) : locals;
   }
   if (scope->closing_destination) {
     outer.pending = locals;
@@ -234,7 +230,7 @@ static uint32_t name_scope_destination(TSParser *self, StackVersion version, con
 }
 
 static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
-                            uint32_t pending, uint32_t next) {
+                            NameHandoff pending) {
   const uint16_t *owners = op + 4;
   if (*owners && !name_scope_has_owner(self, version, owners)) {
     return;
@@ -246,7 +242,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   bool expose = name_scope_has_owner(self, version, transparent);
   uint32_t destination = name_scope_destination(self, version, op, transfer);
   bool share_locals = scope->collect_locals && (choice || expose) && !destination;
-  uint32_t entering = next == kind ? pending : 0;
+  uint32_t entering = pending.scope == kind ? pending.names : 0;
   uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
   uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
   *scope = (NameScope){
@@ -282,14 +278,13 @@ static void name_scope_branch(TSParser *self, NameScope *scope, bool otherwise) 
 static TS_NOINLINE void ts_name_roles_shift(TSParser *self, StackVersion version, uint32_t *id,
                                             const uint16_t *op) {
   NameScope scope = name_scope_load(self, *id);
-  uint32_t next = scope.pending_scope;
-  uint32_t pending = scope.pending;
+  NameHandoff pending = {scope.pending_scope, scope.pending};
   scope.pending_scope = 0;
   scope.pending = 0;
   if (op) {
     switch (*op) {
       case NameRoleOpen:
-        name_scope_open(self, version, &scope, op, pending, next);
+        name_scope_open(self, version, &scope, op, pending);
         break;
       case NameRoleClose:
         name_scope_close(self, &scope, op[1]);

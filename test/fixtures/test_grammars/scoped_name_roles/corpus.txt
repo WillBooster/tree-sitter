@@ -41,14 +41,22 @@ T(!);
 ===================
 Agreement across conditional alternatives
 ===================
-maybe type T; otherwise type T; end
+#if CONFIG
+type T;
+#else
+type T;
+#endif
 T(i);
 maybe arm value T; otherwise T(i); end
 T(i);
 type T, U; fn(maybe T end) { T(i); U(i); } T(i);
 ---
 (document
-  (conditional (type_binding name: (name)) (type_binding name: (name)))
+  (branch_if)
+  (type_binding name: (name))
+  (branch_else)
+  (type_binding name: (name))
+  (branch_end)
   (declaration (type_use (name)) (type_argument))
   (conditional (value_binding name: (name)) (declaration (type_use (name)) (type_argument)))
   (call (value_use (name)) (value_argument))

@@ -33,6 +33,17 @@ impl Generator {
                     self.rule_opening_tokens(rule)
                 })
                 .map_err(RenderError::NameRoles)?;
+            for extra in &self.syntax_grammar.extra_symbols {
+                if let Some(&id) = self.symbol_order.get(extra)
+                    && id < self.token_count
+                    && self.name_role_words[names.len() + id] != 0
+                {
+                    return Err(RenderError::NameRoles(format!(
+                        "terminal extra '{}' cannot carry a scope event. Use an ordinary grammar token or a marker inside a nonterminal extra",
+                        names[id]
+                    )));
+                }
+            }
         }
         Ok(())
     }
