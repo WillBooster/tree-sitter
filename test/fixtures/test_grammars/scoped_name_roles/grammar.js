@@ -31,7 +31,7 @@ export default grammar({
   rules: {
     document: $ => repeat($._item),
     _item: $ => choice($.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
-                       $.block, $.object, $.branches, $.fenced_block, $.conditional, $.declaration, $.call, $.function),
+                       $.block, $.object, $.private_group, $.branches, $.fenced_block, $.conditional, $.declaration, $.call, $.function),
     branches: $ => seq($._then_arm, $._else_arm),
     _then_arm: $ => seq('if', repeat($._item)),
     _else_arm: $ => seq('else', repeat($._item), 'endif'),
@@ -46,6 +46,8 @@ export default grammar({
     parameters: $ => seq('(', $._parameter_item, repeat(seq(',', $._parameter_item)), ')'),
     _parameter_item: $ => choice($._parameter, $.parameter_group, $.conditional_parameter),
     conditional_parameter: $ => seq('maybe', $._parameter, optional(seq('otherwise', $._parameter)), 'end'),
+    private_group: $ => seq('local', alias($._private_parameters, $.parameter_group)),
+    _private_parameters: $ => seq('<', $._parameter, '>'),
     parameter_group: $ => seq('<', $._parameter, optional(seq(',', $.parameter_group)), '>'),
     _parameter: $ => field('name', identifier($)),
     _fence_end: () => seq('|', optional('endfence')),

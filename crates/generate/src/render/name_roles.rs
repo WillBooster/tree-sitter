@@ -29,13 +29,7 @@ impl Generator {
                 .map(|field| self.str_pool.resolve(*field))
                 .collect::<Vec<_>>();
             self.name_role_words = profile
-                .compile(
-                    &names,
-                    &grammar_names,
-                    &fields,
-                    self.token_count,
-                    self.parse_table.symbols.len(),
-                )
+                .compile(&names, &grammar_names, &fields, self.token_count)
                 .map_err(RenderError::NameRoles)?;
         }
         Ok(())

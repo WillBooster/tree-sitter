@@ -45,7 +45,7 @@ struct Scope {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ScopeOwner {
-    rule: String,
+    rule: SymbolNames,
     scope_field: String,
     inner_field: String,
 }
@@ -71,7 +71,6 @@ struct ProfileCompiler<'a> {
     rules: HashMap<&'a str, Vec<usize>>,
     fields: &'a [&'a str],
     token_count: usize,
-    symbol_count: usize,
     tags: Vec<u16>,
     events: Vec<Vec<u16>>,
     roles: HashMap<&'a str, u16>,
@@ -89,7 +88,6 @@ impl NameRoles {
         grammar_names: &[&'a str],
         fields: &'a [&'a str],
         token_count: usize,
-        symbol_count: usize,
     ) -> Result<Vec<u16>, String> {
         let mut symbols = HashMap::<_, Vec<_>>::new();
         for (id, &name) in names.iter().enumerate() {
@@ -104,7 +102,6 @@ impl NameRoles {
             rules,
             fields,
             token_count,
-            symbol_count,
             tags: vec![0; names.len()],
             events: vec![Vec::new(); names.len()],
             roles: HashMap::new(),
@@ -140,14 +137,6 @@ impl NameRoles {
 }
 
 impl<'a> ProfileCompiler<'a> {
-    fn scope_ids(&self, name: &str) -> Result<&[usize], String> {
-        self.symbols
-            .get(name)
-            .or_else(|| self.rules.get(name))
-            .map(Vec::as_slice)
-            .ok_or_else(|| format!("unknown name-role symbol '{name}'"))
-    }
-
     fn add_use(&mut self, role: &'a str, names: &[String], id: u16) -> Result<(), String> {
         if id >= 0x8000 {
             return Err("too many name roles".into());
@@ -193,19 +182,15 @@ impl<'a> ProfileCompiler<'a> {
         }
         self.emit_scope_end(scope, id, &mut op)?;
         for contexts in [&scope.transparent_in, &scope.next_scope_in] {
-            let ids = self.nonterminal_ids(contexts)?;
-            if !contexts.is_empty() && ids.is_empty() {
-                return Err("scope context must name a rule".into());
-            }
-            Self::append_symbols(&mut op, &ids)?;
+            Self::append_symbols(&mut op, &self.rule_indices(contexts)?)?;
         }
         for name in opens {
-            self.emit(name, &op, 0..self.token_count)?;
+            self.emit_token(name, &op)?;
         }
         self.emit_scope_handoff(scope, id, destination)?;
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
-                self.emit(name, &[code, id], 0..self.token_count)?;
+                self.emit_token(name, &[code, id])?;
             }
         }
         Ok(())
@@ -215,7 +200,11 @@ impl<'a> ProfileCompiler<'a> {
         match (&scope.close, &scope.owner) {
             (Some(close), None) => {
                 op.push(0);
-                self.emit(close, &[3, id], 0..self.symbol_count)?;
+                if self.rules.contains_key(close.as_str()) {
+                    self.emit_rules(std::slice::from_ref(close), &[3, id])?;
+                } else {
+                    self.emit_token(close, &[3, id])?;
+                }
             }
             (None, Some(owner)) => {
                 let rules = self.rule_ids(owner)?.to_vec();
@@ -242,34 +231,35 @@ impl<'a> ProfileCompiler<'a> {
                     "nextScopeAt requires nextScope and its source rules in nextScopeIn".into(),
                 );
             }
-            for source in &scope.next_scope_in {
-                self.emit(
-                    source,
-                    &[9, id, destination],
-                    self.token_count..self.symbol_count,
-                )?;
-            }
+            self.emit_rules(&scope.next_scope_in, &[9, id, destination])?;
             let scope_field = self.direct_field(&owner.scope_field)?;
             let inner_field = self.direct_field(&owner.inner_field)?;
-            self.emit(
-                &owner.rule,
+            self.emit_rules(
+                owner.rule.names(),
                 &[10, id, destination, scope_field, inner_field],
-                self.token_count..self.symbol_count,
             )?;
         }
         Ok(())
     }
 
-    fn nonterminal_ids(&self, names: &[String]) -> Result<Vec<u16>, String> {
-        let mut result = Vec::new();
+    fn rule_indices(&self, names: &[String]) -> Result<Vec<u16>, String> {
+        let mut indices = Vec::new();
         for name in names {
-            for &id in self.scope_ids(name)? {
-                if id >= self.token_count && id < self.symbol_count {
-                    result.push(word(id)?);
-                }
+            for &id in self.rule_ids(name)? {
+                indices.push(word(id)?);
             }
         }
-        Ok(result)
+        Ok(indices)
+    }
+
+    fn emit_rules(&mut self, names: &[String], op: &[u16]) -> Result<(), String> {
+        if names.is_empty() {
+            return Err("a name-role instruction must name a grammar rule".into());
+        }
+        for id in self.rule_indices(names)? {
+            self.events[usize::from(id)].extend_from_slice(op);
+        }
+        Ok(())
     }
 
     fn append_symbols(op: &mut Vec<u16>, ids: &[u16]) -> Result<(), String> {
@@ -299,10 +289,7 @@ impl<'a> ProfileCompiler<'a> {
         let next = self.destination(binding.next_scope.as_deref())?;
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
         let op = [7, role, next, self.field_selector(&binding.field)?];
-        for id in self.rule_ids(&binding.rule)?.to_vec() {
-            self.events[id].extend_from_slice(&op);
-        }
-        Ok(())
+        self.emit_rules(std::slice::from_ref(&binding.rule), &op)
     }
 
     fn destination(&self, name: Option<&str>) -> Result<u16, String> {
@@ -335,27 +322,26 @@ impl<'a> ProfileCompiler<'a> {
         Ok(id)
     }
 
-    fn emit(
-        &mut self,
-        name: &str,
-        op: &[u16],
-        range: std::ops::Range<usize>,
-    ) -> Result<(), String> {
-        let ids = self.scope_ids(name)?.to_vec();
+    fn emit_token(&mut self, name: &str, op: &[u16]) -> Result<(), String> {
+        let ids = self
+            .symbols
+            .get(name)
+            .ok_or_else(|| format!("unknown name-role token '{name}'"))?;
         let mut emitted = false;
-        for id in ids {
-            if range.contains(&id) {
-                if id < self.token_count && !self.events[id].is_empty() {
-                    return Err(format!(
-                        "name-role token '{name}' has multiple scope events. Use one event per token and close the preceding scope on its grammar rule"
-                    ));
-                }
-                self.events[id].extend_from_slice(op);
-                emitted = true;
+        for &id in ids {
+            if id >= self.token_count {
+                continue;
             }
+            if !self.events[id].is_empty() {
+                return Err(format!(
+                    "name-role token '{name}' has multiple scope events. Use one event per token and close the preceding scope on its grammar rule"
+                ));
+            }
+            self.events[id].extend_from_slice(op);
+            emitted = true;
         }
         if !emitted {
-            return Err(format!("'{name}' has no matching parser action"));
+            return Err(format!("'{name}' has no matching parser token"));
         }
         Ok(())
     }

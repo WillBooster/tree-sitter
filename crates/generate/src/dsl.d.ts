@@ -164,7 +164,7 @@ export interface Grammar<
     identifiers: string[];
     uses: Record<string, string | string[]>;
     bindings: ({rule: string; field: string; onlyWhenBound?: boolean} & ({role: string; nextScope?: string} | {role?: never; nextScope?: never}))[];
-    scopes?: ({open: string | string[]; reset?: string[]; otherwise?: string[]; transparentIn?: string[]; nextScope?: string; nextScopeIn?: string[]; nextScopeAt?: {rule: string; scopeField: string; innerField: string}} & ({close: string; owner?: never} | {owner: string; close?: never}))[];
+    scopes?: ({open: string | string[]; reset?: string[]; otherwise?: string[]; transparentIn?: string[]; nextScope?: string; nextScopeIn?: string[]; nextScopeAt?: {rule: string | string[]; scopeField: string; innerField: string}} & ({close: string; owner?: never} | {owner: string; close?: never}))[];
   };
 
   /**
