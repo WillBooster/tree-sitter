@@ -8,6 +8,7 @@ export default grammar({
       {rule: 'value_binding', role: 'value', field: 'name'},
       {rule: 'unknown_binding', field: 'name'},
       {rule: '_parameter', role: 'value', field: 'name'},
+      {rule: '_function_declarator', role: 'value', field: 'function_name'},
       {rule: 'shadow_type', role: 'type', field: 'name', onlyWhenBound: true},
     ],
     scopes: [
@@ -28,7 +29,7 @@ export default grammar({
     conditional: $ => seq('maybe', repeat($._item), optional(seq('otherwise', repeat($._item))), 'end'),
     function: $ => seq('fn', $._function_declarator, choice(';', $.block)),
     _function_declarator: $ => seq(optional(field('declarator', $.group)),
-                                  field('parameters', $.parameters), optional('attr')),
+                                  optional(field('function_name', $.name)), field('parameters', $.parameters), optional('attr')),
     group: $ => seq('[', field('declarator', $._function_declarator), ']'),
     parameters: $ => seq('(', $._parameter, repeat(seq(',', $._parameter)), ')'),
     _parameter: $ => field('name', $.name),

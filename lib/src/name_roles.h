@@ -41,6 +41,11 @@ static NameScope name_scope_agreement(NameMapPool *maps, NameScope x, NameScope 
     .scope = x.scope,
     .closing_destination = x.closing_destination == y.closing_destination ? x.closing_destination : 0,
     .names = name_map_merge(maps, x.names, y.names, false),
+    .collect_locals = x.collect_locals && y.collect_locals,
+    .locals = name_map_merge(maps, x.locals, y.locals, false),
+    .entry_names = name_map_merge(maps, x.entry_names, y.entry_names, false),
+    .entry_locals = name_map_merge(maps, x.entry_locals, y.entry_locals, false),
+    .joined_locals = name_map_merge(maps, x.joined_locals, y.joined_locals, false),
     .invalidated = name_map_merge(maps, x.invalidated, y.invalidated, true),
     .transparent = x.transparent && y.transparent,
     .choice = x.choice && y.choice,
@@ -157,27 +162,35 @@ static bool name_scope_has_owner(TSParser *self, StackVersion version, const uin
   return false;
 }
 
+static uint32_t name_scope_end_choice(NameMapPool *pool, const NameScope *scope, uint32_t joined,
+                                      uint32_t current, uint32_t entry) {
+  uint32_t result = scope->has_prior ? name_map_merge(pool, joined, current, false) : current;
+  return scope->has_otherwise ? result : name_map_merge(pool, result, entry, false);
+}
+
 static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
-  if (scope->scope != kind) {
-    return;
-  }
+  if (scope->scope != kind) return;
+  NameMapPool *maps = &self->name_roles->maps;
   NameScope outer = name_scope_load(self, scope->parent);
+  uint32_t locals = scope->locals;
   if (scope->choice) {
-    uint32_t names = scope->has_prior
-                       ? name_map_merge(&self->name_roles->maps, scope->joined_names, scope->names, false)
-                       : scope->names;
-    outer.names =
-      scope->has_otherwise ? names : name_map_merge(&self->name_roles->maps, outer.names, names, false);
-    outer.invalidated =
-      name_map_merge(&self->name_roles->maps, scope->joined_invalidated, scope->invalidated, true);
+    outer.names = name_scope_end_choice(maps, scope, scope->joined_names, scope->names, scope->entry_names);
+    locals = name_scope_end_choice(maps, scope, scope->joined_locals, locals, scope->entry_locals);
+    outer.invalidated = name_map_merge(maps, scope->joined_invalidated, scope->invalidated, true);
   } else {
-    if (scope->transparent) {
-      outer.names = scope->names;
-    }
+    if (scope->transparent) outer.names = scope->names;
     outer.invalidated = scope->invalidated;
   }
+  if (outer.collect_locals && (scope->choice || scope->transparent)) {
+    if (scope->closing_destination) {
+      uint32_t visible_locals = name_map_overlay(maps, outer.locals, locals);
+      outer.locals = name_map_merge(maps, visible_locals, outer.names, false);
+    } else {
+      outer.locals = locals;
+    }
+  }
   if (scope->closing_destination) {
-    outer.pending = scope->names;
+    outer.pending = locals;
     outer.pending_scope = scope->closing_destination;
   }
   *scope = outer;
@@ -196,6 +209,12 @@ static const uint16_t *name_role_next_op(const uint16_t *op) {
   return transfer + 1 + *transfer;
 }
 
+static uint32_t name_scope_destination(TSParser *self, StackVersion version, const uint16_t *op,
+                                       const uint16_t *contexts) {
+  if (!op[3] || (*contexts && !name_scope_has_owner(self, version, contexts))) return 0;
+  return op[3] | ((op[2] & 2) ? ((uint32_t)op[1] << 16) : 0);
+}
+
 static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
                             uint32_t pending, uint32_t next) {
   const uint16_t *owners = op + 4;
@@ -205,17 +224,25 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   const uint16_t *transparent = owners + 1 + *owners;
   const uint16_t *transfer = transparent + 1 + *transparent;
   uint16_t kind = op[1];
-  uint32_t names = next == kind ? pending : scope->names;
+  bool choice = (op[2] & 1) != 0;
+  bool expose = name_scope_has_owner(self, version, transparent);
+  uint32_t destination = name_scope_destination(self, version, op, transfer);
+  bool share_locals = scope->collect_locals && (choice || expose) && !destination;
+  uint32_t entering = next == kind ? pending : 0;
+  uint32_t names = name_map_overlay(&self->name_roles->maps, scope->names, entering);
+  uint32_t locals = name_map_overlay(&self->name_roles->maps, share_locals ? scope->locals : 0, entering);
   *scope = (NameScope){
     .parent = name_scope_save(self, *scope),
     .scope = kind,
-    .choice = (op[2] & 1) != 0,
-    .closing_destination = op[3] && (!*transfer || name_scope_has_owner(self, version, transfer))
-                             ? op[3] | ((op[2] & 2) ? ((uint32_t)kind << 16) : 0)
-                             : 0,
+    .choice = choice,
+    .transparent = expose,
+    .closing_destination = destination,
+    .collect_locals = destination || share_locals,
     .names = names,
+    .locals = destination || share_locals ? locals : 0,
+    .entry_names = choice ? names : 0,
+    .entry_locals = choice && (destination || share_locals) ? locals : 0,
     .invalidated = scope->invalidated,
-    .transparent = name_scope_has_owner(self, version, transparent),
   };
 }
 
@@ -223,11 +250,14 @@ static void name_scope_branch(TSParser *self, NameScope *scope, bool otherwise) 
   NameMapPool *pool = &self->name_roles->maps;
   scope->joined_names =
     scope->has_prior ? name_map_merge(pool, scope->joined_names, scope->names, false) : scope->names;
+  scope->joined_locals =
+    scope->has_prior ? name_map_merge(pool, scope->joined_locals, scope->locals, false) : scope->locals;
   scope->joined_invalidated = name_map_merge(pool, scope->joined_invalidated, scope->invalidated, true);
   scope->has_prior = true;
   scope->has_otherwise |= otherwise;
   NameScope original = name_scope_load(self, scope->parent);
-  scope->names = original.names;
+  scope->names = scope->entry_names;
+  scope->locals = scope->entry_locals;
   scope->invalidated = original.invalidated;
 }
 
@@ -289,13 +319,20 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
     binding->scope.invalidated = name_map_put(&self->name_roles->maps, binding->scope.invalidated, key, 1);
   } else if (binding->next) {
     if (binding->scope.pending_scope != binding->next) {
-      binding->scope.pending = binding->scope.names;
+      binding->scope.pending = 0;
     }
     binding->scope.pending_scope = binding->next;
     binding->scope.pending =
       name_map_put(&self->name_roles->maps, binding->scope.pending, key, binding->role);
   } else {
-    binding->scope.names = name_map_put(&self->name_roles->maps, binding->scope.names, key, binding->role);
+    NameMapPool *maps = &self->name_roles->maps;
+    uint32_t before = binding->scope.names;
+    binding->scope.names = name_map_put(maps, before, key, binding->role);
+    if (binding->scope.collect_locals) {
+      binding->scope.locals = before == binding->scope.locals
+                                ? binding->scope.names
+                                : name_map_put(maps, binding->scope.locals, key, binding->role);
+    }
   }
 }
 

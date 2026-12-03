@@ -84,6 +84,15 @@ static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint
   return name_map_save(pool, node);
 }
 
+static uint32_t name_map_overlay(NameMapPool *pool, uint32_t base, uint32_t bindings) {
+  if (!bindings || base == bindings) return base;
+  if (!base) return bindings;
+  NameMapNode node = name_map_node(pool, bindings);
+  if (!node.bit) return name_map_put(pool, base, node.prefix, (uint16_t)node.child[0]);
+  uint32_t left = name_map_overlay(pool, base, node.child[0]);
+  return name_map_overlay(pool, left, node.child[1]);
+}
+
 // A merged binding must be present on both paths with the same role. Either path may invalidate a spelling.
 // code-gauge-allow functionCognitiveComplexity -- matching trie prefixes and leaf roles determines which unchanged branches can be shared
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, bool unite) {

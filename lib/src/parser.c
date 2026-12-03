@@ -107,9 +107,14 @@ typedef struct {
 typedef struct {
   uint32_t parent;
   uint32_t names;
+  uint32_t locals;
+  uint32_t entry_names;
+  uint32_t entry_locals;
+  uint32_t joined_locals;
   uint32_t pending;
   uint32_t invalidated;
   uint16_t scope;
+  uint16_t collect_locals;
   uint32_t pending_scope;
   uint32_t closing_destination;
   uint32_t transparent;
