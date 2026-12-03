@@ -290,6 +290,12 @@ impl<'a> ProfileCompiler<'a> {
             })
             .transpose()?
             .unwrap_or(0);
+        if binding.role.is_none() && binding.next_scope.is_some() {
+            return Err(
+                "a role-free binding invalidates its name immediately and cannot specify nextScope"
+                    .into(),
+            );
+        }
         let next = self.destination(binding.next_scope.as_deref())?;
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
         let op = [7, role, next, self.field_selector(&binding.field)?];

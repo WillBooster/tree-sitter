@@ -163,7 +163,7 @@ export interface Grammar<
   nameRoles?: {
     identifiers: string[];
     uses: Record<string, string | string[]>;
-    bindings: {rule: string; role?: string; field: string; nextScope?: string; onlyWhenBound?: boolean}[];
+    bindings: ({rule: string; field: string; onlyWhenBound?: boolean} & ({role: string; nextScope?: string} | {role?: never; nextScope?: never}))[];
     scopes?: ({open: string | string[]; reset?: string[]; otherwise?: string[]; transparentIn?: string[]; nextScope?: string; nextScopeIn?: string[]; nextScopeAt?: {rule: string; scopeField: string; innerField: string}} & ({close: string; owner?: never} | {owner: string; close?: never}))[];
   };
 
