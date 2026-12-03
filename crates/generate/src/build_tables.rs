@@ -187,6 +187,7 @@ pub fn build_tables(
         &token_conflict_map,
         &keyword_constraints,
         str_pool,
+        name_roles,
         optimizations,
     );
     let lex_tables = build_lex_table(

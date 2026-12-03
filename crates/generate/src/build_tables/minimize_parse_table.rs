@@ -14,6 +14,7 @@ use crate::{
     OptLevel,
     dedup::{SplitCriterion, split_state_id_groups},
     grammars::{LexicalGrammar, SyntaxGrammar, VariableType},
+    name_roles::NameRoles,
     rules::{AliasMap, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
     tables::{
@@ -98,6 +99,7 @@ pub(super) fn minimize_parse_table(
     token_conflict_map: &TokenConflictMap,
     keyword_constraints: &KeywordMergeConstraints<'_>,
     str_pool: &StrPool,
+    name_roles: Option<&NameRoles>,
     optimizations: OptLevel,
 ) {
     let mut minimizer = Minimizer {
@@ -113,7 +115,7 @@ pub(super) fn minimize_parse_table(
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
     }
-    minimizer.remove_unit_reductions();
+    minimizer.remove_unit_reductions(name_roles);
     minimizer.remove_unused_states();
     minimizer.reorder_states_by_descending_size();
 }
@@ -881,18 +883,8 @@ impl Minimizer<'_> {
             .any(|token| constraints.substituted_keywords.contains(token))
     }
 
-    fn remove_unit_reductions(&mut self) {
-        let mut aliased_symbols = FxHashSet::default();
-        for i in 0..self.syntax_grammar.variables.len() {
-            for prod_id in self.syntax_grammar.variable_prod_ids(i) {
-                for step in self.syntax_grammar.production(prod_id).steps {
-                    if step.alias().is_some() {
-                        aliased_symbols.insert(step.symbol());
-                    }
-                }
-            }
-        }
-
+    fn remove_unit_reductions(&mut self, name_roles: Option<&NameRoles>) {
+        let retained_symbols = self.retained_reduction_symbols(name_roles);
         let mut unit_reduction_symbols_by_state = FxHashMap::default();
         for (i, state) in self.parse_table.states.iter().enumerate() {
             if state.has_eof_gated_reduce {
@@ -913,7 +905,7 @@ impl Minimizer<'_> {
                         } if !self.simple_aliases.contains_key(symbol)
                             && !self.syntax_grammar.supertype_symbols.contains(symbol)
                             && !self.syntax_grammar.extra_symbols.contains(symbol)
-                            && !aliased_symbols.contains(symbol)
+                            && !retained_symbols.contains(symbol)
                             && matches!(symbol.non_terminal_index(), Some(index)
                                     if self.syntax_grammar.variables[index].kind
                                         != VariableType::Named
@@ -1023,6 +1015,30 @@ impl Minimizer<'_> {
 
     // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
     // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
+    fn retained_reduction_symbols(&self, name_roles: Option<&NameRoles>) -> FxHashSet<Symbol> {
+        let mut retained_symbols = FxHashSet::default();
+        if let Some(profile) = name_roles {
+            let names = profile.referenced_rules();
+            retained_symbols.extend(self.syntax_grammar.variables.iter().enumerate().filter_map(
+                |(index, rule)| {
+                    names
+                        .contains(self.str_pool.resolve(rule.name))
+                        .then_some(Symbol::non_terminal(index))
+                },
+            ));
+        }
+        for i in 0..self.syntax_grammar.variables.len() {
+            for prod_id in self.syntax_grammar.variable_prod_ids(i) {
+                for step in self.syntax_grammar.production(prod_id).steps {
+                    if step.alias().is_some() {
+                        retained_symbols.insert(step.symbol());
+                    }
+                }
+            }
+        }
+        retained_symbols
+    }
+
     fn merge_compatible_states(&mut self) {
         let core_count = 1 + self
             .parse_table

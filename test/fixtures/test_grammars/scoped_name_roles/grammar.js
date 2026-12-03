@@ -51,7 +51,7 @@ export default grammar({
     _private_parameters: $ => seq('<', $._parameter, '>'),
     parameter_group: $ => seq('<', $._parameter, optional(seq(',', $.parameter_group)), '>'),
     _parameter: $ => field('name', identifier($)),
-    _fence_end: () => seq('|', optional('endfence')),
+    _fence_end: () => choice('|', 'endfence'),
     object: () => choice(seq('object', '{', '}'), seq('pass', ';')),
     block: $ => seq('{', repeat($._item), $._block_end),
     _block_end: () => seq('}', optional('endblock')),

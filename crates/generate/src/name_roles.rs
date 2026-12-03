@@ -84,6 +84,29 @@ fn word(value: usize) -> Result<u16, String> {
 }
 
 impl NameRoles {
+    pub(crate) fn referenced_rules(&self) -> HashSet<&str> {
+        let mut names = HashSet::new();
+        for use_rules in self.uses.values() {
+            names.extend(use_rules.names().iter().map(String::as_str));
+        }
+        names.extend(self.bindings.iter().map(|binding| binding.rule.as_str()));
+        for scope in &self.scopes {
+            names.extend(scope.close.as_deref());
+            names.extend(scope.owner.as_deref());
+            names.extend(
+                scope
+                    .transparent_in
+                    .iter()
+                    .chain(&scope.next_scope_in)
+                    .map(String::as_str),
+            );
+            if let Some(owner) = &scope.next_scope_at {
+                names.extend(owner.rule.names().iter().map(String::as_str));
+            }
+        }
+        names
+    }
+
     pub(crate) fn owners(&self) -> impl Iterator<Item = &str> {
         self.scopes
             .iter()
