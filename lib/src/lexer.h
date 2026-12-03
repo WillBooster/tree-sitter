@@ -167,6 +167,7 @@ void wb_ts_lexer_finish(Lexer *self);
 void wb_ts_lexer_get_lookahead(Lexer *self);
 bool wb_ts_lexer_flush_operations(Lexer *self);
 void wb_ts_lexer_mark_end(Lexer *self);
+void wb_ts_lexer_advance_ascii_columns(Lexer *self, Length from, Length to, bool marked_end);
 bool wb_ts_lexer_set_included_ranges(Lexer *self, const TSRange *ranges, uint32_t count);
 const TSRange *wb_ts_lexer_included_ranges(const Lexer *self, uint32_t *count);
 
@@ -179,7 +180,8 @@ static inline void ts_lexer_reset_fast(Lexer *self, Length position) {
 static inline void ts_lexer_start_fast(Lexer *self) {
   if (TS_LIKELY(
     self->current_position.bytes < self->utf8_fast_limit &&
-    (uint32_t)self->data.lookahead < 0x80u
+    (uint32_t)self->data.lookahead < 0x80u &&
+    !self->track_columns
   )) {
     self->token_start_position = self->current_position;
     self->token_end_position = LENGTH_UNDEFINED;

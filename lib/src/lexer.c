@@ -149,9 +149,7 @@ static inline void ts_lexer__update_ascii_limit(Lexer *self) {
   }
 
   self->ascii_limit = limit < 2 * stride ? 0 : limit - 2 * stride + 1;
-  self->utf8_fast_limit = (
-    stride == 1 && !self->track_columns && !self->logger.log && !self->dead_ends
-  ) ? self->ascii_limit : 0;
+  self->utf8_fast_limit = (stride == 1 && !self->logger.log && !self->dead_ends) ? self->ascii_limit : 0;
 }
 
 static void ts_lexer__clear_chunk(Lexer *self) {
@@ -869,6 +867,72 @@ bool wb_ts_lexer_flush_operations(Lexer *self) {
 
 void wb_ts_lexer_mark_end(Lexer *self) {
   ts_lexer__mark_end(&self->data);
+}
+
+static void ts_lexer__advance_ascii_display_column(
+  const Lexer *self, const uint8_t *start, const uint8_t *end, ColumnData *display_column
+);
+
+static void ts_lexer__ascii_columns(
+  const Lexer *self,
+  Length from,
+  Length to,
+  ColumnData *column,
+  ColumnData *display_column
+) {
+  const uint8_t *start = (const uint8_t *)self->chunk + (from.bytes - self->chunk_start);
+  const uint8_t *end = start + (to.bytes - from.bytes);
+  const uint8_t *line = end;
+  while (line > start && line[-1] != '\n') line--;
+  if (line > start) {
+    *column = (ColumnData) {(uint32_t)(end - line), true, true};
+  } else if (column->valid) {
+    column->value += (uint32_t)(end - start);
+  }
+  if (!display_column->valid || !self->display_tab_width) return;
+  if (line > start) *display_column = (ColumnData) {0, true, true};
+  ts_lexer__advance_ascii_display_column(self, line, end, display_column);
+}
+
+static void ts_lexer__advance_ascii_display_column(
+  const Lexer *self,
+  const uint8_t *start,
+  const uint8_t *end,
+  ColumnData *display_column
+) {
+  uint32_t value = display_column->value;
+  for (const uint8_t *p = start; p < end; p++) {
+    if (*p == '\r' || *p == '\f') {
+      value = 0;
+      display_column->valid_for_replay = true;
+    } else if (*p == '\t') {
+      uint32_t increment = self->display_tab_width - value % self->display_tab_width;
+      value = increment > UINT32_MAX - value ? UINT32_MAX : value + increment;
+    } else if (value < UINT32_MAX) {
+      value++;
+    }
+  }
+  display_column->value = value;
+}
+
+// Brings the columns from `from` up to `to` across ASCII text in the current chunk that table lexing consumes without
+// updating them, and records the token end's columns as `mark_end` would. Call it before moving to the next chunk.
+void wb_ts_lexer_advance_ascii_columns(Lexer *self, Length from, Length to, bool marked_end) {
+  if (marked_end && self->token_end_position.bytes >= from.bytes) {
+    ColumnCheckpoint checkpoint = {
+      .position = self->token_end_position,
+      .column = self->column_data,
+      .display_column = self->display_column_data,
+      .tab_width = self->display_tab_width,
+    };
+    ts_lexer__ascii_columns(self, from, checkpoint.position, &checkpoint.column, &checkpoint.display_column);
+    self->end_column_checkpoint = checkpoint;
+    if (self->token_start_position.bytes == checkpoint.position.bytes &&
+        point_eq(self->token_start_position.extent, checkpoint.position.extent)) {
+      self->start_column_checkpoint = checkpoint;
+    }
+  }
+  ts_lexer__ascii_columns(self, from, to, &self->column_data, &self->display_column_data);
 }
 
 static bool ts_lexer__ranges_are_valid(const TSRange *ranges, uint32_t count) {
