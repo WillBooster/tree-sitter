@@ -2544,14 +2544,21 @@ impl Generator {
                 "static bool ts_external_scanner_scan(void *payload, TSLexer *lexer, const bool *states) {{"
             );
             indent!(self);
+            // Expanding whole bytes costs a fraction of a per-token bit loop on every scan; the entries past
+            // EXTERNAL_TOKEN_COUNT take the row's padding bits, which scanners never read.
             for stmt in [
-                "const uint8_t *bits = (const uint8_t *)states;".to_string(),
-                "bool valid[EXTERNAL_TOKEN_COUNT];".to_string(),
-                "for (unsigned i = 0; i < EXTERNAL_TOKEN_COUNT; i++) valid[i] = (bits[i / 8] >> (i % 8)) & 1;".to_string(),
-                format!("return {name}_scan(payload, lexer, valid);"),
+                "const uint8_t *bits = (const uint8_t *)states;",
+                "bool valid[(EXTERNAL_TOKEN_COUNT + 7) / 8 * 8];",
+                "for (unsigned i = 0; i < (EXTERNAL_TOKEN_COUNT + 7) / 8; i++) {",
+                "  uint8_t byte = bits[i];",
+                "  bool *v = valid + 8 * i;",
+                "  v[0] = byte & 1; v[1] = (byte >> 1) & 1; v[2] = (byte >> 2) & 1; v[3] = (byte >> 3) & 1;",
+                "  v[4] = (byte >> 4) & 1; v[5] = (byte >> 5) & 1; v[6] = (byte >> 6) & 1; v[7] = (byte >> 7) & 1;",
+                "}",
             ] {
                 add_line!(self, "{stmt}");
             }
+            add_line!(self, "return {name}_scan(payload, lexer, valid);");
             dedent!(self);
             add_line!(self, "}}");
         }
