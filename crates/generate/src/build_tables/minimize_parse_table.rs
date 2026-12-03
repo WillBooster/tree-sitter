@@ -1021,6 +1021,8 @@ impl Minimizer<'_> {
         }
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
+    // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
     fn merge_compatible_states(&mut self) {
         let core_count = 1 + self
             .parse_table
@@ -1109,17 +1111,9 @@ impl Minimizer<'_> {
             // in the group.
             for state_id in &state_ids[1..] {
                 let other_parse_state = mem::take(&mut self.parse_table.states[*state_id as usize]);
-
-                parse_state.has_eof_gated_reduce |= other_parse_state.has_eof_gated_reduce;
-                merge_entries(
-                    &mut parse_state.terminal_entries,
-                    other_parse_state.terminal_entries,
-                    &mut positions,
-                    self.indexer,
-                );
-                merge_entries(
-                    &mut parse_state.nonterminal_entries,
-                    other_parse_state.nonterminal_entries,
+                merge_state(
+                    &mut parse_state,
+                    other_parse_state,
                     &mut positions,
                     self.indexer,
                 );
@@ -1597,6 +1591,30 @@ fn terminal_rows(
         }
     }
     rows
+}
+
+fn merge_state(
+    state: &mut ParseState,
+    other: ParseState,
+    positions: &mut [Option<usize>],
+    indexer: SymbolIndexer,
+) {
+    state.has_eof_gated_reduce |= other.has_eof_gated_reduce;
+    // The reservation checks of `should_split` assume that the merged state reserves every
+    // token that any member reserves.
+    state.reserved_words.insert_all(&other.reserved_words);
+    merge_entries(
+        &mut state.terminal_entries,
+        other.terminal_entries,
+        positions,
+        indexer,
+    );
+    merge_entries(
+        &mut state.nonterminal_entries,
+        other.nonterminal_entries,
+        positions,
+        indexer,
+    );
 }
 
 fn set_positions<V>(
