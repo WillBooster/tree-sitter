@@ -169,12 +169,12 @@ void wb_ts_language_table_entry(
 ) {
   if (symbol >= self->token_count) {
     result->action_count = 0;
-    result->is_reusable = false;
+    result->cell = 0;
     result->actions = NULL;
     return;
   }
   uint16_t cell = ts_language_lookup(self, state, symbol);
-  ts_language_decode_entry(self, cell, result);
+  ts_language_decode_entry(self, ts_language_action_layout(self), cell, result);
 }
 
 static uint16_t ts_language_lookup_shared_set(

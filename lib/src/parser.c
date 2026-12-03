@@ -509,7 +509,7 @@ static bool ts_parser__can_reuse_cached_token(
   TSStateId leaf_state = cached.parse_state;
   if (
     leaf_state != state &&
-    (leaf_symbol == self->language->keyword_capture_token || !table_entry->is_reusable) &&
+    (leaf_symbol == self->language->keyword_capture_token || !ts_table_entry_is_reusable(self->language, table_entry)) &&
     cached.is_keyword_exact
   ) return false;
 
@@ -535,7 +535,7 @@ static bool ts_parser__can_reuse_cached_token(
 
   if (ts_subtree_size(cached.subtree).bytes == 0 && leaf_symbol != ts_builtin_sym_end) return false;
 
-  return current_lex_mode.external_lex_state == 0 && table_entry->is_reusable;
+  return current_lex_mode.external_lex_state == 0 && ts_table_entry_is_reusable(self->language, table_entry);
 }
 
 typedef struct {
@@ -566,7 +566,7 @@ static inline void ts_parser__init_lex_loop(
 );
 static inline bool ts_parser__lookup_keyword(TSParser *, bool *, TSSymbol *);
 TS_SPEED_INLINE int ts_parser__try_lex_external(TSParser *, StackVersion, TSStateId, LexLoopState *);
-static inline bool ts_parser__reuse_ext_scan_cache(TSParser *, StackVersion, TSStateId, uint32_t, LexLoopState *, bool *);
+TS_SPEED_INLINE bool ts_parser__reuse_ext_scan_cache(TSParser *, StackVersion, TSStateId, uint32_t, LexLoopState *, bool *);
 TS_SPEED_INLINE int ts_parser__run_ext_scan(TSParser *, Length, LexLoopState *, bool *);
 TS_SPEED_INLINE bool ts_parser__accept_empty_ext_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *
@@ -709,7 +709,26 @@ TS_SPEED_INLINE int ts_parser__try_lex_external(
   return 0;
 }
 
-static inline bool ts_parser__reuse_ext_scan_cache(
+static inline bool ts_parser__ext_scan_cache_matches(
+  TSParser *self,
+  StackVersion version,
+  TSStateId parse_state,
+  uint32_t start_byte,
+  const LexLoopState *st,
+  const TSLexExtScanCache *c
+) {
+  if (
+    !c->valid ||
+    c->start_byte != start_byte ||
+    c->external_lex_state != st->lex_mode.external_lex_state ||
+    c->scanner_state_id != st->external_scanner_state_id
+  ) return false;
+  if (!c->extra_probe_caller) return true;
+  return c->extra_probe_caller == parse_state &&
+    (st->extra_probe_caller || wb_ts_stack_after_extra(self->stack, version));
+}
+
+TS_SPEED_INLINE bool ts_parser__reuse_ext_scan_cache(
   TSParser *self,
   StackVersion version,
   TSStateId parse_state,
@@ -721,18 +740,8 @@ static inline bool ts_parser__reuse_ext_scan_cache(
   if (!can_cache && self->language->abi_version < TS_EXTRA_RETURN_ABI) return false;
   for (unsigned i = 0; i < 2u; i++) {
     const TSLexExtScanCache *c = &self->lexer.ext_scan_cache[i];
-    if (
-      !c->valid ||
-      c->start_byte != start_byte ||
-      c->external_lex_state != st->lex_mode.external_lex_state ||
-      c->scanner_state_id != st->external_scanner_state_id
-    ) continue;
-    if (c->extra_probe_caller) {
-      if (c->extra_probe_caller != parse_state ||
-          (!st->extra_probe_caller && !wb_ts_stack_after_extra(self->stack, version))) continue;
-    } else if (!can_cache) {
-      continue;
-    }
+    if (!can_cache && !c->extra_probe_caller) continue;
+    if (!ts_parser__ext_scan_cache_matches(self, version, parse_state, start_byte, st, c)) continue;
     *found_token = c->found_token;
     if (!c->found_token) return true;
     self->lexer.token_start_position = c->token_start;
@@ -1848,7 +1857,7 @@ static bool ts_parser__process_candidate_recovery_actions(
 ) {
   bool has_shift_action = false;
   for (uint32_t i = 0; i < action_count; i++) {
-    TSParseAction action = ts_language_parse_action(self->language, actions[i]);
+    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, actions[i]);
     switch (action.type) {
       case TSParseActionTypeShift:
       case TSParseActionTypeRecover:
@@ -2264,7 +2273,7 @@ static bool ts_parser__state_finishes_root(TSParser *self, TSStateId state) {
   TableEntry entry;
   ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, &entry);
   for (unsigned i = 0; i < entry.action_count; i++) {
-    TSParseAction action = ts_language_parse_action(self->language, entry.actions[i]);
+    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry.actions[i]);
     if (action.type == TSParseActionTypeAccept) return true;
     if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1) continue;
     TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, 1, action.reduce.symbol);
@@ -2537,7 +2546,8 @@ static TS_NOINLINE bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersio
   return self->extra_eof.matched;
 }
 
-static void ts_parser__extra_return_entry(
+// Kept out of line: inlined into ts_parser__advance, even behind its ABI check, it measurably slowed parsing.
+static TS_NOINLINE void ts_parser__extra_return_entry(
   TSParser *self,
   StackVersion version,
   TSStateId state,
@@ -2547,7 +2557,7 @@ static void ts_parser__extra_return_entry(
     TSLexerMode mode = wb_ts_language_lex_mode_for_state(self->language, state);
     if (mode.lex_state == UINT16_MAX && mode.extra_return_action
         && !ts_parser__extra_ends_at_eof(self, version, mode.extra_eof_lex_state)) {
-      ts_language_decode_entry(self->language, mode.extra_return_action, entry);
+      ts_language_decode_entry(self->language, self->table_cache.layout, mode.extra_return_action, entry);
       return;
     }
   }
@@ -2599,7 +2609,7 @@ static bool ts_parser__advance(
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
-      TSParseAction action = ts_language_parse_action(self->language, table_entry.actions[i]);
+      TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 
       switch (action.type) {
         case TSParseActionTypeShift: {
@@ -3026,6 +3036,7 @@ bool wb_ts_parser_set_language(TSParser *self, const TSLanguage *language) {
   }
 
   self->language = wb_ts_language_copy(language);
+  if (language) self->table_cache.layout = ts_language_action_layout(language);
   return true;
 }
 
@@ -3043,9 +3054,12 @@ void *wb_ts_parser_reserve_table_cache(TSParser *self) {
 // cache instead of allocating its own. Either parser's language may change while it holds the other's cache,
 // so both caches are invalidated.
 void wb_ts_parser_swap_table_cache(TSParser *self, TSParser *other) {
-  TableCache table_cache = self->table_cache;
-  self->table_cache = other->table_cache;
-  other->table_cache = table_cache;
+  uint64_t *slots = self->table_cache.slots;
+  uint16_t epoch = self->table_cache.epoch;
+  self->table_cache.slots = other->table_cache.slots;
+  self->table_cache.epoch = other->table_cache.epoch;
+  other->table_cache.slots = slots;
+  other->table_cache.epoch = epoch;
   if (self->table_cache.slots) ts_table_cache_invalidate(&self->table_cache);
   if (other->table_cache.slots) ts_table_cache_invalidate(&other->table_cache);
 }
