@@ -433,14 +433,15 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
     }
     return;
   }
-  TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
-  if (!child.id) return;
-  child.context[3] = 0;
-  uint32_t id = name_subtree_index(self, child, source, false);
-  if (!id) return;
   uint64_t owner = name_scope_attachment(NameRolePublishScope, op[1]);
-  uint32_t inner = name_inner_scope(self, node, op[4], owner);
-  uint32_t source_id = inner ? inner : id;
+  uint32_t source_id = name_inner_scope(self, node, op[4], owner);
+  if (!source_id) {
+    TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
+    if (!child.id) return;
+    child.context[3] = 0;
+    source_id = name_subtree_index(self, child, source, false);
+    if (!source_id) return;
+  }
   scope->pending = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
   scope->pending_scope = op[2];
   name_subtree_store(self, node, owner, source_id);

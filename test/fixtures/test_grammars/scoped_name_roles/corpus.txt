@@ -87,6 +87,7 @@ Parameters reach only the following definition body
 type T, U;
 fn(T,<U,<T>>)[ann] { T(i); U(i); }
 fn(T,U); { T(i); U(i); }
+fn[(T)] { T(i); }
 fn[(T)](U) attr { T(i); U(i); }
 { fn T(U) attr { T(i); U(i); } }
 T(i);
@@ -101,6 +102,8 @@ T(i);
   (function parameters: (parameters name: (name) name: (name)))
   (block (declaration (type_use (name)) (type_argument))
          (declaration (type_use (name)) (type_argument)))
+  (function declarator: (group parameters: (parameters name: (name)))
+    (block (call (value_use (name)) (value_argument))))
   (function
     declarator: (group parameters: (parameters name: (name)))
     parameters: (parameters name: (name))
