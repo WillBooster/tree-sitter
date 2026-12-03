@@ -11,3 +11,10 @@ select keyhole.key;
   (identifier) (identifier)
   (identifier) (identifier)
   (identifier) (identifier))
+
+==================
+A mixed-case reserved word cannot be an unquoted column name
+==================
+SELECT SeLeCt.name;
+---
+(source (ERROR (ERROR) (identifier)))
