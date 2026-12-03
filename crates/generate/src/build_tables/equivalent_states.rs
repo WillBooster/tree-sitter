@@ -2,7 +2,7 @@ use rustc_hash::FxHashMap;
 
 use crate::tables::{ActionListId, GotoAction, ParseAction, ParseTable};
 
-pub(super) fn merge_equivalent_states(table: &mut ParseTable) {
+pub(super) fn merge_equivalent_states(table: &mut ParseTable) -> Vec<u32> {
     let mut classes = vec![0; table.states.len()];
     loop {
         let action_classes = classify_actions(&table.action_lists, &classes);
@@ -53,6 +53,7 @@ pub(super) fn merge_equivalent_states(table: &mut ParseTable) {
         classes = next_classes;
     }
     keep_representatives(table, &classes);
+    classes
 }
 
 fn keep_representatives(table: &mut ParseTable, classes: &[u32]) {
