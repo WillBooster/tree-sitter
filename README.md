@@ -96,9 +96,9 @@ nameRoles: {
   identifiers: ['identifier'],
   uses: {type: 'type_use', value: 'value_use'},
   bindings: [
-    {rule: 'type_declaration', role: 'type', path: ['name']},
-    {rule: 'value_declaration', role: 'value', path: ['declarator*']},
-    {rule: 'macro_definition', path: ['name']},
+    {rule: 'type_declarator', role: 'type', field: 'name'},
+    {rule: 'value_declarator', role: 'value', field: 'declarator*'},
+    {rule: 'macro_definition', field: 'name'},
   ],
   scopes: [{open: '{', close: '}'}],
 },
@@ -106,11 +106,11 @@ nameRoles: {
 
 Declare the profile on each grammar that uses it. Role names belong to the grammar. The parser consults them when the same identifier can reduce to two distinct configured use rules. It selects the tree with the lowest syntax error cost, then the fewest contradictions of known roles, then the highest dynamic precedence. An unknown spelling leaves the choice to the ordinary grammar.
 
-A binding takes effect when its rule reduces without syntax errors. To make a name visible in its initializer, put the binding on a declarator rule that finishes before the initializer begins. Use `onlyWhenBound: true` on an early declaration prefix that can shadow a known name. The completed declaration can then establish new names. Each field step selects all named children with that field. A final step such as `declarator*` selects each matching declarator and follows its single declarator field to an identifier. A branch inside one of these chains leaves that spelling unknown. This binds each name in a comma-separated declaration, including names wrapped in pointers, arrays or parentheses. A standalone `*` selects each named child. Only complete, single-line identifier leaves in the included source ranges supply names. Keys use the token’s exact spelling in the input encoding.
+A binding takes effect when its rule reduces without syntax errors. To make a name visible in its initializer, put the binding on a declarator rule that finishes before the initializer begins. Use `onlyWhenBound: true` on an early declaration prefix that can shadow a known name. The completed declaration can then establish new names. Give each declarator its own binding reduction, including each item in a comma-separated declaration. Its field must identify one structural child assigned directly by the grammar. This can be a grammar-private wrapper when its next edge is also explicitly labeled. A field such as `name` selects that child once. A suffix such as `declarator*` follows the same unique direct field on each pointer, array or function declarator until it reaches the identifier. A hidden grouping rule can contain any number of independently binding items. Only complete, single-line identifier leaves in the included source ranges supply names. Keys use the token’s exact spelling in the input encoding.
 
-A scope starts on its opening token and closes on the closing token or rule. A binding with `nextScope` applies to the next significant token only when that token opens the named scope. This supports parameters immediately preceding a body. Use `transparentIn` for delimited constructs whose bindings belong to the enclosing scope.
+A scope starts on its opening token and closes on the closing token or rule. A binding with `nextScope` applies to the next significant token only when that token opens the named scope. A scope with `nextScope` transfers its completed bindings on closure to the immediately following matching opener. For example, a parameter-list scope can pass its declarations into a function body. `nextScopeIn` restricts transfer to the specified grammar contexts at the opening token. Set `nextScopeAt` when a completed declarator owns the transfer. Its `rule` and `scopeField` identify the concrete parameter list retained in the tree. Its `innerField` follows directly labeled declarator children so a nested owning function keeps its own parameter scope. This also lets a suffix attribute finish before a function body consumes the pending scope. Use `transparentIn` for delimited constructs whose bindings belong to the enclosing scope.
 
-For conditional alternatives, set `open` to the opening tokens, `reset` to the tokens introducing another conditional branch, and `otherwise` to the unconditional branch tokens. The enclosing scope retains facts common to every possible branch, including the implicit empty branch when there is no unconditional branch. A binding without a role makes its spelling uncertain from that location onward, which accommodates macro definitions without evaluating them. When parse paths merge, a binding survives only where the paths agree.
+For conditional alternatives, set `open` to the opening tokens, `reset` to the tokens introducing another conditional branch, and `otherwise` to the unconditional branch tokens. The enclosing scope retains facts common to every possible branch, including the implicit empty branch when there is no unconditional branch. A binding without a role makes its spelling uncertain from that location onward, which accommodates macro definitions without evaluating them. When two clean paths differ only in a completed constituent of the same symbol and span over the same predecessor, an established rank difference can select the constituent and its bindings together. When multiple paths remain viable, only their agreeing bindings survive the merge.
 
 ## Ambiguous parse limits
 

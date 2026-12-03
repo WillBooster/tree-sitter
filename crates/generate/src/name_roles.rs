@@ -17,7 +17,7 @@ pub struct NameRoles {
 struct Binding {
     rule: String,
     role: Option<String>,
-    path: Vec<String>,
+    field: String,
     next_scope: Option<String>,
     #[serde(default)]
     only_when_bound: bool,
@@ -34,6 +34,19 @@ struct Scope {
     otherwise: Vec<String>,
     #[serde(default)]
     transparent_in: Vec<String>,
+    #[serde(rename = "nextScope")]
+    destination: Option<String>,
+    #[serde(default)]
+    next_scope_in: Vec<String>,
+    next_scope_at: Option<ScopeOwner>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ScopeOwner {
+    rule: String,
+    scope_field: String,
+    inner_field: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -98,6 +111,13 @@ impl NameRoles {
             compiler.add_use(role, symbol, word(i + 1)?)?;
         }
         for (i, scope) in self.scopes.iter().enumerate() {
+            for name in scope.open.names() {
+                if compiler.scopes.insert(name, word(i + 1)?).is_some() {
+                    return Err(format!("multiple scopes starting at '{name}'"));
+                }
+            }
+        }
+        for (i, scope) in self.scopes.iter().enumerate() {
             compiler.add_scope(scope, word(i + 1)?)?;
         }
         for binding in &self.bindings {
@@ -143,29 +163,65 @@ impl<'a> ProfileCompiler<'a> {
         if opens.is_empty() {
             return Err("a scope must declare an opening token".into());
         }
+        let destination = self.destination(scope.destination.as_deref())?;
+        let conditional = u16::from(!scope.reset.is_empty() || !scope.otherwise.is_empty());
         let mut op = vec![
-            6,
+            8,
             id,
-            u16::from(!scope.reset.is_empty() || !scope.otherwise.is_empty()),
+            conditional | (u16::from(scope.next_scope_at.is_some()) << 1),
+            destination,
         ];
         let owners = self.nonterminal_ids(std::slice::from_ref(&scope.close))?;
         Self::append_symbols(&mut op, &owners)?;
-        let transparent = self.nonterminal_ids(&scope.transparent_in)?;
-        if !scope.transparent_in.is_empty() && transparent.is_empty() {
-            return Err("scope context must name a rule".into());
+        if scope.destination.is_none() && !scope.next_scope_in.is_empty() {
+            return Err("nextScopeIn requires a destination scope".into());
         }
-        Self::append_symbols(&mut op, &transparent)?;
-        for name in opens {
-            if self.scopes.insert(name, id).is_some() {
-                return Err(format!("multiple scopes starting at '{name}'"));
+        for contexts in [&scope.transparent_in, &scope.next_scope_in] {
+            let ids = self.nonterminal_ids(contexts)?;
+            if !contexts.is_empty() && ids.is_empty() {
+                return Err("scope context must name a rule".into());
             }
+            Self::append_symbols(&mut op, &ids)?;
+        }
+        for name in opens {
             self.emit(name, &op, 0..self.token_count)?;
         }
         self.emit(&scope.close, &[3, id], 0..self.symbol_count)?;
+        self.emit_scope_handoff(scope, id, destination)?;
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
                 self.emit(name, &[code, id], 0..self.token_count)?;
             }
+        }
+        Ok(())
+    }
+
+    fn emit_scope_handoff(
+        &mut self,
+        scope: &Scope,
+        id: u16,
+        destination: u16,
+    ) -> Result<(), String> {
+        if let Some(owner) = &scope.next_scope_at {
+            if destination == 0 || scope.next_scope_in.is_empty() {
+                return Err(
+                    "nextScopeAt requires nextScope and its source rules in nextScopeIn".into(),
+                );
+            }
+            for source in &scope.next_scope_in {
+                self.emit(
+                    source,
+                    &[9, id, destination],
+                    self.token_count..self.symbol_count,
+                )?;
+            }
+            let scope_field = self.direct_field(&owner.scope_field)?;
+            let inner_field = self.direct_field(&owner.inner_field)?;
+            self.emit(
+                &owner.rule,
+                &[10, id, destination, scope_field, inner_field],
+                self.token_count..self.symbol_count,
+            )?;
         }
         Ok(())
     }
@@ -200,37 +256,30 @@ impl<'a> ProfileCompiler<'a> {
             })
             .transpose()?
             .unwrap_or(0);
-        let next = binding
-            .next_scope
-            .as_deref()
-            .map(|key| {
-                self.scopes
-                    .get(key)
-                    .copied()
-                    .ok_or_else(|| format!("unknown scope '{key}'"))
-            })
-            .transpose()?
-            .unwrap_or(0);
-        if binding.path.is_empty() {
-            return Err("binding paths must contain a field or child step".into());
-        }
+        let next = self.destination(binding.next_scope.as_deref())?;
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
-        let mut op = vec![1, role, next, word(binding.path.len())?];
-        for (index, step) in binding.path.iter().enumerate() {
-            let encoded = self.path_step(step)?;
-            if encoded & 0x8000 != 0 && index + 1 != binding.path.len() {
-                return Err("a recursive binding field must end its path".into());
-            }
-            op.push(encoded);
-        }
+        let op = [7, role, next, self.field_selector(&binding.field)?];
         self.emit(&binding.rule, &op, self.token_count..self.symbol_count)
     }
 
-    fn path_step(&self, step: &str) -> Result<u16, String> {
-        if step == "*" {
-            return Ok(0);
+    fn destination(&self, name: Option<&str>) -> Result<u16, String> {
+        match name {
+            Some(name) => self
+                .scopes
+                .get(name)
+                .copied()
+                .ok_or_else(|| format!("unknown scope '{name}'")),
+            None => Ok(0),
         }
+    }
+
+    fn field_selector(&self, step: &str) -> Result<u16, String> {
         let field = step.strip_suffix('*').unwrap_or(step);
+        let id = self.direct_field(field)?;
+        Ok(if step.ends_with('*') { id | 0x8000 } else { id })
+    }
+
+    fn direct_field(&self, field: &str) -> Result<u16, String> {
         let index = self
             .fields
             .iter()
@@ -240,7 +289,7 @@ impl<'a> ProfileCompiler<'a> {
         if id >= 0x8000 {
             return Err(format!("field ID out of range for '{field}'"));
         }
-        Ok(if step.ends_with('*') { id | 0x8000 } else { id })
+        Ok(id)
     }
 
     fn emit(

@@ -439,47 +439,45 @@ static int ts_language__compare_field_name(
   return candidate[name_length] == '\0' ? 0 : 1;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- every variable-width instruction must prove its own bounds before advancing the decoder
+static const uint16_t *ts_name_roles_after_contexts(const TSLanguage *language, const uint16_t *list,
+                                                    const uint16_t *end) {
+  for (unsigned set = 0; set < 3; set++) {
+    if (list == end || *list > (size_t)(end - list - 1)) return NULL;
+    const uint16_t *next = list + 1 + *list;
+    while (++list < next) {
+      if (*list >= language->symbol_count) return NULL;
+    }
+  }
+  return list;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- each generated instruction validates its required operands before the shared decoder advances
 static bool ts_name_roles_check_instruction(const TSLanguage *language, const uint16_t **cursor,
-                                            const uint16_t *end) {
+                                           const uint16_t *end) {
   const uint16_t *op = *cursor;
   size_t remaining = (size_t)(end - op);
-  if (*op == NameRoleBind) {
-    if (remaining < 4 || !op[3] || op[3] > remaining - 4) {
-      return false;
-    }
-    const uint16_t *next = op + 4 + op[3];
-    for (const uint16_t *step = op + 4; step < next; step++) {
-      if (*step == NameRoleIdentifier || (*step & NameRoleValueMask) > language->field_count ||
-          ((*step & NameRoleIdentifier) && step + 1 != next)) {
-        return false;
-      }
-    }
-    *cursor = next;
-    return true;
-  }
   if (*op == NameRoleOpen) {
-    if (remaining < 5) {
-      return false;
-    }
-    op += 3;
-    for (unsigned set = 0; set < 2; set++) {
-      if (op == end || *op > (size_t)(end - op - 1)) {
-        return false;
-      }
-      const uint16_t *next = op + 1 + *op;
-      while (++op < next) {
-        if (*op >= language->symbol_count) {
-          return false;
-        }
-      }
-    }
-    *cursor = op;
+    if (remaining < 7) return false;
+    *cursor = ts_name_roles_after_contexts(language, op + 4, end);
+    return *cursor != NULL;
+  }
+  if (*op == NameRoleBind) {
+    if (remaining < 4) return false;
+    uint16_t field = op[3] & NameRoleValueMask;
+    if (!field || field > language->field_count) return false;
+    *cursor = op + 4;
     return true;
   }
-  if (remaining < 2 || (*op != NameRoleClose && *op != NameRoleReset && *op != NameRoleOtherwise)) {
-    return false;
+  if (*op == NameRoleCaptureScope || *op == NameRolePublishScope) {
+    uint32_t size = *op == NameRoleCaptureScope ? 3 : 5;
+    if (remaining < size || !op[1] || !op[2]) return false;
+    for (uint32_t i = 3; i < size; i++) {
+      if (!op[i] || op[i] > language->field_count) return false;
+    }
+    *cursor = op + size;
+    return true;
   }
+  if (remaining < 2 || (*op != NameRoleClose && *op != NameRoleReset && *op != NameRoleOtherwise)) return false;
   *cursor = op + 2;
   return true;
 }

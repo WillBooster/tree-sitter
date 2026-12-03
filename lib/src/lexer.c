@@ -338,22 +338,22 @@ static bool ts_lexer__seek_included_range(Lexer *self, unsigned first_range) {
   return false;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- included ranges, a reusable chunk, and short callback reads share one spelling boundary
+static bool ts_lexer__includes_span(const Lexer *self, uint32_t start, uint32_t size) {
+  unsigned index = ts_lexer__first_included_range(self, start);
+  if (index >= self->included_range_count || size > UINT32_MAX - start) return false;
+  const TSRange *range = &self->included_ranges[index];
+  if (start < range->start_byte) return false;
+  while (start + size > range->end_byte) {
+    if (++index == self->included_range_count || self->included_ranges[index].start_byte != range->end_byte) {
+      return false;
+    }
+    range = &self->included_ranges[index];
+  }
+  return true;
+}
+
 const char *wb_ts_lexer_identifier_bytes(Lexer *self, Length start, uint32_t size, IdentifierBytes *buffer) {
-  if (!size) {
-    return NULL;
-  }
-  unsigned index = ts_lexer__first_included_range(self, start.bytes);
-  if (index >= self->included_range_count) {
-    return NULL;
-  }
-  const TSRange *range=&self->included_ranges[index];
-  if (start.bytes<range->start_byte || size>UINT32_MAX-start.bytes) return NULL;
-  uint32_t end=start.bytes+size;
-  while(end>range->end_byte) {
-    if (++index==self->included_range_count || self->included_ranges[index].start_byte!=range->end_byte) return NULL;
-    range=&self->included_ranges[index];
-  }
+  if (!size || !ts_lexer__includes_span(self, start.bytes, size)) return NULL;
   if (self->chunk && start.bytes >= self->chunk_start) {
     uint32_t offset = start.bytes - self->chunk_start;
     if (offset <= self->chunk_size && size <= self->chunk_size - offset) {

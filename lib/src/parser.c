@@ -100,19 +100,9 @@ typedef struct {
 } TokenCache;
 
 typedef struct {
-  TSNode node;
-  const uint16_t *step;
-  uint16_t remaining;
-  TSFieldId spine;
-} NameProjection;
-
-typedef struct {
   Subtree tree;
-  union {
-    uint32_t spelling;
-    TSNode endpoint;
-  };
-} NameProjectionResult;
+  uint32_t value;
+} NameSubtreeValue;
 
 typedef struct {
   uint32_t parent;
@@ -120,7 +110,8 @@ typedef struct {
   uint32_t pending;
   uint32_t invalidated;
   uint16_t scope;
-  uint16_t pending_scope;
+  uint32_t pending_scope;
+  uint32_t closing_destination;
   uint32_t transparent;
   uint32_t choice;
   uint32_t joined_names;
@@ -145,11 +136,9 @@ typedef struct {
   ScannerStateTable scope_pairs;
   Array(uint32_t) pair_results;
   Array(ScopeJoinStep) scope_join_path;
-  ScannerStateTable projection_keys;
-  Array(NameProjectionResult) projection_results;
-  Array(NameProjection) projections;
-  TSNodeArray projected_children;
-  TSNodeArray spine_nodes;
+  ScannerStateTable subtree_keys;
+  Array(NameSubtreeValue) subtree_values;
+  Array(TSNode) spine_nodes;
 } NameRolesWorkspace;
 
 struct TSParser {
@@ -1798,20 +1787,22 @@ static uint32_t ts_parser__discard_overflow_slices(
   return index;
 }
 
+// code-gauge-allow functionParameterCount -- each candidate needs the stack route, reduction production and competing roles associated with this action
 static MutableSubtree ts_parser__build_slice_parent(
   TSParser *self,
   const StackSliceArray *pop,
   uint32_t *index,
   StackVersion slice_version,
   TSSymbol symbol,
-  uint16_t production_id,const uint16_t *roles
+  uint16_t production_id,
+  const uint16_t *roles
 ) {
   StackSlice slice = *array_get(pop, *index);
   SubtreeArray children = slice.subtrees;
   wb_ts_subtree_array_remove_trailing_extras(&children, &self->trailing_extras);
   ts_parser__confirm_incorporated_recovery(self, slice_version, &children, true);
   MutableSubtree parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &children, production_id, self->language);
-  if (roles) ts_name_roles_rank_reduction(self,slice_version,parent,roles);
+  if (roles) ts_name_roles_rank_reduction(self, slice_version, parent, roles);
 
   while (*index + 1 < pop->size) {
     StackSlice next_slice = *array_get(pop, *index + 1);
@@ -1820,12 +1811,12 @@ static MutableSubtree ts_parser__build_slice_parent(
 
     SubtreeArray next_slice_children = next_slice.subtrees;
     wb_ts_subtree_array_remove_trailing_extras(&next_slice_children, &self->trailing_extras2);
-    if (ts_parser__select_children(self, ts_subtree_from_mut(parent), &next_slice_children,slice_version,roles)) {
+    if (ts_parser__select_children(self, ts_subtree_from_mut(parent), &next_slice_children, slice_version, roles)) {
       wb_ts_subtree_array_clear(&self->tree_pool, &self->trailing_extras);
       wb_ts_subtree_release(&self->tree_pool, ts_subtree_from_mut(parent));
       array_swap(&self->trailing_extras, &self->trailing_extras2);
       parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &next_slice_children, production_id, self->language);
-      if (roles) ts_name_roles_rank_reduction(self,slice_version,parent,roles);
+      if (roles) ts_name_roles_rank_reduction(self, slice_version, parent, roles);
     } else {
       array_clear(&self->trailing_extras2);
       wb_ts_subtree_array_delete(&self->tree_pool, &next_slice.subtrees);
@@ -3065,7 +3056,7 @@ static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *la
       self->name_roles->ranks.seed = self->scanner_states.seed;
       self->name_roles->scopes.seed = self->scanner_states.seed;
       self->name_roles->scope_pairs.seed = self->scanner_states.seed;
-      self->name_roles->projection_keys.seed = self->scanner_states.seed;
+      self->name_roles->subtree_keys.seed = self->scanner_states.seed;
     }
     self->tree_pool.role_store = &self->name_roles->ranks;
   }
@@ -3086,25 +3077,23 @@ static void ts_parser__delete_name_roles(TSParser *self) {
     array_delete(&self->name_roles->scope_pairs.buckets);
     array_delete(&self->name_roles->pair_results);
     array_delete(&self->name_roles->scope_join_path);
-    array_delete(&self->name_roles->projection_keys.bytes);
-    array_delete(&self->name_roles->projection_keys.entries);
-    array_delete(&self->name_roles->projection_keys.buckets);
-    array_delete(&self->name_roles->projection_results);
-    array_delete(&self->name_roles->projections);
-    array_delete(&self->name_roles->projected_children);
+    array_delete(&self->name_roles->subtree_keys.bytes);
+    array_delete(&self->name_roles->subtree_keys.entries);
+    array_delete(&self->name_roles->subtree_keys.buckets);
+    array_delete(&self->name_roles->subtree_values);
     array_delete(&self->name_roles->spine_nodes);
     ts_free(self->name_roles);
   }
 }
 
-static void ts_parser__clear_projections(TSParser *self) {
+static void ts_parser__clear_name_subtrees(TSParser *self) {
   NameRolesWorkspace *workspace = self->name_roles;
-  if (!workspace || !workspace->projection_results.size) return;
-  for (uint32_t i = 0; i < workspace->projection_results.size; i++) {
-    wb_ts_subtree_release(&self->tree_pool, array_get(&workspace->projection_results, i)->tree);
+  if (!workspace || !workspace->subtree_values.size) return;
+  for (uint32_t i = 0; i < workspace->subtree_values.size; i++) {
+    wb_ts_subtree_release(&self->tree_pool, array_get(&workspace->subtree_values, i)->tree);
   }
-  array_clear(&workspace->projection_results);
-  scanner_state_table_reset(&workspace->projection_keys);
+  array_clear(&workspace->subtree_values);
+  scanner_state_table_reset(&workspace->subtree_keys);
 }
 
 static void ts_parser__reset_name_roles(TSParser *self) {
@@ -3294,7 +3283,7 @@ void wb_ts_parser_reset(TSParser *self) {
     wb_ts_subtree_release(&self->tree_pool, self->finished_tree);
     self->finished_tree = NULL_SUBTREE;
   }
-  ts_parser__clear_projections(self);
+  ts_parser__clear_name_subtrees(self);
   wb_ts_subtree_pool_clear(&self->tree_pool);
   scanner_state_table_reset(&self->scanner_states);
   ts_parser__reset_name_roles(self);
@@ -3418,7 +3407,7 @@ TSTree *wb_ts_parser_parse(
   } while (version_count != 0);
 
 balance:
-  ts_parser__clear_projections(self);
+  ts_parser__clear_name_subtrees(self);
   ts_assert(self->finished_tree.ptr);
   if (!ts_parser__balance_subtree(self)) {
     if (self->exceeded_max_operations) goto exit;

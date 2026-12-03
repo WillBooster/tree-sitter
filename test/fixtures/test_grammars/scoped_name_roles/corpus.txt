@@ -65,3 +65,26 @@ T(i); U(i);
   (type_binding name: (name) name: (name))
   (declaration (type_use (name)) (type_argument))
   (declaration (type_use (name)) (type_argument)))
+
+
+===================
+Parameters reach only the following definition body
+===================
+type T, U;
+fn(T,U) { T(i); U(i); }
+fn(T,U); { T(i); U(i); }
+fn[(T)](U) attr { T(i); U(i); }
+---
+(document
+  (type_binding name: (name) name: (name))
+  (function parameters: (parameters name: (name) name: (name))
+    (block (call (value_use (name)) (value_argument))
+           (call (value_use (name)) (value_argument))))
+  (function parameters: (parameters name: (name) name: (name)))
+  (block (declaration (type_use (name)) (type_argument))
+         (declaration (type_use (name)) (type_argument)))
+  (function
+    declarator: (group parameters: (parameters name: (name)))
+    parameters: (parameters name: (name))
+    (block (call (value_use (name)) (value_argument))
+           (declaration (type_use (name)) (type_argument)))))

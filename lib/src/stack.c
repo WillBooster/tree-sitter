@@ -1287,12 +1287,49 @@ StackVersion wb_ts_stack_copy_version(Stack *self, StackVersion version) {
   return self->heads.size - 1;
 }
 
+static int stack__compare_completed_links(const SubtreePool *pool, StackLink left, StackLink right) {
+  Subtree a = left.subtree, b = right.subtree;
+  if (left.node != right.node || !a.ptr || !b.ptr || !ts_subtree_child_count(a) || !ts_subtree_child_count(b)) return 0;
+  if (ts_subtree_error_cost(a) || ts_subtree_error_cost(b) || ts_subtree_extra(a) || ts_subtree_extra(b)) return 0;
+  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || ts_subtree_padding(a).bytes != ts_subtree_padding(b).bytes ||
+      ts_subtree_size(a).bytes != ts_subtree_size(b).bytes) return 0;
+  TSRoleRank left_rank = ts_subtree_dynamic_precedence(a), right_rank = ts_subtree_dynamic_precedence(b);
+  if (left_rank == right_rank) return 0;
+  if (ts_rank_better(pool->role_store, right_rank, left_rank)) return 1;
+  return ts_rank_better(pool->role_store, left_rank, right_rank) ? -1 : 0;
+}
+
+static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+  const StackNode *a = left->node, *b = right->node;
+  if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
+      left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
+  if (a->link_count != 1 || b->link_count != 1) return 0;
+  StackLink x = stack_node_links_const(a)[0], y = stack_node_links_const(b)[0];
+  // A merge after shifting the lookahead sees the competing completed constituent one link down.
+  if (x.subtree.ptr && x.subtree.bits == y.subtree.bits && !ts_subtree_child_count(x.subtree)) {
+    a = x.node;
+    b = y.node;
+    if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return 0;
+    x = stack_node_links_const(a)[0];
+    y = stack_node_links_const(b)[0];
+  }
+  return stack__compare_completed_links(stack->subtree_pool, x, y);
+}
+
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
   if (!wb_ts_stack_can_merge(self,version1,version2)) return false;
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
-  if (head1->name_role_context_id!=head2->name_role_context_id) {
-    head1->name_role_context_id=self->join_name_roles(self->name_role_payload,head1->name_role_context_id,head2->name_role_context_id);
+  if (head1->name_role_context_id != head2->name_role_context_id) {
+    int preferred = stack__preferred_completed_role_path(self, head1, head2);
+    if (preferred) {
+      if (preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
+      wb_ts_stack_remove_version(self, version2);
+      return true;
+    }
+    head1->name_role_context_id = self->join_name_roles(
+      self->name_role_payload, head1->name_role_context_id, head2->name_role_context_id
+    );
   }
   stack_node_expand_extra_groups(self, head1->node);
   stack_node_expand_extra_groups(self, head2->node);
