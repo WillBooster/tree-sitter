@@ -306,6 +306,9 @@ impl<'a> ProfileCompiler<'a> {
             (Some(close), None) if !self.rules.contains_key(close.as_str()) => {
                 self.emit_token(close, &[3, id])
             }
+            (Some(close), None) if self.token_ids(close).is_ok() => Err(format!(
+                "scope close '{close}' names both a token and a rule. Give the closing token or rule a distinct name"
+            )),
             (Some(rule), None) | (None, Some(rule)) => {
                 self.emit_rules(std::slice::from_ref(rule), &[3, id])
             }
