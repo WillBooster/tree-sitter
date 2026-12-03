@@ -84,57 +84,43 @@ static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint
   return name_map_save(pool, node);
 }
 
-static uint32_t name_map_overlay(NameMapPool *pool, uint32_t base, uint32_t bindings) {
-  if (!bindings || base == bindings) return base;
-  if (!base) return bindings;
-  NameMapNode node = name_map_node(pool, bindings);
-  if (!node.bit) return name_map_put(pool, base, node.prefix, (uint16_t)node.child[0]);
-  uint32_t left = name_map_overlay(pool, base, node.child[0]);
-  return name_map_overlay(pool, left, node.child[1]);
+typedef enum {
+  NameMapAgreement,
+  NameMapOverlay,
+} NameMapMerge;
+
+static bool name_map_disjoint(const NameMapNode *a, const NameMapNode *b) {
+  if (a->bit == b->bit) return a->prefix != b->prefix;
+  return a->bit > b->bit ? !name_map_contains(a, b->prefix) : !name_map_contains(b, a->prefix);
 }
 
-// A merged binding must be present on both paths with the same role. Either path may invalidate a spelling.
-// code-gauge-allow functionCognitiveComplexity -- matching trie prefixes and leaf roles determines which unchanged branches can be shared
-static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, bool unite) {
-  if (a == b) {
-    return a;
-  }
-  if (!a || !b) {
-    return unite ? a | b : 0;
-  }
+// code-gauge-allow functionCognitiveComplexity -- the same prefix traversal shares untouched branches in both agreement and right-biased overlay
+static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
+  if (a == b) return a;
+  if (!a || !b) return mode == NameMapOverlay ? a | b : 0;
+
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
-  if (!x.bit) {
-    if (unite) {
-      return name_map_put(pool, b, x.prefix, 1);
-    }
-    return name_map_get(pool, b, x.prefix) == x.child[0] ? a : 0;
+  if (name_map_disjoint(&x, &y)) {
+    return mode == NameMapOverlay ? name_map_split(pool, a, b, x.prefix, y.prefix) : 0;
   }
-  if (!y.bit || y.bit > x.bit) {
-    return name_map_merge(pool, b, a, unite);
+  if (x.bit != y.bit) {
+    bool left_is_wider = x.bit > y.bit;
+    NameMapNode wider = left_is_wider ? x : y;
+    uint32_t key = left_is_wider ? y.prefix : x.prefix;
+    uint32_t side = (key & wider.bit) != 0;
+    uint32_t child = wider.child[side];
+    uint32_t merged = left_is_wider ? name_map_merge(pool, child, b, mode)
+                                    : name_map_merge(pool, a, child, mode);
+    if (mode == NameMapAgreement) return merged;
+    if (child == merged) return left_is_wider ? a : b;
+    wider.child[side] = merged;
+    return name_map_save(pool, wider);
   }
-  if (x.bit != y.bit && name_map_contains(&x, y.prefix)) {
-    unsigned side = (y.prefix & x.bit) != 0;
-    uint32_t child = name_map_merge(pool, x.child[side], b, unite);
-    if (!unite) {
-      return child;
-    }
-    if (x.child[side] == child) {
-      return a;
-    }
-    x.child[side] = child;
-    return name_map_save(pool, x);
-  }
-  if (x.bit != y.bit || x.prefix != y.prefix) {
-    return unite ? name_map_split(pool, a, b, x.prefix, y.prefix) : 0;
-  }
-  uint32_t left = name_map_merge(pool, x.child[0], y.child[0], unite);
-  uint32_t right = name_map_merge(pool, x.child[1], y.child[1], unite);
-  if (left == x.child[0] && right == x.child[1]) {
-    return a;
-  }
-  if (left == y.child[0] && right == y.child[1]) {
-    return b;
-  }
+  if (!x.bit) return mode == NameMapOverlay || x.child[0] == y.child[0] ? b : 0;
+  uint32_t left = name_map_merge(pool, x.child[0], y.child[0], mode);
+  uint32_t right = name_map_merge(pool, x.child[1], y.child[1], mode);
+  if (left == x.child[0] && right == x.child[1]) return a;
+  if (left == y.child[0] && right == y.child[1]) return b;
   return name_map_fork(pool, x.prefix, x.bit, left, right);
 }
 

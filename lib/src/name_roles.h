@@ -40,23 +40,23 @@ static NameScope name_scope_agreement(NameMapPool *maps, NameScope x, NameScope 
     .parent = parent,
     .scope = x.scope,
     .closing_destination = x.closing_destination == y.closing_destination ? x.closing_destination : 0,
-    .names = name_map_merge(maps, x.names, y.names, false),
+    .names = name_map_merge(maps, x.names, y.names, NameMapAgreement),
     .collect_locals = x.collect_locals && y.collect_locals,
-    .locals = name_map_merge(maps, x.locals, y.locals, false),
-    .entry_names = name_map_merge(maps, x.entry_names, y.entry_names, false),
-    .entry_locals = name_map_merge(maps, x.entry_locals, y.entry_locals, false),
-    .joined_locals = name_map_merge(maps, x.joined_locals, y.joined_locals, false),
-    .invalidated = name_map_merge(maps, x.invalidated, y.invalidated, true),
+    .locals = name_map_merge(maps, x.locals, y.locals, NameMapAgreement),
+    .entry_names = name_map_merge(maps, x.entry_names, y.entry_names, NameMapAgreement),
+    .entry_locals = name_map_merge(maps, x.entry_locals, y.entry_locals, NameMapAgreement),
+    .joined_locals = name_map_merge(maps, x.joined_locals, y.joined_locals, NameMapAgreement),
+    .invalidated = name_map_merge(maps, x.invalidated, y.invalidated, NameMapOverlay),
     .transparent = x.transparent && y.transparent,
     .choice = x.choice && y.choice,
     .has_prior = x.has_prior || y.has_prior,
     .has_otherwise = x.has_otherwise && y.has_otherwise,
-    .joined_names = name_map_merge(maps, x.joined_names, y.joined_names, false),
+    .joined_names = name_map_merge(maps, x.joined_names, y.joined_names, NameMapAgreement),
     .joined_invalidated =
-      name_map_merge(maps, x.joined_invalidated, y.joined_invalidated, true),
+      name_map_merge(maps, x.joined_invalidated, y.joined_invalidated, NameMapOverlay),
   };
   if (x.pending_scope == y.pending_scope && x.pending_scope) {
-    joined.pending = name_map_merge(maps, x.pending, y.pending, false);
+    joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapAgreement);
     joined.pending_scope = x.pending_scope;
   }
   return joined;
@@ -90,7 +90,7 @@ static uint32_t ts_name_roles_join(void *payload, uint32_t a, uint32_t b) {
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     if (x.scope != y.scope) {
       parent = name_scope_save(self, (NameScope){.invalidated = name_map_merge(
-                                                   &workspace->maps, x.invalidated, y.invalidated, true)});
+                                                   &workspace->maps, x.invalidated, y.invalidated, NameMapOverlay)});
       *array_get(&workspace->pair_results, index) = parent;
       break;
     }
@@ -164,8 +164,8 @@ static bool name_scope_has_owner(TSParser *self, StackVersion version, const uin
 
 static uint32_t name_scope_end_choice(NameMapPool *pool, const NameScope *scope, uint32_t joined,
                                       uint32_t current, uint32_t entry) {
-  uint32_t result = scope->has_prior ? name_map_merge(pool, joined, current, false) : current;
-  return scope->has_otherwise ? result : name_map_merge(pool, result, entry, false);
+  uint32_t result = scope->has_prior ? name_map_merge(pool, joined, current, NameMapAgreement) : current;
+  return scope->has_otherwise ? result : name_map_merge(pool, result, entry, NameMapAgreement);
 }
 
 static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
@@ -176,15 +176,16 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
   if (scope->choice) {
     outer.names = name_scope_end_choice(maps, scope, scope->joined_names, scope->names, scope->entry_names);
     locals = name_scope_end_choice(maps, scope, scope->joined_locals, locals, scope->entry_locals);
-    outer.invalidated = name_map_merge(maps, scope->joined_invalidated, scope->invalidated, true);
+    outer.invalidated = name_map_merge(maps, scope->joined_invalidated, scope->invalidated, NameMapOverlay);
   } else {
     if (scope->transparent) outer.names = scope->names;
     outer.invalidated = scope->invalidated;
   }
   if (outer.collect_locals && (scope->choice || scope->transparent)) {
     if (scope->closing_destination) {
-      uint32_t visible_locals = name_map_overlay(maps, outer.locals, locals);
-      outer.locals = name_map_merge(maps, visible_locals, outer.names, false);
+      // Closed locals already agree with the visible names. Rechecking them here revisits every descendant at each enclosing close.
+      uint32_t inherited = name_map_merge(maps, outer.locals, outer.names, NameMapAgreement);
+      outer.locals = name_map_merge(maps, inherited, locals, NameMapOverlay);
     } else {
       outer.locals = locals;
     }
@@ -229,8 +230,8 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   uint32_t destination = name_scope_destination(self, version, op, transfer);
   bool share_locals = scope->collect_locals && (choice || expose) && !destination;
   uint32_t entering = next == kind ? pending : 0;
-  uint32_t names = name_map_overlay(&self->name_roles->maps, scope->names, entering);
-  uint32_t locals = name_map_overlay(&self->name_roles->maps, share_locals ? scope->locals : 0, entering);
+  uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
+  uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
   *scope = (NameScope){
     .parent = name_scope_save(self, *scope),
     .scope = kind,
@@ -249,10 +250,10 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
 static void name_scope_branch(TSParser *self, NameScope *scope, bool otherwise) {
   NameMapPool *pool = &self->name_roles->maps;
   scope->joined_names =
-    scope->has_prior ? name_map_merge(pool, scope->joined_names, scope->names, false) : scope->names;
+    scope->has_prior ? name_map_merge(pool, scope->joined_names, scope->names, NameMapAgreement) : scope->names;
   scope->joined_locals =
-    scope->has_prior ? name_map_merge(pool, scope->joined_locals, scope->locals, false) : scope->locals;
-  scope->joined_invalidated = name_map_merge(pool, scope->joined_invalidated, scope->invalidated, true);
+    scope->has_prior ? name_map_merge(pool, scope->joined_locals, scope->locals, NameMapAgreement) : scope->locals;
+  scope->joined_invalidated = name_map_merge(pool, scope->joined_invalidated, scope->invalidated, NameMapOverlay);
   scope->has_prior = true;
   scope->has_otherwise |= otherwise;
   NameScope original = name_scope_load(self, scope->parent);

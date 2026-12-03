@@ -13,6 +13,7 @@ export default grammar({
     ],
     scopes: [
       {open: '{', close: '}'},
+      {open: '<', close: '>', transparentIn: ['parameter_group'], nextScope: '{'},
       {open: 'maybe', close: 'end', otherwise: ['otherwise']},
       {
         open: '(', close: ')', nextScope: '{', nextScopeIn: ['parameters'],
@@ -31,7 +32,8 @@ export default grammar({
     _function_declarator: $ => seq(optional(field('declarator', $.group)),
                                   optional(field('function_name', identifier($))), field('parameters', $.parameters), optional('attr')),
     group: $ => seq('[', field('declarator', $._function_declarator), ']'),
-    parameters: $ => seq('(', $._parameter, repeat(seq(',', $._parameter)), ')'),
+    parameters: $ => seq('(', $._parameter, repeat(seq(',', choice($._parameter, $.parameter_group))), ')'),
+    parameter_group: $ => seq('<', $._parameter, optional(seq(',', $.parameter_group)), '>'),
     _parameter: $ => field('name', identifier($)),
     block: $ => seq('{', repeat($._item), '}'),
     type_binding: $ => seq('type', $._type_binding_item, repeat(seq(',', $._type_binding_item)), ';'),
