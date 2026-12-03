@@ -75,7 +75,7 @@ struct ProfileCompiler<'a> {
     events: Vec<Vec<u16>>,
     assigned: HashSet<usize>,
     roles: HashMap<&'a str, u16>,
-    scopes: HashMap<&'a str, u16>,
+    scopes: HashMap<&'a str, Option<u16>>,
     rule_opening_tokens: &'a dyn Fn(usize) -> Option<BTreeSet<usize>>,
 }
 
@@ -166,7 +166,11 @@ impl NameRoles {
         }
         for (i, scope) in self.scopes.iter().enumerate() {
             for name in scope.open.names() {
-                compiler.scopes.insert(name, word(i + 1)?);
+                compiler
+                    .scopes
+                    .entry(name)
+                    .and_modify(|scope| *scope = None)
+                    .or_insert(Some(word(i + 1)?));
             }
         }
         for (i, scope) in self.scopes.iter().enumerate() {
@@ -371,13 +375,11 @@ impl<'a> ProfileCompiler<'a> {
     }
 
     fn destination(&self, name: Option<&str>) -> Result<u16, String> {
-        match name {
-            Some(name) => self
-                .scopes
-                .get(name)
-                .copied()
-                .ok_or_else(|| format!("unknown scope '{name}'")),
-            None => Ok(0),
+        let Some(name) = name else { return Ok(0) };
+        match self.scopes.get(name) {
+            Some(Some(id)) => Ok(*id),
+            Some(None) => Err(format!("nextScope '{name}' matches multiple scopes")),
+            None => Err(format!("unknown scope '{name}'")),
         }
     }
 
