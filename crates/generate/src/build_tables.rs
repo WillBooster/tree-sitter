@@ -28,6 +28,7 @@ use self::{
 use crate::{
     Diagnostic, OptLevel,
     grammars::{InlinedProductionMap, LexicalGrammar, SyntaxGrammar},
+    name_roles::NameRoles,
     node_types::VariableInfo,
     rules::{AliasMap, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
@@ -109,6 +110,7 @@ pub fn build_tables(
     variable_info: &[VariableInfo],
     inlines: &InlinedProductionMap,
     str_pool: &StrPool,
+    name_roles: Option<&NameRoles>,
     report_symbol_name: Option<&str>,
     optimizations: OptLevel,
     diagnostics: &mut Vec<Diagnostic>,
@@ -204,6 +206,15 @@ pub fn build_tables(
         .action_lists
         .canonicalize(&mut parse_table.states);
 
+    if let Some(profile) = name_roles {
+        validate_scope_owner_shifts(
+            profile,
+            syntax_grammar,
+            &parse_table,
+            &parse_state_info,
+            str_pool,
+        )?;
+    }
     let report_ids =
         report_symbol_name.map(|_| parse_table.states.iter().map(|s| s.id).collect::<Vec<_>>());
     let classes = optimizations
@@ -266,6 +277,69 @@ pub fn surviving_productions(
         diagnostics,
     )?;
     Ok(state_info.surviving_productions)
+}
+
+fn validate_scope_owner_shifts(
+    profile: &NameRoles,
+    grammar: &SyntaxGrammar,
+    table: &ParseTable,
+    info: &ParseStateInfo,
+    strings: &StrPool,
+) -> BuildTableResult<()> {
+    let owners = profile.owners().collect::<BTreeSet<_>>();
+    for (index, variable) in grammar.variables.iter().enumerate() {
+        let owner = strings.resolve(variable.name);
+        if !owners.contains(owner) {
+            continue;
+        }
+        let openers = grammar
+            .variable_prod_ids(index)
+            .filter_map(|id| grammar.production(id).first_symbol())
+            .collect();
+        if let Some(other) = competing_opener_rule(table, info, index, &openers) {
+            let name = grammar
+                .variables
+                .get(other as usize)
+                .map_or("another production", |v| strings.resolve(v.name));
+            return Err(ParseTableBuilderError::AmbiguousScopeOpener {
+                owner: owner.into(),
+                other: name.into(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn competing_opener_rule(
+    table: &ParseTable,
+    info: &ParseStateInfo,
+    owner: usize,
+    openers: &BTreeSet<Symbol>,
+) -> Option<u32> {
+    let owner_rule = Symbol::non_terminal(owner);
+    table
+        .states
+        .iter()
+        .filter(|state| state.nonterminal_entries.contains_key(owner_rule))
+        .flat_map(|state| state.terminal_entries.iter())
+        .filter(|(token, _)| openers.contains(token))
+        .flat_map(|(_, id)| table.action_lists.get(*id))
+        .find_map(|action| {
+            let ParseAction::Shift {
+                state,
+                starts_extra: false,
+            } = action
+            else {
+                return None;
+            };
+            let kernel = info.item_set(table.states[*state as usize].id);
+            kernel
+                .entries
+                .iter()
+                .map(|e| &e.item)
+                .find(|item| item.variable_index as usize != owner || item.step_index != 1)
+                .map(|item| item.variable_index)
+        })
 }
 
 // code-gauge-allow functionCognitiveComplexity -- accumulates adjacent production token pairs and extra-token transitions in one pass

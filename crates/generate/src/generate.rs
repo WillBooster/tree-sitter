@@ -571,6 +571,7 @@ fn generate_parser_for_grammar_with_opts(
         &variable_info,
         &inlines,
         &str_pool,
+        name_roles.as_ref(),
         report_symbol_name,
         optimizations,
         diagnostics,

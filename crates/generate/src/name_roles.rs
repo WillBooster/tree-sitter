@@ -84,6 +84,12 @@ fn word(value: usize) -> Result<u16, String> {
 }
 
 impl NameRoles {
+    pub(crate) fn owners(&self) -> impl Iterator<Item = &str> {
+        self.scopes
+            .iter()
+            .filter_map(|scope| scope.owner.as_deref())
+    }
+
     pub fn compile<'a>(
         &'a self,
         names: &[&'a str],
@@ -219,7 +225,7 @@ impl<'a> ProfileCompiler<'a> {
                 for rule in rules {
                     if !(self.owner_starts_with)(rule, scope.open.names()) {
                         return Err(format!(
-                            "every production of scope owner '{owner}' must start with a configured opening token"
+                            "scope owner '{owner}' must start every production directly with a configured token and use every configured opener"
                         ));
                     }
                     op.push(word(rule)?);

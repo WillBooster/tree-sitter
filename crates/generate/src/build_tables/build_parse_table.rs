@@ -443,6 +443,10 @@ pub enum ParseTableBuilderError {
         "The non-terminal rule `{0}` is used in a non-terminal `extra` rule, which is not allowed."
     )]
     ImproperNonTerminalExtra(String),
+    #[error(
+        "The opening token of scope owner `{owner}` can also advance `{other}` in the same parse state. Choose an opening token that distinguishes the construct, or scope all occurrences of the delimiter."
+    )]
+    AmbiguousScopeOpener { owner: String, other: String },
     #[error("State count `{0}` exceeds the max value {max}.", max=u16::MAX)]
     StateCount(usize),
 }

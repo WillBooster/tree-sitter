@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 use super::{ActionListId, FxHashMap, Generator, ParseAction, RenderError, RenderResult};
 
@@ -43,15 +43,22 @@ impl Generator {
 
     fn owner_starts_with(&self, rule: usize, opens: &[String], names: &[&str]) -> bool {
         let variable = self.parse_table.symbols[rule].index as usize;
-        self.syntax_grammar.variable_prod_ids(variable).all(|id| {
-            self.syntax_grammar
-                .production(id)
-                .first_symbol()
-                .and_then(|symbol| self.symbol_order.get(&symbol))
-                .is_some_and(|&index| {
-                    index < self.token_count && opens.iter().any(|open| open == names[index])
-                })
-        })
+        let required = names
+            .iter()
+            .take(self.token_count)
+            .enumerate()
+            .filter(|(_, name)| opens.iter().any(|open| open == **name))
+            .map(|(index, _)| index)
+            .collect::<BTreeSet<_>>();
+        let starts = self
+            .syntax_grammar
+            .variable_prod_ids(variable)
+            .map(|id| {
+                let first = self.syntax_grammar.production(id).first_symbol()?;
+                self.symbol_order.get(&first).copied()
+            })
+            .collect::<Option<BTreeSet<_>>>();
+        starts.as_ref() == Some(&required)
     }
 
     // code-gauge-allow functionNcss -- action-list offsets and their deduplicated role lists are emitted as one table
