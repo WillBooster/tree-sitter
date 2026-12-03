@@ -180,6 +180,7 @@ struct Generator {
     large_state_count: usize,
     token_count: usize,
     wide_actions: bool,
+    track_extra_callers: bool,
     string_data_size: usize,
     /// The most common goto value of each nonterminal, by its position after the tokens.
     goto_defaults: Vec<u32>,
@@ -244,7 +245,6 @@ impl Generator {
         }
 
         self.add_lex_section()?;
-        self.add_lex_modes();
 
         if self.reserved_word_sets.len() > 1 {
             self.add_reserved_word_sets();
@@ -1122,8 +1122,8 @@ impl Generator {
         add_line!(self, "");
     }
 
-    fn add_lex_modes(&mut self) {
-        if self.add_shared_lex_modes() {
+    fn add_lex_modes(&mut self, extra_returns: &FxHashMap<usize, u32>) {
+        if self.add_shared_lex_modes(extra_returns) {
             return;
         }
 
@@ -1135,7 +1135,13 @@ impl Generator {
         for (i, state) in self.parse_table.states.iter().enumerate() {
             add_whitespace!(self);
             add!(self, "[{i}] = {{");
-            if state.is_end_of_non_terminal_extra() {
+            if let Some(cell) = extra_returns.get(&i) {
+                add!(
+                    self,
+                    ".lex_state = UINT16_MAX, .lex_state_after_extra = UINT16_MAX, .extra_return_action = {cell}, .extra_eof_lex_state = {},",
+                    state.lex_state_id
+                );
+            } else if state.is_end_of_non_terminal_extra() {
                 add!(self, "(TSStateId)(-1),");
             } else {
                 add!(
@@ -1167,11 +1173,20 @@ impl Generator {
         add_line!(self, "");
     }
 
-    fn add_shared_lex_modes(&mut self) -> bool {
+    // code-gauge-allow functionNcss -- the size comparison and emitted mode records must use the same layout
+    fn add_shared_lex_modes(&mut self, extra_returns: &FxHashMap<usize, u32>) -> bool {
         let mut modes = IndexMap::<(u32, u32, u32, u32, usize), usize, FxBuildHasher>::default();
         let mut ids = Vec::new();
         for (id, state) in self.parse_table.states.iter().enumerate() {
-            let mode = if state.is_end_of_non_terminal_extra() {
+            let mode = if let Some(&cell) = extra_returns.get(&id) {
+                (
+                    u32::from(u16::MAX),
+                    u32::from(u16::MAX),
+                    cell,
+                    state.lex_state_id,
+                    0,
+                )
+            } else if state.is_end_of_non_terminal_extra() {
                 (u32::from(u16::MAX), u32::from(u16::MAX), 0, 0, 0)
             } else {
                 (
@@ -1193,9 +1208,15 @@ impl Generator {
         add_line!(self, "static const TSLexerMode ts_lex_modes[] = {{");
         indent!(self);
         for (&(lex, after_extra, external, external_after_extra, reserved), &id) in &modes {
+            let (external_field, after_extra_field) = if lex == u32::from(u16::MAX) && external != 0
+            {
+                ("extra_return_action", "extra_eof_lex_state")
+            } else {
+                ("external_lex_state", "external_lex_state_after_extra")
+            };
             add_line!(
                 self,
-                "[{id}] = {{.lex_state = {lex}, .lex_state_after_extra = {after_extra}, .external_lex_state = {external}, .external_lex_state_after_extra = {external_after_extra}, .reserved_word_set_id = {reserved}}},"
+                "[{id}] = {{.lex_state = {lex}, .lex_state_after_extra = {after_extra}, .{external_field} = {external}, .{after_extra_field} = {external_after_extra}, .reserved_word_set_id = {reserved}}},"
             );
         }
         dedent!(self);
@@ -1381,17 +1402,40 @@ impl Generator {
     }
 
     fn add_parse_table_with_abi(&mut self) -> RenderResult<()> {
+        // EOF and the extra-return sentinel normally share column zero. When they have
+        // distinct actions, the lexer mode stores the fallback and column zero stores EOF.
+        let extra_returns = self
+            .parse_table
+            .states
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(id, state)| {
+                if !state.terminal_entries.contains_key(Symbol::end()) {
+                    return None;
+                }
+                state
+                    .terminal_entries
+                    .remove(Symbol::end_of_nonterminal_extra())
+                    .map(|action| (id, action))
+            })
+            .collect::<Vec<_>>();
+        self.track_extra_callers = !extra_returns.is_empty();
+        self.wide_actions = self.track_extra_callers;
         let table_start = self.buffer.len();
-        match self.add_parse_table() {
-            Err(RenderError::ActionListOffset(..) | RenderError::ReduceRecordOffset(..)) => {
+        match self.add_parse_table(&extra_returns) {
+            Err(RenderError::ActionListOffset(..) | RenderError::ReduceRecordOffset(..))
+                if !self.wide_actions =>
+            {
                 self.buffer.truncate(table_start);
                 self.wide_actions = true;
-                self.add_parse_table()?;
+                self.add_parse_table(&extra_returns)?;
             }
             result => result?,
         }
-        let abi = if self.wide_actions {
+        let abi = if !extra_returns.is_empty() {
             LANGUAGE_VERSION
+        } else if self.wide_actions {
+            0x5742_000f
         } else {
             0x5742_000e
         };
@@ -1399,7 +1443,7 @@ impl Generator {
         Ok(())
     }
 
-    fn add_parse_table(&mut self) -> RenderResult<()> {
+    fn add_parse_table(&mut self, extra_returns: &[(usize, ActionListId)]) -> RenderResult<()> {
         let mut parse_table_entries = FxHashMap::default();
         let mut next_parse_action_list_index = 0u32;
 
@@ -1414,6 +1458,18 @@ impl Generator {
         self.add_dense_parse_table(&mut parse_table_entries, &mut next_parse_action_list_index);
         self.add_small_parse_table(&mut parse_table_entries, &mut next_parse_action_list_index)?;
 
+        let extra_return_cells = extra_returns
+            .iter()
+            .map(|&(state, action)| {
+                let cell = self.get_parse_action_list_id(
+                    action,
+                    &mut parse_table_entries,
+                    &mut next_parse_action_list_index,
+                );
+                (state, cell)
+            })
+            .collect();
+        self.add_lex_modes(&extra_return_cells);
         let mut parse_table_entries = parse_table_entries
             .into_iter()
             .map(|(id, i)| (i, id))
@@ -2407,7 +2463,11 @@ impl Generator {
             ParseAction::Accept => "ACCEPT_INPUT()".to_string(),
             ParseAction::Recover => "RECOVER()".to_string(),
             ParseAction::ShiftExtra => "SHIFT_EXTRA()".to_string(),
-            ParseAction::Shift { state } => format!("SHIFT({state})"),
+            ParseAction::Shift {
+                state,
+                starts_extra: true,
+            } if self.track_extra_callers => format!("SHIFT_EXTRA_START({state})"),
+            ParseAction::Shift { state, .. } => format!("SHIFT({state})"),
             ParseAction::Reduce {
                 symbol,
                 child_count,

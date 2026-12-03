@@ -100,7 +100,13 @@ pub fn build_lex_table(
         .collect();
     let indexer = SymbolIndexer::new(syntax_grammar, lexical_grammar);
     let mut entries_by_symbol = vec![None; indexer.token_count() as usize];
-    for (i, state) in parse_table.states.iter().enumerate() {
+    let mut extra_end_states = Vec::new();
+    for i in 0..parse_table.states.len() {
+        if parse_table.states[i].split_extra_return_if_needed() {
+            extra_end_states.push(i);
+            continue;
+        }
+        let state = &parse_table.states[i];
         for (&symbol, &entry) in state.terminal_entries.iter() {
             entries_by_symbol[indexer.index(symbol)] = Some(entry);
         }
@@ -370,6 +376,18 @@ pub fn build_lex_table(
         }
     }
 
+    if !extra_end_states.is_empty() {
+        // Extra returns probe for EOF without consuming a token from their caller.
+        // Only separators and EOF participate, even if another state's lexer could be shared.
+        let start = lexical_grammar.eof_states.end - 1;
+        let (lex_state, _) = builder.add_state(vec![(start, None)], true, 0);
+        builder.populate_queued_states();
+        for id in extra_end_states {
+            parse_table.states[id].lex_state_id = lex_state;
+            parse_table.states[id].lex_state_id_after_extra = lex_state;
+        }
+    }
+
     let mut main_lex_table = mem::take(&mut builder.table);
     loop {
         let state_map = minimize_lex_table(&mut main_lex_table);
@@ -625,6 +643,11 @@ impl<'a> LexTableBuilder<'a> {
             );
         }
 
+        self.populate_queued_states();
+        state_id
+    }
+
+    fn populate_queued_states(&mut self) {
         while let Some(QueueEntry {
             state_id,
             nfa_states,
@@ -634,7 +657,6 @@ impl<'a> LexTableBuilder<'a> {
         {
             self.populate_state(state_id, &nfa_states, prefer_eof_to_nul, guard_id);
         }
-        state_id
     }
 
     fn add_state(

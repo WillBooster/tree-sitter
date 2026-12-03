@@ -434,8 +434,8 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
                     key.0.hash(&mut hasher);
                     for action in minimizer.parse_table.action_lists.get(id) {
                         match *action {
-                            ParseAction::Shift { .. } => {
-                                0u8.hash(&mut hasher);
+                            ParseAction::Shift { starts_extra, .. } => {
+                                starts_extra.hash(&mut hasher);
                             }
                             action => action.hash(&mut hasher),
                         }
@@ -1324,9 +1324,20 @@ impl Minimizer<'_> {
 
         for (action1, action2) in actions1.iter().zip(actions2.iter()) {
             // Two shift actions are equivalent if their destinations are in the same group.
-            if let (ParseAction::Shift { state: s1 }, ParseAction::Shift { state: s2 }) =
-                (action1, action2)
+            if let (
+                ParseAction::Shift {
+                    state: s1,
+                    starts_extra: e1,
+                },
+                ParseAction::Shift {
+                    state: s2,
+                    starts_extra: e2,
+                },
+            ) = (action1, action2)
             {
+                if e1 != e2 {
+                    return Some(Conflict::UnequalActions);
+                }
                 let group1 = group_ids_by_state_id[*s1 as usize];
                 let group2 = group_ids_by_state_id[*s2 as usize];
                 if group1 == group2 {
@@ -1342,7 +1353,8 @@ impl Minimizer<'_> {
     }
 
     #[inline]
-    // code-gauge-allow functionNcss -- compares a candidate token against the complete lexical state
+    // code-gauge-allow functionCognitiveComplexity -- applies every rule that keeps a token out of a state in one place
+    // code-gauge-allow functionNcss -- applies every rule that keeps a token out of a state in one place
     fn token_conflicts(
         &self,
         right_state: &ParseState,
@@ -1352,6 +1364,9 @@ impl Minimizer<'_> {
     ) -> Option<Conflict> {
         let (new_token, new_actions) = new_entry;
         let symbol = new_token.symbol(self.indexer);
+        if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
+            return Some(Conflict::EndOfNonTerminalExtra);
+        }
         let (new_token_index, new_token_is_terminal) = match symbol.kind {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
             // Do not add external tokens, as they could conflict lexically with
