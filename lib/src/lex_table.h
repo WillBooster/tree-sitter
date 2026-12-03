@@ -69,18 +69,29 @@ static inline TSLexTableView ts_lex_unpack_view(const uint16_t *t) {
   };
 }
 
-// `wide` selects the 5-word state records with a 32-bit base; pass a constant to read one layout without a branch.
-static inline TSLexStateMeta ts_lex_state_meta_in(const TSLexTableView *v, uint16_t state, bool wide) {
-  if (!wide) {
+TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
+  const TSLexTableView *v, uint16_t state, bool wide_base
+);
+
+static inline TSLexStateMeta ts_lex_state_meta(const TSLexTableView *v, uint16_t state) {
+  return ts_lex_state_meta_as(v, state, v->wide_base);
+}
+
+/**
+ * Hot loops pass a constant `wide_base` so that each table encoding gets its own specialized loop
+ * instead of a per-state branch.
+ */
+TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
+  const TSLexTableView *v,
+  uint16_t state,
+  bool wide_base
+) {
+  if (!wide_base) {
     const uint16_t *sm = &v->state_meta[(uint32_t)state * 4u];
     return (TSLexStateMeta){sm[0], sm[1], sm[2], sm[3]};
   }
   const uint16_t *sm = &v->state_meta[(uint32_t)state * 5u];
   return (TSLexStateMeta){ts_lex_read_u32(sm), sm[2], sm[3], sm[4]};
-}
-
-static inline TSLexStateMeta ts_lex_state_meta(const TSLexTableView *v, uint16_t state) {
-  return ts_lex_state_meta_in(v, state, v->wide_base);
 }
 
 static inline uint16_t ts_lex_unicode_range(

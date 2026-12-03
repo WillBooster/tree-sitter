@@ -22,12 +22,12 @@
 
 // For static functions on the per-token path that also have rarely used callers: compilers stop inlining a large
 // static function once it has a second caller. Builds that optimize for size keep the compiler's own choice.
-#ifndef TS_ALWAYS_INLINE
+#ifndef TS_SPEED_INLINE
 #if defined __OPTIMIZE_SIZE__
-#define TS_ALWAYS_INLINE static inline
+#define TS_SPEED_INLINE static inline
 #elif defined _WIN32 && !defined __GNUC__
-#define TS_ALWAYS_INLINE static __forceinline
+#define TS_SPEED_INLINE static __forceinline
 #else
-#define TS_ALWAYS_INLINE static inline __attribute__((always_inline))
+#define TS_SPEED_INLINE static inline __attribute__((always_inline))
 #endif
 #endif

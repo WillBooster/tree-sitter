@@ -565,20 +565,20 @@ static inline void ts_parser__init_lex_loop(
   TSParser *, StackVersion, TSStateId, TSLexerMode, LexLoopState *
 );
 static inline bool ts_parser__lookup_keyword(TSParser *, bool *, TSSymbol *);
-TS_ALWAYS_INLINE int ts_parser__try_lex_external(TSParser *, StackVersion, TSStateId, LexLoopState *);
+TS_SPEED_INLINE int ts_parser__try_lex_external(TSParser *, StackVersion, TSStateId, LexLoopState *);
 static inline bool ts_parser__reuse_ext_scan_cache(TSParser *, StackVersion, TSStateId, uint32_t, LexLoopState *, bool *);
 static inline int ts_parser__run_ext_scan(TSParser *, Length, LexLoopState *, bool *);
 static inline bool ts_parser__accept_empty_ext_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *
 );
 static inline bool ts_parser__can_cache_ext_scan(const TSParser *);
-TS_ALWAYS_INLINE bool ts_parser__lex_internal_attempt(TSParser *, LexLoopState *);
-TS_ALWAYS_INLINE LookaheadToken ts_parser__get_cached_token(TSParser *, StackVersion, TSStateId, size_t, uint32_t, bool, TableEntry *);
+TS_SPEED_INLINE bool ts_parser__lex_internal_attempt(TSParser *, LexLoopState *);
+TS_SPEED_INLINE LookaheadToken ts_parser__get_cached_token(TSParser *, StackVersion, TSStateId, size_t, uint32_t, bool, TableEntry *);
 static inline bool ts_parser__can_accept_internal_token(TSParser *, TSStateId, bool, bool);
 static inline void ts_parser__enter_lex_error_mode(TSParser *, StackVersion, bool, LexLoopState *);
 static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
 static inline bool ts_parser__advance_skipped_error(TSParser *, LexLoopState *);
-TS_ALWAYS_INLINE LookaheadToken ts_parser__finish_lexed_token(
+TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *, bool
 );
 static inline bool ts_parser__resolve_keyword(
@@ -684,7 +684,7 @@ static inline void ts_parser__init_lex_loop(
   st->internal_already_failed = false;
 }
 
-TS_ALWAYS_INLINE int ts_parser__try_lex_external(
+TS_SPEED_INLINE int ts_parser__try_lex_external(
   TSParser *self,
   StackVersion version,
   TSStateId parse_state,
@@ -818,7 +818,7 @@ static inline bool ts_parser__can_cache_ext_scan(const TSParser *self) {
     !self->lexer.has_operation_limit;
 }
 
-TS_ALWAYS_INLINE bool ts_parser__lex_internal_attempt(TSParser *self, LexLoopState *st) {
+TS_SPEED_INLINE bool ts_parser__lex_internal_attempt(TSParser *self, LexLoopState *st) {
   if (st->internal_already_failed) {
     wb_ts_lexer_reset(&self->lexer, st->failed_internal_position);
     wb_ts_lexer_start(&self->lexer);
@@ -902,7 +902,7 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   return false;
 }
 
-TS_ALWAYS_INLINE LookaheadToken ts_parser__finish_lexed_token(
+TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *self,
   StackVersion version,
   TSStateId parse_state,
@@ -1372,7 +1372,7 @@ static bool ts_parser__token_shift_reduces_on(TSParser *self, TSStateId state, T
 }
 
 // code-gauge-allow functionParameterCount -- callers pass the position and scanner state they already read to key the token cache
-TS_ALWAYS_INLINE LookaheadToken ts_parser__get_cached_token(
+TS_SPEED_INLINE LookaheadToken ts_parser__get_cached_token(
   TSParser *self,
   StackVersion version,
   TSStateId state,
