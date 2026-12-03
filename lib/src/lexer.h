@@ -18,6 +18,14 @@ extern "C" {
 #endif
 #endif
 
+#ifndef TS_FORCE_INLINE
+#if defined _WIN32 && !defined __GNUC__
+#define TS_FORCE_INLINE static __forceinline
+#else
+#define TS_FORCE_INLINE static inline __attribute__((always_inline))
+#endif
+#endif
+
 #ifndef TS_LIKELY
 #if defined(__GNUC__) || defined(__clang__)
 #define TS_LIKELY(x) __builtin_expect(!!(x), 1)

@@ -69,8 +69,24 @@ static inline TSLexTableView ts_lex_unpack_view(const uint16_t *t) {
   };
 }
 
+TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
+  const TSLexTableView *v, uint16_t state, bool wide_base
+);
+
 static inline TSLexStateMeta ts_lex_state_meta(const TSLexTableView *v, uint16_t state) {
-  if (!v->wide_base) {
+  return ts_lex_state_meta_as(v, state, v->wide_base);
+}
+
+/**
+ * Hot loops pass a constant `wide_base` so that each table encoding gets its own specialized loop
+ * instead of a per-state branch.
+ */
+TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
+  const TSLexTableView *v,
+  uint16_t state,
+  bool wide_base
+) {
+  if (!wide_base) {
     const uint16_t *sm = &v->state_meta[(uint32_t)state * 4u];
     return (TSLexStateMeta){sm[0], sm[1], sm[2], sm[3]};
   }
