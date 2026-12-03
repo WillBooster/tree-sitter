@@ -29,36 +29,26 @@ impl Generator {
                 .map(|field| self.str_pool.resolve(*field))
                 .collect::<Vec<_>>();
             self.name_role_words = profile
-                .compile(
-                    &names,
-                    &grammar_names,
-                    &fields,
-                    self.token_count,
-                    &|rule, opens| self.owner_starts_with(rule, opens, &names),
-                )
+                .compile(&names, &grammar_names, &fields, self.token_count, &|rule| {
+                    self.rule_opening_tokens(rule)
+                })
                 .map_err(RenderError::NameRoles)?;
         }
         Ok(())
     }
 
-    fn owner_starts_with(&self, rule: usize, opens: &[String], names: &[&str]) -> bool {
+    fn rule_opening_tokens(&self, rule: usize) -> Option<BTreeSet<usize>> {
         let variable = self.parse_table.symbols[rule].index as usize;
-        let required = names
-            .iter()
-            .take(self.token_count)
-            .enumerate()
-            .filter(|(_, name)| opens.iter().any(|open| open == **name))
-            .map(|(index, _)| index)
-            .collect::<BTreeSet<_>>();
-        let starts = self
-            .syntax_grammar
+        self.syntax_grammar
             .variable_prod_ids(variable)
             .map(|id| {
-                let first = self.syntax_grammar.production(id).first_symbol()?;
-                self.symbol_order.get(&first).copied()
+                let symbol = self.syntax_grammar.production(id).first_symbol()?;
+                self.symbol_order
+                    .get(&symbol)
+                    .copied()
+                    .filter(|&id| id < self.token_count)
             })
-            .collect::<Option<BTreeSet<_>>>();
-        starts.as_ref() == Some(&required)
+            .collect()
     }
 
     // code-gauge-allow functionNcss -- action-list offsets and their deduplicated role lists are emitted as one table

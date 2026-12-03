@@ -7,7 +7,7 @@ mod item_set_builder;
 mod minimize_parse_table;
 mod token_conflicts;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use build_parse_table::BuildTableResult;
 pub use build_parse_table::ParseTableBuilderError;
@@ -287,46 +287,69 @@ fn validate_scope_owner_shifts(
     info: &ParseStateInfo,
     strings: &StrPool,
 ) -> BuildTableResult<()> {
-    let owners = profile.owners().collect::<BTreeSet<_>>();
-    for (index, variable) in grammar.variables.iter().enumerate() {
-        let owner = strings.resolve(variable.name);
-        if !owners.contains(owner) {
-            continue;
-        }
-        if grammar.extra_symbols.contains(&Symbol::non_terminal(index)) {
-            return Err(ParseTableBuilderError::ExtraScopeOwner(owner.into()));
-        }
-        let openers = grammar
-            .variable_prod_ids(index)
-            .filter_map(|id| grammar.production(id).first_symbol())
-            .collect();
-        if let Some(other) = competing_opener_rule(table, info, index, &openers) {
-            let name = grammar
-                .variables
-                .get(other as usize)
-                .map_or("another production", |v| strings.resolve(v.name));
-            return Err(ParseTableBuilderError::AmbiguousScopeOpener {
-                owner: owner.into(),
-                other: name.into(),
-            });
+    for (names, requires_exclusive_shift) in profile.shift_contexts() {
+        let rules_by_opener =
+            scope_context_openers(grammar, strings, names, requires_exclusive_shift)?;
+        for (token, rules) in rules_by_opener {
+            if let Some(other) = competing_opener_rule(table, info, &rules, token) {
+                let name = grammar
+                    .variables
+                    .get(other as usize)
+                    .map_or("another production", |v| strings.resolve(v.name));
+                return Err(ParseTableBuilderError::AmbiguousScopeOpener {
+                    context: names.join(", "),
+                    other: name.into(),
+                });
+            }
         }
     }
     Ok(())
 }
 
+fn scope_context_openers(
+    grammar: &SyntaxGrammar,
+    strings: &StrPool,
+    names: &[String],
+    requires_exclusive_shift: bool,
+) -> BuildTableResult<BTreeMap<Symbol, BTreeSet<Symbol>>> {
+    let mut rules_by_opener = BTreeMap::<Symbol, BTreeSet<Symbol>>::new();
+    for (index, variable) in grammar.variables.iter().enumerate() {
+        let name = strings.resolve(variable.name);
+        if !names.iter().any(|rule| rule == name) {
+            continue;
+        }
+        let rule = Symbol::non_terminal(index);
+        if grammar.extra_symbols.contains(&rule) {
+            return Err(ParseTableBuilderError::ExtraScopeContext(name.into()));
+        }
+        if requires_exclusive_shift {
+            for opener in grammar
+                .variable_prod_ids(index)
+                .filter_map(|id| grammar.production(id).first_symbol())
+            {
+                rules_by_opener.entry(opener).or_default().insert(rule);
+            }
+        }
+    }
+    Ok(rules_by_opener)
+}
+
 fn competing_opener_rule(
     table: &ParseTable,
     info: &ParseStateInfo,
-    owner: usize,
-    openers: &BTreeSet<Symbol>,
+    owners: &BTreeSet<Symbol>,
+    opener: Symbol,
 ) -> Option<u32> {
-    let owner_rule = Symbol::non_terminal(owner);
     table
         .states
         .iter()
-        .filter(|state| state.nonterminal_entries.contains_key(owner_rule))
+        .filter(|state| {
+            owners
+                .iter()
+                .any(|owner| state.nonterminal_entries.contains_key(owner))
+        })
         .flat_map(|state| state.terminal_entries.iter())
-        .filter(|(token, _)| openers.contains(token))
+        .filter(|(token, _)| **token == opener)
         .flat_map(|(_, id)| table.action_lists.get(*id))
         .find_map(|action| {
             let ParseAction::Shift { state, .. } = action else {
@@ -337,7 +360,10 @@ fn competing_opener_rule(
                 .entries
                 .iter()
                 .map(|e| &e.item)
-                .find(|item| item.variable_index as usize != owner || item.step_index != 1)
+                .find(|item| {
+                    !owners.contains(&Symbol::non_terminal(item.variable_index as usize))
+                        || item.step_index != 1
+                })
                 .map(|item| item.variable_index)
         })
 }

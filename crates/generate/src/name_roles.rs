@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::Deserialize;
 
@@ -76,7 +76,7 @@ struct ProfileCompiler<'a> {
     assigned: HashSet<usize>,
     roles: HashMap<&'a str, u16>,
     scopes: HashMap<&'a str, u16>,
-    owner_starts_with: &'a dyn Fn(usize, &[String]) -> bool,
+    rule_opening_tokens: &'a dyn Fn(usize) -> Option<BTreeSet<usize>>,
 }
 
 fn word(value: usize) -> Result<u16, String> {
@@ -107,10 +107,21 @@ impl NameRoles {
         names
     }
 
-    pub(crate) fn owners(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn shift_contexts(&self) -> impl Iterator<Item = (&[String], bool)> {
         self.scopes
             .iter()
-            .filter_map(|scope| scope.owner.as_deref())
+            .flat_map(|scope| {
+                let owner = scope.owner.as_slice();
+                [
+                    (owner, true),
+                    (scope.transparent_in.as_slice(), true),
+                    (
+                        scope.next_scope_in.as_slice(),
+                        scope.next_scope_at.is_none(),
+                    ),
+                ]
+            })
+            .filter(|(names, _)| !names.is_empty())
     }
 
     pub fn compile<'a>(
@@ -119,7 +130,7 @@ impl NameRoles {
         grammar_names: &[&'a str],
         fields: &'a [&'a str],
         token_count: usize,
-        owner_starts_with: &'a dyn Fn(usize, &[String]) -> bool,
+        rule_opening_tokens: &'a dyn Fn(usize) -> Option<BTreeSet<usize>>,
     ) -> Result<Vec<u16>, String> {
         let mut symbols = HashMap::<_, Vec<_>>::new();
         for (id, &name) in names.iter().enumerate() {
@@ -139,7 +150,7 @@ impl NameRoles {
             assigned: HashSet::new(),
             roles: HashMap::new(),
             scopes: HashMap::new(),
-            owner_starts_with,
+            rule_opening_tokens,
         };
         for name in &self.identifiers {
             let ids = compiler
@@ -202,27 +213,32 @@ impl<'a> ProfileCompiler<'a> {
     }
 
     fn add_scope(&mut self, scope: &'a Scope, id: u16) -> Result<(), String> {
-        let opens = scope.open.names();
-        if opens.is_empty() {
+        if scope.open.names().is_empty() {
             return Err("a scope must declare an opening token".into());
         }
-        let destination = self.destination(scope.destination.as_deref())?;
-        let conditional = u16::from(!scope.reset.is_empty() || !scope.otherwise.is_empty());
-        let mut op = vec![
-            8,
-            id,
-            conditional | (u16::from(scope.next_scope_at.is_some()) << 1),
-            destination,
-        ];
         if scope.destination.is_none() && !scope.next_scope_in.is_empty() {
             return Err("nextScopeIn requires a destination scope".into());
         }
-        self.emit_scope_end(scope, id, &mut op)?;
-        for contexts in [&scope.transparent_in, &scope.next_scope_in] {
-            Self::append_symbols(&mut op, &self.rule_indices(contexts)?)?;
-        }
-        for name in opens {
-            self.emit_token(name, &op)?;
+        let destination = self.destination(scope.destination.as_deref())?;
+        let owner = scope.owner.as_slice();
+        let owners = self.context_openers(owner, scope.open.names())?;
+        let transparent = self.context_openers(&scope.transparent_in, scope.open.names())?;
+        let transfer = self.context_openers(&scope.next_scope_in, scope.open.names())?;
+        self.emit_scope_end(scope, id)?;
+        for name in scope.open.names() {
+            let tokens = self.token_ids(name)?;
+            if !owner.is_empty() && !tokens.iter().any(|id| owners.contains_key(id)) {
+                return Err(format!(
+                    "no production of the scope owner starts with '{name}'"
+                ));
+            }
+            for token in tokens {
+                let contexts = [&owners, &transparent, &transfer]
+                    .map(|group| group.get(&token).map_or(&[][..], Vec::as_slice));
+                if let Some(op) = Self::scope_open_op(scope, id, destination, contexts)? {
+                    self.assign(token, name, &op)?;
+                }
+            }
         }
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
@@ -232,32 +248,65 @@ impl<'a> ProfileCompiler<'a> {
         Ok(())
     }
 
-    fn emit_scope_end(&mut self, scope: &Scope, id: u16, op: &mut Vec<u16>) -> Result<(), String> {
-        match (&scope.close, &scope.owner) {
-            (Some(close), None) => {
-                op.push(0);
-                if self.rules.contains_key(close.as_str()) {
-                    self.emit_rules(std::slice::from_ref(close), &[3, id])?;
-                } else {
-                    self.emit_token(close, &[3, id])?;
-                }
-            }
-            (None, Some(owner)) => {
-                let rules = self.rule_ids(owner)?.to_vec();
-                op.push(word(rules.len())?);
-                for rule in rules {
-                    if !(self.owner_starts_with)(rule, scope.open.names()) {
+    fn scope_open_op(
+        scope: &Scope,
+        id: u16,
+        destination: u16,
+        contexts: [&[u16]; 3],
+    ) -> Result<Option<Vec<u16>>, String> {
+        if scope.owner.is_some() && contexts[0].is_empty() {
+            return Ok(None);
+        }
+        let conditional = !scope.reset.is_empty() || !scope.otherwise.is_empty();
+        let flags = u16::from(conditional) | (u16::from(scope.next_scope_at.is_some()) << 1);
+        let transfers = scope.next_scope_in.is_empty() || !contexts[2].is_empty();
+        let mut op = vec![8, id, flags, if transfers { destination } else { 0 }];
+        for context in contexts {
+            Self::append_symbols(&mut op, context)?;
+        }
+        Ok(Some(op))
+    }
+
+    fn context_openers(
+        &self,
+        context: &[String],
+        opens: &[String],
+    ) -> Result<BTreeMap<usize, Vec<u16>>, String> {
+        let mut groups = BTreeMap::<usize, Vec<u16>>::new();
+        for name in context {
+            for &rule in self.rule_ids(name)? {
+                let tokens = (self.rule_opening_tokens)(rule).ok_or_else(|| {
+                    format!(
+                        "scope context '{name}' must start every production directly with a token"
+                    )
+                })?;
+                for token in tokens {
+                    if !opens.iter().any(|opener| {
+                        self.symbols
+                            .get(opener.as_str())
+                            .is_some_and(|ids| ids.contains(&token))
+                    }) {
                         return Err(format!(
-                            "scope owner '{owner}' must start every production directly with a configured token and use every configured opener"
+                            "scope context '{name}' must start every production directly with a configured opening token"
                         ));
                     }
-                    op.push(word(rule)?);
-                    self.assign(rule, owner, &[3, id])?;
+                    groups.entry(token).or_default().push(word(rule)?);
                 }
             }
-            _ => return Err("a name-role scope must specify exactly one of close or owner".into()),
         }
-        Ok(())
+        Ok(groups)
+    }
+
+    fn emit_scope_end(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
+        match (&scope.close, &scope.owner) {
+            (Some(close), None) if !self.rules.contains_key(close.as_str()) => {
+                self.emit_token(close, &[3, id])
+            }
+            (Some(rule), None) | (None, Some(rule)) => {
+                self.emit_rules(std::slice::from_ref(rule), &[3, id])
+            }
+            _ => Err("a name-role scope must specify exactly one of close or owner".into()),
+        }
     }
 
     fn emit_scope_handoff(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
@@ -277,16 +326,6 @@ impl<'a> ProfileCompiler<'a> {
             )?;
         }
         Ok(())
-    }
-
-    fn rule_indices(&self, names: &[String]) -> Result<Vec<u16>, String> {
-        let mut indices = Vec::new();
-        for name in names {
-            for &id in self.rule_ids(name)? {
-                indices.push(word(id)?);
-            }
-        }
-        Ok(indices)
     }
 
     fn emit_rules(&mut self, names: &[String], op: &[u16]) -> Result<(), String> {
@@ -361,22 +400,25 @@ impl<'a> ProfileCompiler<'a> {
         Ok(id)
     }
 
-    fn emit_token(&mut self, name: &str, op: &[u16]) -> Result<(), String> {
+    fn token_ids(&self, name: &str) -> Result<Vec<usize>, String> {
         let ids = self
             .symbols
             .get(name)
-            .ok_or_else(|| format!("unknown name-role token '{name}'"))?
-            .clone();
-        let mut emitted = false;
-        for id in ids {
-            if id >= self.token_count {
-                continue;
-            }
-            self.assign(id, name, op)?;
-            emitted = true;
-        }
-        if !emitted {
+            .ok_or_else(|| format!("unknown name-role token '{name}'"))?;
+        let tokens = ids
+            .iter()
+            .copied()
+            .filter(|&id| id < self.token_count)
+            .collect::<Vec<_>>();
+        if tokens.is_empty() {
             return Err(format!("'{name}' has no matching parser token"));
+        }
+        Ok(tokens)
+    }
+
+    fn emit_token(&mut self, name: &str, op: &[u16]) -> Result<(), String> {
+        for id in self.token_ids(name)? {
+            self.assign(id, name, op)?;
         }
         Ok(())
     }

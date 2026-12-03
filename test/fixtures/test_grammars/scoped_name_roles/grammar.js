@@ -52,7 +52,7 @@ export default grammar({
     parameter_group: $ => seq('<', $._parameter, optional(seq(',', $.parameter_group)), '>'),
     _parameter: $ => field('name', identifier($)),
     _fence_end: () => choice('|', 'endfence'),
-    object: () => choice(seq('object', '{', '}'), seq('pass', ';')),
+    object: () => choice(seq('object', token.immediate('{'), '}'), seq('pass', ';')),
     block: $ => seq('{', repeat($._item), $._block_end),
     _block_end: () => seq('}', optional('endblock')),
     fenced_block: $ => seq('|', 'do', repeat($._item), $._fence_end),
@@ -68,7 +68,7 @@ export default grammar({
     type_argument: () => choice('i', '!'),
     value_argument: $ => prec.dynamic(9, choice('i', '?', $._word)),
     directive: $ => seq('@', 'directive', $._parameter, ';'),
-    comment: () => seq('/*', /[^*]+/, '*/'),
+    comment: () => seq('/*', optional(/[^*]+/), '*/'),
     _word: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
   },
 });
