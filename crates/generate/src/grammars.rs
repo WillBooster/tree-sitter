@@ -56,6 +56,8 @@ pub struct ReservedWordContext {
 
 // Extracted lexical grammar
 
+pub const LITERAL_IMPLICIT_PRECEDENCE: i32 = 2;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct LexicalVariable {
     pub name: StrId,
@@ -437,6 +439,15 @@ impl InlinedProductionMap {
         let expanded = self.fully_inlined_prod_ids(prod_id);
         expanded
             .unwrap_or(&[])
+            .iter()
+            .copied()
+            .chain(expanded.is_none().then_some(prod_id))
+    }
+
+    pub fn initial_prod_ids(&self, prod_id: u32) -> impl Iterator<Item = u32> + '_ {
+        let expanded = self.inlined_prod_ids(prod_id, 0);
+        expanded
+            .unwrap_or_default()
             .iter()
             .copied()
             .chain(expanded.is_none().then_some(prod_id))

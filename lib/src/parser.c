@@ -111,6 +111,13 @@ struct TSParser {
   SubtreeArray trailing_extras2;
   SubtreeArray scratch_trees;
   TokenCache token_cache;
+  struct {
+    uint32_t byte;
+    uint32_t scanner_state_id;
+    uint32_t context_id;
+    bool valid;
+    bool matched;
+  } extra_eof;
   void *external_scanner_payload;
   FILE *dot_graph_file;
   unsigned accept_count;
@@ -537,6 +544,8 @@ typedef struct {
   uint32_t external_scanner_state_id;
   uint32_t new_scanner_state_id;
   bool found_external_token;
+  bool saw_empty_external;
+  TSStateId extra_probe_caller;
   bool external_scanner_state_changed;
   bool error_mode;
   bool skipped_error;
@@ -552,27 +561,28 @@ typedef struct {
 } LexLoopState;
 
 static bool ts_parser__eof_token_is_usable(TSParser *, StackVersion, TSSymbol);
-static inline LexLoopState ts_parser__init_lex_loop(
-  TSParser *, StackVersion, TSStateId, TSLexerMode
+static inline void ts_parser__init_lex_loop(
+  TSParser *, StackVersion, TSStateId, TSLexerMode, LexLoopState *
 );
 static inline bool ts_parser__lookup_keyword(TSParser *, bool *, TSSymbol *);
-static inline int ts_parser__try_lex_external(TSParser *, StackVersion, TSStateId, LexLoopState *);
-static inline bool ts_parser__reuse_ext_scan_cache(TSParser *, uint32_t, LexLoopState *, bool *);
+TS_SPEED_INLINE int ts_parser__try_lex_external(TSParser *, StackVersion, TSStateId, LexLoopState *);
+static inline bool ts_parser__reuse_ext_scan_cache(TSParser *, StackVersion, TSStateId, uint32_t, LexLoopState *, bool *);
 static inline int ts_parser__run_ext_scan(TSParser *, Length, LexLoopState *, bool *);
 static inline bool ts_parser__accept_empty_ext_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *
 );
 static inline bool ts_parser__can_cache_ext_scan(const TSParser *);
-static inline bool ts_parser__lex_internal_attempt(TSParser *, LexLoopState *);
+TS_SPEED_INLINE bool ts_parser__lex_internal_attempt(TSParser *, LexLoopState *);
+TS_SPEED_INLINE LookaheadToken ts_parser__get_cached_token(TSParser *, StackVersion, TSStateId, size_t, uint32_t, bool, TableEntry *);
 static inline bool ts_parser__can_accept_internal_token(TSParser *, TSStateId, bool, bool);
 static inline void ts_parser__enter_lex_error_mode(TSParser *, StackVersion, bool, LexLoopState *);
 static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
 static inline bool ts_parser__advance_skipped_error(TSParser *, LexLoopState *);
-static inline LookaheadToken ts_parser__finish_lexed_token(
-  TSParser *, StackVersion, TSStateId, const LexLoopState *
+TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
+  TSParser *, StackVersion, TSStateId, const LexLoopState *, bool
 );
 static inline bool ts_parser__resolve_keyword(
-  TSParser *, StackVersion, TSStateId, TSSymbol *, bool *, bool *
+  TSParser *, StackVersion, TSStateId, TSSymbol *, bool *, bool *, bool
 );
 static bool ts_parser__recovery_accepts_keyword(
   TSParser *, StackVersion, TSStateId, TSSymbol
@@ -604,7 +614,8 @@ static LookaheadToken ts_parser__lex(
     return NULL_LOOKAHEAD;
   }
 
-  LexLoopState st = ts_parser__init_lex_loop(self, version, parse_state, lex_mode);
+  LexLoopState st;
+  ts_parser__init_lex_loop(self, version, parse_state, lex_mode, &st);
   ts_lexer_reset_fast(&self->lexer, st.start_position);
 
   for (bool did_iterate = false;; did_iterate = true) {
@@ -616,6 +627,13 @@ static LookaheadToken ts_parser__lex(
       int ext = ts_parser__try_lex_external(self, version, parse_state, &st);
       if (ext < 0) return NULL_LOOKAHEAD;
       if (ext > 0) break;
+      if (!st.error_mode && self->token_cache.token.cache_kind == CachedExtraInternalFallback) {
+        TableEntry entry;
+        LookaheadToken internal = ts_parser__get_cached_token(
+          self, version, parse_state, st.start_position.bytes, st.external_scanner_state_id, true, &entry
+        );
+        if (internal.subtree.ptr) return internal;
+      }
     }
 
     bool found_token = ts_parser__lex_internal_attempt(self, &st);
@@ -639,33 +657,34 @@ static LookaheadToken ts_parser__lex(
     if (self->exceeded_max_operations) return NULL_LOOKAHEAD;
   }
 
-  return ts_parser__finish_lexed_token(self, version, parse_state, &st);
+  return ts_parser__finish_lexed_token(self, version, parse_state, &st, false);
 }
 
-static inline LexLoopState ts_parser__init_lex_loop(
+static inline void ts_parser__init_lex_loop(
   TSParser *self,
   StackVersion version,
   TSStateId parse_state,
-  TSLexerMode lex_mode
+  TSLexerMode lex_mode,
+  LexLoopState *st
 ) {
-  LexLoopState st;
-  st.lex_mode = ts_parser__lex_mode_for_extra_context(
+  st->lex_mode = ts_parser__lex_mode_for_extra_context(
     lex_mode, wb_ts_stack_after_extra(self->stack, version)
   );
-  st.start_position = wb_ts_stack_position(self->stack, version);
-  st.external_scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
-  st.new_scanner_state_id = 0;
-  st.found_external_token = false;
-  st.external_scanner_state_changed = false;
-  st.error_mode = parse_state == ERROR_STATE;
-  st.skipped_error = false;
-  st.retry_internal = false;
-  st.internal_eof = false;
-  st.internal_already_failed = false;
-  return st;
+  st->start_position = wb_ts_stack_position(self->stack, version);
+  st->external_scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
+  st->new_scanner_state_id = 0;
+  st->found_external_token = false;
+  st->saw_empty_external = false;
+  st->extra_probe_caller = 0;
+  st->external_scanner_state_changed = false;
+  st->error_mode = parse_state == ERROR_STATE;
+  st->skipped_error = false;
+  st->retry_internal = false;
+  st->internal_eof = false;
+  st->internal_already_failed = false;
 }
 
-static inline int ts_parser__try_lex_external(
+TS_SPEED_INLINE int ts_parser__try_lex_external(
   TSParser *self,
   StackVersion version,
   TSStateId parse_state,
@@ -674,15 +693,12 @@ static inline int ts_parser__try_lex_external(
   Length current_position = self->lexer.current_position;
   ColumnData column_data = self->lexer.column_data;
   bool found_token = false;
-  if (!ts_parser__reuse_ext_scan_cache(self, current_position.bytes, st, &found_token)) {
+  if (!ts_parser__reuse_ext_scan_cache(self, version, parse_state, current_position.bytes, st, &found_token)) {
     if (ts_parser__run_ext_scan(self, current_position, st, &found_token) < 0) return -1;
   }
-  if (
-    found_token &&
-    self->lexer.token_end_position.bytes <= current_position.bytes &&
-    !ts_parser__accept_empty_ext_token(self, version, parse_state, st)
-  ) {
-    found_token = false;
+  if (found_token && self->lexer.token_end_position.bytes <= current_position.bytes) {
+    st->saw_empty_external = true;
+    found_token = ts_parser__accept_empty_ext_token(self, version, parse_state, st);
   }
   if (found_token) {
     st->found_external_token = true;
@@ -695,11 +711,14 @@ static inline int ts_parser__try_lex_external(
 
 static inline bool ts_parser__reuse_ext_scan_cache(
   TSParser *self,
+  StackVersion version,
+  TSStateId parse_state,
   uint32_t start_byte,
   LexLoopState *st,
   bool *found_token
 ) {
-  if (!ts_parser__can_cache_ext_scan(self)) return false;
+  bool can_cache = ts_parser__can_cache_ext_scan(self);
+  if (!can_cache && self->language->abi_version < TS_EXTRA_RETURN_ABI) return false;
   for (unsigned i = 0; i < 2u; i++) {
     const TSLexExtScanCache *c = &self->lexer.ext_scan_cache[i];
     if (
@@ -708,6 +727,12 @@ static inline bool ts_parser__reuse_ext_scan_cache(
       c->external_lex_state != st->lex_mode.external_lex_state ||
       c->scanner_state_id != st->external_scanner_state_id
     ) continue;
+    if (c->extra_probe_caller) {
+      if (c->extra_probe_caller != parse_state ||
+          (!st->extra_probe_caller && !wb_ts_stack_after_extra(self->stack, version))) continue;
+    } else if (!can_cache) {
+      continue;
+    }
     *found_token = c->found_token;
     if (!c->found_token) return true;
     self->lexer.token_start_position = c->token_start;
@@ -749,7 +774,8 @@ static inline int ts_parser__run_ext_scan(
     );
     st->external_scanner_state_changed = st->new_scanner_state_id != st->external_scanner_state_id;
   }
-  if (can_cache && ts_parser__can_cache_ext_scan(self)) {
+  bool empty_probe = st->extra_probe_caller && found && self->lexer.token_end_position.bytes <= current_position.bytes;
+  if (empty_probe || (can_cache && ts_parser__can_cache_ext_scan(self))) {
     self->lexer.ext_scan_cache[1] = self->lexer.ext_scan_cache[0];
     self->lexer.ext_scan_cache[0] = (TSLexExtScanCache){
       .token_start = self->lexer.token_start_position,
@@ -758,6 +784,7 @@ static inline int ts_parser__run_ext_scan(
       .scanner_state_id = st->external_scanner_state_id,
       .new_scanner_state_id = found ? st->new_scanner_state_id : 0,
       .external_lex_state = st->lex_mode.external_lex_state,
+      .extra_probe_caller = empty_probe ? st->extra_probe_caller : 0,
       .result_symbol = self->lexer.data.result_symbol,
       .found_token = found,
       .valid = true,
@@ -791,7 +818,7 @@ static inline bool ts_parser__can_cache_ext_scan(const TSParser *self) {
     !self->lexer.has_operation_limit;
 }
 
-static inline bool ts_parser__lex_internal_attempt(TSParser *self, LexLoopState *st) {
+TS_SPEED_INLINE bool ts_parser__lex_internal_attempt(TSParser *self, LexLoopState *st) {
   if (st->internal_already_failed) {
     wb_ts_lexer_reset(&self->lexer, st->failed_internal_position);
     wb_ts_lexer_start(&self->lexer);
@@ -875,11 +902,12 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   return false;
 }
 
-static inline LookaheadToken ts_parser__finish_lexed_token(
+TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *self,
   StackVersion version,
   TSStateId parse_state,
-  const LexLoopState *st
+  const LexLoopState *st,
+  bool from_extra_probe
 ) {
   LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
@@ -913,7 +941,7 @@ static inline LookaheadToken ts_parser__finish_lexed_token(
     result_symbol != 0
   ) {
     if (!ts_parser__resolve_keyword(
-      self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact
+      self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact, from_extra_probe
     )) {
       return NULL_LOOKAHEAD;
     }
@@ -948,7 +976,8 @@ static inline bool ts_parser__resolve_keyword(
   TSStateId parse_state,
   TSSymbol *symbol,
   bool *is_keyword,
-  bool *is_keyword_exact
+  bool *is_keyword_exact,
+  bool from_extra_probe
 ) {
   uint32_t end_byte = self->lexer.token_end_position.bytes;
   TSSymbol candidate = 0;
@@ -963,7 +992,7 @@ static inline bool ts_parser__resolve_keyword(
       candidate = self->lexer.data.result_symbol;
     }
   }
-  if (candidate && wb_ts_stack_after_extra(self->stack, version) &&
+  if (candidate && (from_extra_probe || wb_ts_stack_after_extra(self->stack, version)) &&
       wb_ts_language_symbol_metadata(self->language, candidate).immediate) {
     candidate = 0;
   }
@@ -972,12 +1001,14 @@ static inline bool ts_parser__resolve_keyword(
   bool keyword_is_valid =
     ts_table_cache_has_actions(self->table_cache, self->language, parse_state, candidate) ||
     wb_ts_language_is_reserved_word(self->language, parse_state, candidate);
-  if (keyword_is_valid ||
-      (!ts_table_cache_has_actions(self->table_cache, self->language, parse_state, *symbol) &&
-       ts_parser__recovery_accepts_keyword(self, version, parse_state, candidate))) {
-    *is_keyword = keyword_is_valid;
-    *symbol = candidate;
+  if (!keyword_is_valid) {
+    if (ts_table_cache_has_actions(self->table_cache, self->language, parse_state, *symbol)) return true;
+    // Recovery inspects the caller's stack after the extra has returned.
+    if (from_extra_probe) return false;
+    if (!ts_parser__recovery_accepts_keyword(self, version, parse_state, candidate)) return true;
   }
+  *is_keyword = keyword_is_valid;
+  *symbol = candidate;
   return true;
 }
 
@@ -1340,22 +1371,28 @@ static bool ts_parser__token_shift_reduces_on(TSParser *self, TSStateId state, T
   return false;
 }
 
-static LookaheadToken ts_parser__get_cached_token(
+// code-gauge-allow functionParameterCount -- callers pass the position and scanner state they already read to key the token cache
+TS_SPEED_INLINE LookaheadToken ts_parser__get_cached_token(
   TSParser *self,
   StackVersion version,
   TSStateId state,
   size_t position,
   uint32_t scanner_state_id,
+  bool checked_external,
   TableEntry *table_entry
 ) {
   TokenCache *cache = &self->token_cache;
   if (
+    (cache->token.cache_kind == CachedExtraInternalFallback) == checked_external &&
     cache->byte_index == position &&
     cache->token.subtree.ptr &&
     cache->scanner_state_id == scanner_state_id
   ) {
     ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(cache->token.subtree), table_entry);
-    if (ts_parser__can_reuse_cached_token(self, version, state, cache->token, cache->after_extra, table_entry)) {
+    bool reusable = cache->token.cache_kind != CachedLookahead
+      ? cache->token.parse_state == state && wb_ts_stack_after_extra(self->stack, version)
+      : ts_parser__can_reuse_cached_token(self, version, state, cache->token, cache->after_extra, table_entry);
+    if (reusable) {
       wb_ts_subtree_retain(cache->token.subtree);
       return cache->token;
     }
@@ -1459,6 +1496,30 @@ static bool ts_parser__select_children(
     left,
     ts_subtree_from_mut(scratch_tree)
   );
+}
+
+typedef struct {
+  uint32_t parent;
+  uint32_t caller;
+} ExtraContext;
+
+// Intern nested caller states with the immutable scanner snapshots so GLR versions
+// with the same enclosing lexical context keep a common identity.
+static void ts_parser__enter_extra(TSParser *self, StackVersion version, TSStateId caller) {
+  ExtraContext context = {wb_ts_stack_extra_context(self->stack, version), caller};
+  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, sizeof(context));
+  wb_ts_stack_set_extra_context(self->stack, version, id);
+}
+
+static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
+  ExtraContext context = {0};
+  if (id) {
+    uint32_t size;
+    const char *bytes = scanner_state_table_get(&self->scanner_states, id, &size);
+    ts_assert(size == sizeof(context));
+    memcpy(&context, bytes, sizeof(context));
+  }
+  return context;
 }
 
 static void ts_parser__shift(
@@ -1647,6 +1708,10 @@ static void ts_parser__push_reduced_node(
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
   if (is_extra) {
+    if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
+      uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
+      wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
+    }
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   }
@@ -2393,6 +2458,76 @@ static bool ts_parser__check_accept_progress(void *payload, unsigned operations)
   return ts_parser__check_progress(self, NULL, &position, operations);
 }
 
+static void ts_parser__cache_extra_lookahead(
+  TSParser *self,
+  StackVersion version,
+  TSStateId caller,
+  const LexLoopState *st
+) {
+  if (caller == ERROR_STATE || (st->found_external_token && st->saw_empty_external)) return;
+  if (!st->found_external_token && !ts_parser__can_accept_internal_token(self, caller, false, true)) return;
+  LookaheadToken token = ts_parser__finish_lexed_token(self, version, caller, st, true);
+  if (!token.subtree.ptr) return;
+  // Keep both candidates when the probe rejected an empty token. The caller
+  // rechecks the raw scanner result before using the completed internal token.
+  token.cache_kind = st->saw_empty_external ? CachedExtraInternalFallback : CachedExtraLookahead;
+  ts_parser__set_cached_token(self, st->start_position.bytes, st->external_scanner_state_id, token, true);
+  wb_ts_subtree_release(&self->tree_pool, token.subtree);
+}
+
+static bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersion version, TSStateId eof_lex_state) {
+  Length position = wb_ts_stack_position(self->stack, version);
+  uint32_t context_id = wb_ts_stack_extra_context(self->stack, version);
+  TSStateId caller = (TSStateId)ts_parser__extra_context(self, context_id).caller;
+  uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
+  if (!self->extra_eof.valid || self->extra_eof.byte != position.bytes ||
+      self->extra_eof.context_id != context_id || self->extra_eof.scanner_state_id != scanner_state_id) {
+    ts_lexer_reset_fast(&self->lexer, position);
+    ColumnData column = self->lexer.column_data;
+    ColumnData display_column = self->lexer.display_column_data;
+    TSLexerMode mode = {.lex_state = eof_lex_state};
+    if (context_id) {
+      mode = ts_parser__lex_mode_for_extra_context(wb_ts_language_lex_mode_for_state(self->language, caller), true);
+    }
+    LexLoopState st = {
+      .lex_mode = mode, .start_position = position, .external_scanner_state_id = scanner_state_id,
+      .extra_probe_caller = caller,
+    };
+    int external = mode.external_lex_state ? ts_parser__try_lex_external(self, version, caller, &st) : 0;
+    bool found = external > 0 || (external == 0 && ts_parser__lex_internal_attempt(self, &st));
+    self->extra_eof.matched = found && !st.found_external_token && self->lexer.data.result_symbol == ts_builtin_sym_end;
+    if (found && context_id && !self->exceeded_max_operations && !self->has_scanner_error) {
+      ts_parser__cache_extra_lookahead(self, version, caller, &st);
+    }
+    // Keep separators in the caller's token padding, outside of the extra.
+    ts_lexer_reset_fast(&self->lexer, position);
+    self->lexer.column_data = column;
+    self->lexer.display_column_data = display_column;
+    self->extra_eof.byte = position.bytes;
+    self->extra_eof.context_id = context_id;
+    self->extra_eof.scanner_state_id = scanner_state_id;
+    self->extra_eof.valid = true;
+  }
+  return self->extra_eof.matched;
+}
+
+static void ts_parser__extra_return_entry(
+  TSParser *self,
+  StackVersion version,
+  TSStateId state,
+  TableEntry *entry
+) {
+  if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
+    TSLexerMode mode = wb_ts_language_lex_mode_for_state(self->language, state);
+    if (mode.lex_state == UINT16_MAX && mode.extra_return_action
+        && !ts_parser__extra_ends_at_eof(self, version, mode.extra_eof_lex_state)) {
+      ts_language_decode_entry(self->language, mode.extra_return_action, entry);
+      return;
+    }
+  }
+  ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, entry);
+}
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
@@ -2403,7 +2538,7 @@ static bool ts_parser__advance(
 
   TableEntry table_entry = {.action_count = 0};
   LookaheadToken lookahead = ts_parser__get_cached_token(
-    self, version, state, position, scanner_state_id, &table_entry
+    self, version, state, position, scanner_state_id, false, &table_entry
   );
 
   bool needs_lex = !lookahead.subtree.ptr;
@@ -2426,8 +2561,8 @@ static bool ts_parser__advance(
           );
         }
       } else {
-        // At the end of a non-terminal extra, the reduction is stored in the EOF table entry.
-        ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, &table_entry);
+        ts_parser__extra_return_entry(self, version, state, &table_entry);
+        if (self->has_scanner_error || self->exceeded_max_operations) return false;
       }
     }
 
@@ -2460,6 +2595,7 @@ static bool ts_parser__advance(
             wb_ts_stack_record_ambiguous_extra(self->stack);
             wb_ts_subtree_retain(lookahead.subtree);
           }
+          if (action.shift.starts_extra) ts_parser__enter_extra(self, shift_version, state);
           ts_parser__shift(self, shift_version, next_state, lookahead.subtree, action.shift.extra);
           if (fork) break;
           return true;
@@ -2500,9 +2636,12 @@ static bool ts_parser__advance(
       LOG_STACK();
       state = wb_ts_stack_state(self->stack, version);
 
-      // After completing a non-terminal extra rule (null lookahead), lex again from the new state.
       if (!lookahead.subtree.ptr) {
-        needs_lex = true;
+        if (self->token_cache.token.cache_kind == CachedExtraLookahead) {
+          lookahead = ts_parser__get_cached_token(self, version, state, position,
+            wb_ts_stack_external_scanner_state_id(self->stack, version), false, &table_entry);
+        }
+        needs_lex = !lookahead.subtree.ptr;
       } else {
         ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(lookahead.subtree), &table_entry);
       }
@@ -2982,6 +3121,7 @@ TSTree *wb_ts_parser_parse(
   }
 
   wb_ts_lexer_set_input(&self->lexer, input);
+  self->extra_eof.valid = false;
   self->operation_count = 0;
 
   if (ts_parser_has_outstanding_parse(self)) {

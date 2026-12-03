@@ -18,7 +18,8 @@ use crate::{
     rules::{Symbol, TokenSet},
     strpool::StrPool,
     tables::{
-        AdvanceAction, LexState, LexStateId, LexTable, ParseAction, ParseStateId, ParseTable,
+        AdvanceAction, LexState, LexStateId, LexTable, ParseAction, ParseState, ParseStateId,
+        ParseTable,
     },
 };
 
@@ -99,7 +100,13 @@ pub fn build_lex_table(
         .collect();
     let indexer = SymbolIndexer::new(syntax_grammar, lexical_grammar);
     let mut entries_by_symbol = vec![None; indexer.token_count() as usize];
-    for (i, state) in parse_table.states.iter().enumerate() {
+    let mut extra_end_states = Vec::new();
+    for i in 0..parse_table.states.len() {
+        if parse_table.states[i].split_extra_return_if_needed() {
+            extra_end_states.push(i);
+            continue;
+        }
+        let state = &parse_table.states[i];
         for (&symbol, &entry) in state.terminal_entries.iter() {
             entries_by_symbol[indexer.index(symbol)] = Some(entry);
         }
@@ -204,6 +211,17 @@ pub fn build_lex_table(
             .word_token
             .filter(|word| word.is_terminal())
             .is_some_and(has_entry);
+        if !accepts_word {
+            retain_keywords_with_conflicting_word(
+                state,
+                syntax_grammar.word_token,
+                lexical_grammar,
+                keywords,
+                immediate_keywords,
+                token_conflict_map,
+                &mut retained,
+            );
+        }
         let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         if !fallback_keywords.is_empty() {
             for keyword in keywords.iter().filter(|keyword| has_entry(*keyword)) {
@@ -358,6 +376,18 @@ pub fn build_lex_table(
         }
     }
 
+    if !extra_end_states.is_empty() {
+        // Extra returns probe for EOF without consuming a token from their caller.
+        // Only separators and EOF participate, even if another state's lexer could be shared.
+        let start = lexical_grammar.eof_states.end - 1;
+        let (lex_state, _) = builder.add_state(vec![(start, None)], true, 0);
+        builder.populate_queued_states();
+        for id in extra_end_states {
+            parse_table.states[id].lex_state_id = lex_state;
+            parse_table.states[id].lex_state_id_after_extra = lex_state;
+        }
+    }
+
     let mut main_lex_table = mem::take(&mut builder.table);
     loop {
         let state_map = minimize_lex_table(&mut main_lex_table);
@@ -374,6 +404,43 @@ pub fn build_lex_table(
     LexTables {
         main_lex_table,
         keyword_lex_table,
+    }
+}
+
+// code-gauge-allow functionParameterCount -- Shares the lexer inputs for grammar rules, keyword classification, and the output list.
+fn retain_keywords_with_conflicting_word(
+    state: &ParseState,
+    word: Option<Symbol>,
+    lexical_grammar: &LexicalGrammar,
+    keywords: &TokenSet,
+    immediate_keywords: &TokenSet,
+    conflicts: &TokenConflictMap,
+    retained: &mut Vec<Symbol>,
+) {
+    let Some(word) = word.and_then(Symbol::terminal_index) else {
+        return;
+    };
+    for keyword in keywords.iter() {
+        let keyword_index = keyword.index as usize;
+        if (!state.terminal_entries.contains_key(keyword)
+            && !state.reserved_words.contains(keyword))
+            || retained.contains(&keyword)
+            || immediate_keywords.contains(keyword)
+        {
+            continue;
+        }
+        if state.terminal_entries.keys().any(|&direct| {
+            direct.terminal_index().is_some_and(|index| {
+                !keywords.contains(direct)
+                    && (state.reserved_words.contains(keyword)
+                        || (lexical_grammar.variables[index].is_nonkeyword
+                            && (conflicts.does_overlap(keyword_index, index)
+                                || conflicts.does_overlap(index, keyword_index))))
+                    && (conflicts.does_overlap(word, index) || conflicts.does_overlap(index, word))
+            })
+        }) {
+            retained.push(keyword);
+        }
     }
 }
 
@@ -576,6 +643,11 @@ impl<'a> LexTableBuilder<'a> {
             );
         }
 
+        self.populate_queued_states();
+        state_id
+    }
+
+    fn populate_queued_states(&mut self) {
         while let Some(QueueEntry {
             state_id,
             nfa_states,
@@ -585,7 +657,6 @@ impl<'a> LexTableBuilder<'a> {
         {
             self.populate_state(state_id, &nfa_states, prefer_eof_to_nul, guard_id);
         }
-        state_id
     }
 
     fn add_state(

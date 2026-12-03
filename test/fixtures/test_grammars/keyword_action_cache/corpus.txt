@@ -1,0 +1,11 @@
+==============================
+Keyword merges use matching actions
+==============================
+
+b () if
+b ()as
+
+---
+(source
+  (b (group) (label (identifier)))
+  (b (group) (label (identifier))))

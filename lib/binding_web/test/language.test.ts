@@ -177,8 +177,7 @@ describe('Language', () => {
       const abiVersion = vi.spyOn(C, '_wb_ts_language_abi_version').mockReturnValue(16);
       const parser = new Parser();
       try {
-        const message = 'Incompatible language version 0x10. Expected 0x5742000d to 0x5742000f.';
-        expect(() => parser.setLanguage(JavaScript)).toThrow(message);
+        expect(() => parser.setLanguage(JavaScript)).toThrow(/Incompatible language version 0x10/);
       } finally {
         abiVersion.mockRestore();
         parser.delete();

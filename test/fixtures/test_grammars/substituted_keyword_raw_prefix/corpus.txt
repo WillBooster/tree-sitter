@@ -1,0 +1,10 @@
+==============================
+Implicit word tokens preserve direct lexer matches
+==============================
+
+e () for!
+e()for!
+
+---
+
+(source (e (group)) (e (group)))

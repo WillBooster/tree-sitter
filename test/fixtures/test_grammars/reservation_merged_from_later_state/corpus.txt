@@ -1,0 +1,23 @@
+==============================
+A merged state keeps the reservation of every member
+==============================
+
+c do this ;
+
+---
+
+(source
+  (ERROR (val)))
+
+==============================
+An unreserved word follows a keyword value
+==============================
+
+b do ;
+c do that ;
+
+---
+
+(source
+  (stmt (val))
+  (stmt (val) (val (identifier))))

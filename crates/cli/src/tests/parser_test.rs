@@ -2142,6 +2142,110 @@ fn test_large_generated_lexers_preserve_keywords_and_identifier_boundaries() {
 }
 
 #[test]
+fn test_wide_generated_lexers_preserve_tokens() {
+    // The punctuation tokens make "no transition" the default action of every keyword state, so each
+    // state stores all identifier classes as exceptions and the comb outgrows 16-bit bases.
+    const PUNCTUATION: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~";
+    let letter = |i: usize| char::from(b'a' + (i % 26) as u8);
+    let keywords = (0..64)
+        .map(|i| {
+            let suffix = (0..40).map(|j| letter(i + j)).collect::<String>();
+            format!("{}{}{suffix}", letter(i / 26), letter(i))
+        })
+        .collect::<Vec<_>>();
+    let mut members = keywords
+        .iter()
+        .map(|word| serde_json::json!({"type": "STRING", "value": word}))
+        .chain(
+            PUNCTUATION
+                .chars()
+                .map(|c| serde_json::json!({"type": "STRING", "value": c})),
+        )
+        .collect::<Vec<_>>();
+    members.push(serde_json::json!({"type": "SYMBOL", "name": "identifier"}));
+    let grammar = serde_json::json!({
+        "name": "wide_lexer",
+        "extras": [{"type": "PATTERN", "value": "\\s"}],
+        "rules": {
+            "source_file": {"type": "REPEAT", "content": {"type": "CHOICE", "members": members}},
+            "identifier": {"type": "PATTERN", "value": "[a-zé日本語]+"}
+        }
+    });
+    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+    let header = code
+        .split_once("static const uint16_t ts_lex_table[] = {")
+        .unwrap()
+        .1
+        .split(',')
+        .take(7)
+        .map(|word| word.trim().parse::<u16>().unwrap())
+        .collect::<Vec<_>>();
+    assert_ne!(
+        header[6] & 0x4000,
+        0,
+        "the lexer table must use 32-bit comb bases"
+    );
+    let languages = [
+        get_test_language_with_header(&name, &code, tree_sitter_generate::PARSER_HEADER),
+        #[cfg(feature = "wasm")]
+        super::helpers::fixtures::get_test_language_wasm(&name, &code),
+    ];
+    let tokens = keywords
+        .iter()
+        .map(|keyword| (keyword.clone(), keyword.clone()))
+        .chain([
+            (format!("{}é", keywords[1]), "identifier".to_string()),
+            ("(".to_string(), "(".to_string()),
+            (
+                format!("{}日本語", &keywords[2][..20]),
+                "identifier".to_string(),
+            ),
+            (format!("café{}", keywords[3]), "identifier".to_string()),
+        ])
+        .collect::<Vec<_>>();
+    let source = tokens
+        .iter()
+        .map(|(text, _)| text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let utf16 = source.encode_utf16().map(u16::to_le).collect::<Vec<_>>();
+    for language in languages {
+        let mut parser = Parser::new();
+        #[cfg(feature = "wasm")]
+        if language.is_wasm() {
+            parser
+                .set_wasm_store(
+                    tree_sitter::WasmStore::new(&super::helpers::fixtures::ENGINE).unwrap(),
+                )
+                .unwrap();
+        }
+        parser.set_language(&language).unwrap();
+        for (tree, is_utf16) in [
+            (parser.parse(&source).unwrap(), false),
+            (parser.parse_utf16_le(&utf16).unwrap(), true),
+        ] {
+            let root = tree.root_node();
+            assert!(!root.has_error());
+            let mut cursor = root.walk();
+            let mut offset = 0;
+            for ((text, kind), node) in tokens.iter().zip(root.children(&mut cursor)) {
+                let len = if is_utf16 {
+                    text.encode_utf16().count() * 2
+                } else {
+                    text.len()
+                };
+                assert_eq!(
+                    (node.kind(), node.byte_range()),
+                    (kind.as_str(), offset..offset + len)
+                );
+                offset += len + if is_utf16 { 2 } else { 1 };
+            }
+            assert_eq!(root.child_count() as usize, tokens.len());
+        }
+    }
+}
+
+#[test]
 fn test_generated_accepting_loops_preserve_token_boundaries() {
     let grammar = r#"{
         "name": "accepting_loop_boundaries",
@@ -5361,6 +5465,86 @@ fn test_parsing_with_multiple_included_ranges() {
         b_end_tag_node.end_byte(),
         source_code.find(".</div>").unwrap()
     );
+}
+
+#[test]
+fn test_long_failed_ascii_lookahead_is_lexed_in_linear_time() {
+    let grammar = serde_json::json!({
+        "name": "unfinished_links",
+        "extras": [],
+        "rules": {
+            "document": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+                {"type": "SYMBOL", "name": "link"},
+                {"type": "SYMBOL", "name": "text"},
+                {"type": "STRING", "value": "\n"},
+            ]}},
+            "link": {"type": "TOKEN", "content": {"type": "PATTERN", "value": "\\[\\[[^\\]\\n]*\\]\\]"}},
+            "text": {"type": "TOKEN", "content": {"type": "CHOICE", "members": [
+                {"type": "STRING", "value": "["},
+                {"type": "STRING", "value": "]"},
+                {"type": "PATTERN", "value": "[^\\[\\]\\n]+"},
+            ]}},
+        },
+    })
+    .to_string();
+    let (name, code) = generate_parser(&grammar).unwrap();
+    let language = get_test_language(&name, &code, None);
+    for included_range in [false, true] {
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let mut measure_fastest = |count: usize| {
+            let source = format!("{}\nafter\n", "[[draft ".repeat(count));
+            if included_range {
+                parser
+                    .set_included_ranges(&[Range {
+                        start_byte: 0,
+                        end_byte: source.len(),
+                        start_point: Point::new(0, 0),
+                        end_point: Point::new(2, 0),
+                    }])
+                    .unwrap();
+            }
+            fastest_thread_time_per_run(Duration::from_millis(50), || {
+                assert!(!parser.parse(&source).unwrap().root_node().has_error());
+            })
+        };
+        let t_small = measure_fastest(400);
+        let t_large = measure_fastest(3200);
+        // Eight times the input takes about eight times as long; rescanning each unfinished link takes 64 times.
+        assert!(
+            t_large < t_small * 18,
+            "included_range={included_range}: small={t_small:?}, large={t_large:?}"
+        );
+    }
+}
+
+#[test]
+fn test_empty_token_at_later_included_range_start_ends_at_previous_range_end() {
+    let source_code = "`EXCLUDED`   ";
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("nullable_regex_parts"))
+        .unwrap();
+    parser
+        .set_included_ranges(&[
+            Range {
+                start_byte: 0,
+                end_byte: 1,
+                start_point: Point::new(0, 0),
+                end_point: Point::new(0, 1),
+            },
+            Range {
+                start_byte: 9,
+                end_byte: 13,
+                start_point: Point::new(0, 9),
+                end_point: Point::new(0, 13),
+            },
+        ])
+        .unwrap();
+    let tree = parser.parse(source_code).unwrap();
+    let content = tree.root_node().child(1).unwrap();
+    assert_eq!(content.kind(), "raw_content");
+    assert_eq!(content.byte_range(), 1..1);
 }
 
 #[test]

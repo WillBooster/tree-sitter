@@ -1,0 +1,19 @@
+=================================================
+An unreserved context accepts an identifier
+=================================================
+
+c () IF
+
+---
+
+(source (c (value) (upper_identifier)))
+
+=================================================
+An unreserved context keeps the identifier intact
+=================================================
+
+c () IFX
+
+---
+
+(source (c (value) (upper_identifier)))

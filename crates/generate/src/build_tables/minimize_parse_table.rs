@@ -80,17 +80,23 @@ impl<T> StateLists<T> {
     }
 }
 
+pub(super) struct KeywordMergeConstraints<'a> {
+    pub(super) always_substituted: TokenSet,
+    pub(super) substituted_keywords: &'a TokenSet,
+    pub(super) context_dependent: TokenSet,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all parameters are required for parse table minimization"
 )]
-pub fn minimize_parse_table(
+pub(super) fn minimize_parse_table(
     parse_table: &mut ParseTable,
     syntax_grammar: &SyntaxGrammar,
     lexical_grammar: &LexicalGrammar,
     simple_aliases: &AliasMap,
     token_conflict_map: &TokenConflictMap,
-    keywords: &TokenSet,
+    keyword_constraints: &KeywordMergeConstraints<'_>,
     str_pool: &StrPool,
     optimizations: OptLevel,
 ) {
@@ -100,7 +106,7 @@ pub fn minimize_parse_table(
         lexical_grammar,
         indexer: SymbolIndexer::new(syntax_grammar, lexical_grammar),
         token_conflict_map,
-        keywords,
+        keyword_constraints,
         simple_aliases,
         str_pool,
     };
@@ -119,55 +125,134 @@ struct ConflictBits {
     row_words: usize,
     /// Per state: which terminals have entries
     state_terminals: Vec<u64>,
+    /// Per state: which terminals it reserves
+    reserved_rows: Vec<u64>,
+    /// Every keyword, which the lexer reads as the word token where a state only reserves it.
+    /// The lexer matches any other reserved token directly.
+    keywords: Vec<u64>,
+    word: Option<usize>,
+    /// Per state: whether its lexer reads the word token, for the word token itself or for
+    /// a keyword that it replaces
+    states_lexing_word: Vec<bool>,
+    states_with_context_dependent_keywords: Vec<bool>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
-    /// The keyword set.
-    keywords: Vec<u64>,
+    implicit_word_rows: Vec<u64>,
     /// Tokens that are also external tokens that aren't mergeable.
     internal_external: Vec<u64>,
-    /// The grammar's word token, as a key and as its bit in a row, if it's a terminal. An
-    /// external word token has no keywords (see `identify_keywords`).
-    word_token: Option<(SymbolKey, usize)>,
 }
 
 impl ConflictBits {
     // code-gauge-allow functionCognitiveComplexity -- builds each precomputed bitset in one pass over its source
+    // code-gauge-allow functionNcss -- builds each precomputed bitset in one pass over its source
     fn new(minimizer: &Minimizer) -> Self {
         // Precompute word-aligned bitsets so `token_conflicts` can test a candidate
         // token against a whole state's terminals.
         //   - per state: which terminal indices have entries
         //   - per token: which terminal indices it lexically conflicts with
-        //   - the keyword set as bits
         let n_terminals = minimizer.lexical_grammar.variables.len();
         let row_words = n_terminals.div_ceil(64);
         let set = |bits: &mut [u64], index: usize| bits[index / 64] |= 1 << (index % 64);
 
-        let mut state_terminals = vec![0u64; minimizer.parse_table.states.len() * row_words];
-        for (s, state) in minimizer.parse_table.states.iter().enumerate() {
-            let base = s * row_words;
-            let row = &mut state_terminals[base..base + row_words];
-            for symbol in state.terminal_entries.keys() {
-                if let Some(index) = symbol.terminal_index() {
-                    set(row, index);
-                }
-            }
-        }
+        let states = &minimizer.parse_table.states;
+        let state_terminals = terminal_rows(
+            row_words,
+            states
+                .iter()
+                .map(|state| state.terminal_entries.keys().copied()),
+        );
+        let reserved_rows = terminal_rows(
+            row_words,
+            states.iter().map(|state| state.reserved_words.terminals()),
+        );
+        let keywords = terminal_rows(
+            row_words,
+            [minimizer
+                .keyword_constraints
+                .substituted_keywords
+                .terminals()],
+        );
 
+        let is_substituted = (0..n_terminals)
+            .map(|index| {
+                minimizer
+                    .keyword_constraints
+                    .substituted_keywords
+                    .contains(Symbol::terminal(index))
+            })
+            .collect::<Vec<_>>();
+        let word = minimizer
+            .syntax_grammar
+            .word_token
+            .and_then(Symbol::terminal_index);
+        let has_contextual_word_modes = minimizer
+            .syntax_grammar
+            .reserved_word_sets
+            .iter()
+            .any(|set| !set.is_empty())
+            || minimizer
+                .lexical_grammar
+                .variables
+                .iter()
+                .any(|variable| variable.is_nonkeyword);
+        let raw_word_mode_conflicts = (0..n_terminals)
+            .map(|raw| {
+                !is_substituted[raw]
+                    && Some(raw) != word
+                    && word.is_some_and(|word| {
+                        let map = minimizer.token_conflict_map;
+                        map.does_match_same_string(word, raw)
+                            || (has_contextual_word_modes
+                                && (map.does_overlap(word, raw) || map.does_overlap(raw, word)))
+                    })
+            })
+            .collect::<Vec<_>>();
+        let keyword_prefix_conflicts = |raw: usize, keyword: usize| {
+            Some(raw) != word
+                && !is_substituted[raw]
+                && (minimizer
+                    .token_conflict_map
+                    .wins_shared_valid_continuation(keyword, raw)
+                    || minimizer.token_conflict_map.does_match_prefix(keyword, raw)
+                    || minimizer
+                        .token_conflict_map
+                        .wins_prefix_by_precedence(raw, keyword)
+                    || (minimizer.lexical_grammar.variables[raw].implicit_precedence
+                        < crate::grammars::LITERAL_IMPLICIT_PRECEDENCE
+                        && minimizer.token_conflict_map.does_match_prefix(raw, keyword)))
+        };
+        let changes_word_mode = |raw: usize, keyword: usize| {
+            let map = minimizer.token_conflict_map;
+            raw_word_mode_conflicts[raw]
+                && !map.does_match_same_string(raw, keyword)
+                && !map.does_match_same_string(keyword, raw)
+                && word.is_some_and(|word| !map.has_same_conflict_status(keyword, word, raw))
+        };
         let mut conflict_rows = vec![0u64; n_terminals * row_words];
+        let mut implicit_word_rows = vec![0u64; n_terminals * row_words];
         for i in 0..n_terminals {
             let base = i * row_words;
             let row = &mut conflict_rows[base..base + row_words];
+            let word_row = &mut implicit_word_rows[base..base + row_words];
             for j in 0..n_terminals {
-                if minimizer.token_conflict_map.does_conflict(i, j) {
+                let raw_prefix = (is_substituted[i] && keyword_prefix_conflicts(j, i))
+                    || (is_substituted[j] && keyword_prefix_conflicts(i, j));
+                let word_follow_conflict = word == Some(i)
+                    && !minimizer.lexical_grammar.variables[j].is_immediate
+                    && minimizer
+                        .token_conflict_map
+                        .matches_shared_valid_continuation(i, j);
+                if raw_prefix
+                    || word_follow_conflict
+                    || minimizer.token_conflict_map.does_conflict(i, j)
+                {
                     set(row, j);
                 }
-            }
-        }
-
-        let mut keywords = vec![0u64; row_words];
-        for symbol in minimizer.keywords.iter() {
-            if let Some(index) = symbol.terminal_index() {
-                set(&mut keywords, index);
+                if (is_substituted[i] && changes_word_mode(j, i))
+                    || (is_substituted[j] && changes_word_mode(i, j))
+                {
+                    set(word_row, j);
+                }
             }
         }
 
@@ -185,13 +270,29 @@ impl ConflictBits {
         Self {
             row_words,
             state_terminals,
-            conflict_rows,
+            reserved_rows,
             keywords,
+            word,
+            states_lexing_word: states
+                .iter()
+                .map(|state| minimizer.lexes_word(state))
+                .collect(),
+            states_with_context_dependent_keywords: minimizer
+                .parse_table
+                .states
+                .iter()
+                .map(|state| {
+                    state.terminal_entries.keys().any(|&symbol| {
+                        minimizer
+                            .keyword_constraints
+                            .context_dependent
+                            .contains(symbol)
+                    })
+                })
+                .collect(),
+            conflict_rows,
+            implicit_word_rows,
             internal_external,
-            word_token: minimizer.syntax_grammar.word_token.and_then(|word| {
-                let index = word.terminal_index()?;
-                Some((SymbolKey::new(minimizer.indexer, word), index))
-            }),
         }
     }
 
@@ -202,9 +303,70 @@ impl ConflictBits {
     }
 
     #[inline]
+    fn get_implicit_word_row(&self, token: usize) -> &[u64] {
+        let base = token * self.row_words;
+        &self.implicit_word_rows[base..base + self.row_words]
+    }
+
+    #[inline]
     fn get_state_row(&self, state: usize) -> &[u64] {
         let base = state * self.row_words;
         &self.state_terminals[base..base + self.row_words]
+    }
+
+    fn accepts_word(&self, state: usize) -> bool {
+        self.word
+            .is_some_and(|word| self.get_state_row(state)[word / 64] & (1 << (word % 64)) != 0)
+    }
+
+    #[inline]
+    fn get_reserved_row(&self, state: usize) -> &[u64] {
+        let base = state * self.row_words;
+        &self.reserved_rows[base..base + self.row_words]
+    }
+
+    /// Whether either state would lex its valid input differently after the merge, which
+    /// reserves every token that either state reserves.
+    fn reservations_conflict(&self, state1: usize, state2: usize) -> bool {
+        self.reserves_beyond(self.get_reserved_row(state1), state2)
+            || self.reserves_beyond(self.get_reserved_row(state2), state1)
+    }
+
+    /// Whether also reserving `reserved` changes how `state` lexes its valid input: the lexer
+    /// returns a reserved keyword in place of the word token, and matches any other reserved
+    /// token alongside the state's own tokens.
+    fn reserves_beyond(&self, reserved: &[u64], state: usize) -> bool {
+        let state_present = self.get_state_row(state);
+        let accepts_word = self.accepts_word(state);
+        reserved
+            .iter()
+            .zip(state_present)
+            .zip(self.get_reserved_row(state))
+            .zip(&self.keywords)
+            .enumerate()
+            .any(|(w, (((&reserved, &present), &own), &keywords))| {
+                let added = reserved & !(present | own);
+                (accepts_word && added & keywords != 0)
+                    || self.any_conflicts(w, added & !keywords, state_present)
+            })
+    }
+
+    /// Whether `present` holds a terminal that conflicts with one of the `w`th word of
+    /// `tokens`.
+    fn any_conflicts(&self, w: usize, mut tokens: u64, present: &[u64]) -> bool {
+        while tokens != 0 {
+            let token = w * 64 + tokens.trailing_zeros() as usize;
+            if self
+                .get_conflict_row(token)
+                .iter()
+                .zip(present)
+                .any(|(&conflicts, &present)| conflicts & present != 0)
+            {
+                return true;
+            }
+            tokens &= tokens - 1;
+        }
+        false
     }
 }
 
@@ -252,8 +414,8 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
                     key.0.hash(&mut hasher);
                     for action in minimizer.parse_table.action_lists.get(id) {
                         match *action {
-                            ParseAction::Shift { .. } => {
-                                0u8.hash(&mut hasher);
+                            ParseAction::Shift { starts_extra, .. } => {
+                                starts_extra.hash(&mut hasher);
                             }
                             action => action.hash(&mut hasher),
                         }
@@ -263,13 +425,15 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
             })
             .collect::<Vec<_>>();
 
+        let bits = ConflictBits::new(minimizer);
+        let kept = KeptStates::new(minimizer.indexer, bits.row_words);
         Self {
             minimizer,
             entry_maps,
-            bits: ConflictBits::new(minimizer),
+            bits,
             static_signatures,
             shift_maps,
-            kept: KeptStates::new(minimizer.indexer),
+            kept,
         }
     }
 
@@ -285,11 +449,11 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
         }
     }
 
-    fn can_take(&self, target: &ParseState, key: SymbolKey) -> bool {
-        self.has_token(target, key)
+    fn can_take(&self, target: &ParseState, entry: (SymbolKey, ActionListId)) -> bool {
+        self.has_token(target, entry.0)
             || self
                 .minimizer
-                .token_conflicts(target, &self.bits, key)
+                .token_conflicts(target, &self.bits, self.entry_maps.get(target), entry)
                 .is_none()
     }
 
@@ -312,17 +476,19 @@ impl<'min, 'a> ConflictPass<'min, 'a> {
                 return false;
             }
             if (token.count as usize) < kept.len()
-                && !kept_states.addable_to_all(key, kept, |kept_id| {
-                    self.can_take(&states[kept_id as usize], key)
+                && !kept_states.addable_to_all((key, action_list), kept, |kept_id| {
+                    self.can_take(&states[kept_id as usize], (key, action_list))
                 })
             {
                 return false;
             }
         }
-        kept_states
-            .merged_tokens
-            .iter()
-            .all(|&key| self.can_take(state, key))
+        kept_states.merged_tokens.iter().all(|&key| {
+            self.can_take(
+                state,
+                (key, kept_states.tokens[key.index()].action_list.unwrap()),
+            )
+        })
     }
 }
 
@@ -335,13 +501,22 @@ struct KeptStates {
     merged_count: usize,
     merged_tokens: Vec<SymbolKey>,
     checked_tokens: Vec<SymbolKey>,
+    /// The terminals that any kept state has entries for.
+    present: Vec<u64>,
+    /// The terminals that any kept state reserves.
+    reserved: Vec<u64>,
+    /// The terminals that every kept state has entries for or reserves.
+    covered: Vec<u64>,
+    /// The terminals that every kept state accepting the word token has entries for or
+    /// reserves.
+    covered_by_word_states: Vec<u64>,
 }
 
 #[derive(Clone, Copy, Default)]
 struct KeptToken {
     action_list: Option<ActionListId>,
     count: u32,
-    addable: Addable,
+    addable: Option<(ActionListId, Addable)>,
 }
 
 /// Whether a token can be added to the kept states that lack it, as far as they've been
@@ -352,19 +527,17 @@ enum Addable {
     Blocked,
 }
 
-impl Default for Addable {
-    fn default() -> Self {
-        Self::UpTo(0)
-    }
-}
-
 impl KeptStates {
-    fn new(indexer: SymbolIndexer) -> Self {
+    fn new(indexer: SymbolIndexer, row_words: usize) -> Self {
         Self {
             tokens: vec![KeptToken::default(); indexer.token_count() as usize],
             merged_count: 0,
             merged_tokens: Vec::new(),
             checked_tokens: Vec::new(),
+            present: vec![0; row_words],
+            reserved: vec![0; row_words],
+            covered: vec![u64::MAX; row_words],
+            covered_by_word_states: vec![u64::MAX; row_words],
         }
     }
 
@@ -377,6 +550,10 @@ impl KeptStates {
             self.tokens[key.index()] = KeptToken::default();
         }
         self.merged_count = 0;
+        self.present.fill(0);
+        self.reserved.fill(0);
+        self.covered.fill(u64::MAX);
+        self.covered_by_word_states.fill(u64::MAX);
     }
 
     fn merge(
@@ -384,7 +561,25 @@ impl KeptStates {
         kept: &[u32],
         states: &[ParseState],
         entry_maps: &StateLists<(SymbolKey, ActionListId)>,
+        bits: &ConflictBits,
     ) {
+        for &state_id in &kept[self.merged_count..] {
+            let state_id = state_id as usize;
+            let accepts_word = bits.accepts_word(state_id);
+            for (w, (&present, &reserved)) in bits
+                .get_state_row(state_id)
+                .iter()
+                .zip(bits.get_reserved_row(state_id))
+                .enumerate()
+            {
+                self.present[w] |= present;
+                self.reserved[w] |= reserved;
+                self.covered[w] &= present | reserved;
+                if accepts_word {
+                    self.covered_by_word_states[w] &= present | reserved;
+                }
+            }
+        }
         for &state_id in &kept[self.merged_count..] {
             for &(key, action_list) in entry_maps.get(&states[state_id as usize]) {
                 let token = &mut self.tokens[key.index()];
@@ -398,29 +593,49 @@ impl KeptStates {
         self.merged_count = kept.len();
     }
 
-    /// Whether `key` can be added to every kept state that lacks it, asking `can_take` about
-    /// each kept state at most once per group: the answer doesn't depend on the state being
-    /// checked.
+    /// Whether [`ConflictBits::reservations_conflict`] may hold for `state` and a kept state.
+    /// It holds whenever this does not.
+    fn reservations_conflict(&self, bits: &ConflictBits, state: usize) -> bool {
+        bits.reserves_beyond(&self.reserved, state)
+            || bits
+                .get_reserved_row(state)
+                .iter()
+                .zip(&self.covered)
+                .zip(&self.covered_by_word_states)
+                .zip(&bits.keywords)
+                .enumerate()
+                .any(
+                    |(w, (((&reserved, &covered), &covered_by_word_states), &keywords))| {
+                        reserved & keywords & !covered_by_word_states != 0
+                            || bits.any_conflicts(w, reserved & !keywords & !covered, &self.present)
+                    },
+                )
+    }
+
+    /// Cache the check for the most recent action list proposed for each token.
     fn addable_to_all(
         &mut self,
-        key: SymbolKey,
+        (key, actions): (SymbolKey, ActionListId),
         kept: &[u32],
         mut can_take: impl FnMut(u32) -> bool,
     ) -> bool {
         let token = &mut self.tokens[key.index()];
-        let Addable::UpTo(checked) = token.addable else {
-            return false;
+        let checked = match token.addable {
+            Some((previous, Addable::Blocked)) if previous == actions => return false,
+            Some((previous, Addable::UpTo(checked))) if previous == actions => checked,
+            Some(_) => 0,
+            None => {
+                self.checked_tokens.push(key);
+                0
+            }
         };
-        if checked == 0 {
-            self.checked_tokens.push(key);
-        }
         for &kept_id in &kept[checked as usize..] {
             if !can_take(kept_id) {
-                token.addable = Addable::Blocked;
+                token.addable = Some((actions, Addable::Blocked));
                 return false;
             }
         }
-        token.addable = Addable::UpTo(kept.len() as u32);
+        token.addable = Some((actions, Addable::UpTo(kept.len() as u32)));
         true
     }
 }
@@ -432,6 +647,17 @@ impl SplitCriterion<ParseState> for ConflictPass<'_, '_> {
         right: &ParseState,
         group_ids_by_state_id: &[ParseStateId],
     ) -> bool {
+        if self
+            .bits
+            .reservations_conflict(left.id as usize, right.id as usize)
+        {
+            debug!(
+                "split states {} {} - merging changes how one lexes its reserved words",
+                left.id, right.id,
+            );
+            return true;
+        }
+
         self.minimizer.states_conflict(
             left,
             right,
@@ -494,8 +720,18 @@ impl SplitCriterion<ParseState> for ConflictPass<'_, '_> {
         kept: &[u32],
         group_ids_by_state_id: &[ParseStateId],
     ) -> bool {
-        self.kept
-            .merge(kept, &self.minimizer.parse_table.states, &self.entry_maps);
+        self.kept.merge(
+            kept,
+            &self.minimizer.parse_table.states,
+            &self.entry_maps,
+            &self.bits,
+        );
+        if self
+            .kept
+            .reservations_conflict(&self.bits, state.id as usize)
+        {
+            return false;
+        }
         // The check reads the rest of `self` while it updates the scratch.
         let mut kept_states = mem::take(&mut self.kept);
         let compatible =
@@ -616,6 +852,7 @@ enum Conflict {
     EndOfNonTerminalExtra,
     ExternalToken,
     InternalExternalToken,
+    KeywordLexMode,
     Lexical(usize),
 }
 
@@ -625,12 +862,25 @@ struct Minimizer<'a> {
     lexical_grammar: &'a LexicalGrammar,
     indexer: SymbolIndexer,
     token_conflict_map: &'a TokenConflictMap,
-    keywords: &'a TokenSet,
+    keyword_constraints: &'a KeywordMergeConstraints<'a>,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
 }
 
 impl Minimizer<'_> {
+    /// Whether the state's lexer reads the word token, for the word token itself or for a
+    /// keyword that it replaces.
+    fn lexes_word(&self, state: &ParseState) -> bool {
+        let constraints = self.keyword_constraints;
+        state.terminal_entries.keys().any(|&token| {
+            Some(token) == self.syntax_grammar.word_token
+                || constraints.always_substituted.contains(token)
+        }) || state
+            .reserved_words
+            .iter()
+            .any(|token| constraints.substituted_keywords.contains(token))
+    }
+
     fn remove_unit_reductions(&mut self) {
         let mut aliased_symbols = FxHashSet::default();
         for i in 0..self.syntax_grammar.variables.len() {
@@ -771,6 +1021,8 @@ impl Minimizer<'_> {
         }
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
+    // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
     fn merge_compatible_states(&mut self) {
         let core_count = 1 + self
             .parse_table
@@ -859,23 +1111,14 @@ impl Minimizer<'_> {
             // in the group.
             for state_id in &state_ids[1..] {
                 let other_parse_state = mem::take(&mut self.parse_table.states[*state_id as usize]);
-
-                parse_state.has_eof_gated_reduce |= other_parse_state.has_eof_gated_reduce;
-                merge_entries(
-                    &mut parse_state.terminal_entries,
-                    other_parse_state.terminal_entries,
+                merge_state(
+                    &mut parse_state,
+                    other_parse_state,
                     &mut positions,
                     self.indexer,
                 );
-                merge_entries(
-                    &mut parse_state.nonterminal_entries,
-                    other_parse_state.nonterminal_entries,
-                    &mut positions,
-                    self.indexer,
-                );
-                parse_state
-                    .reserved_words
-                    .insert_all(&other_parse_state.reserved_words);
+            }
+            if state_ids.len() > 1 {
                 for &symbol in parse_state.terminal_entries.keys() {
                     parse_state.reserved_words.remove(symbol);
                 }
@@ -943,7 +1186,7 @@ impl Minimizer<'_> {
                 Ordering::Less => {
                     // SAFETY: Less is only reachable when i < len1.
                     let e1 = unsafe { entries1.get_unchecked(i) };
-                    if let Some(conflict) = self.token_conflicts(state2, bits, e1.0) {
+                    if let Some(conflict) = self.token_conflicts(state2, bits, entries2, *e1) {
                         self.log_conflict(state1.id, state2.id, e1.0, conflict);
                         return true;
                     }
@@ -952,7 +1195,7 @@ impl Minimizer<'_> {
                 Ordering::Greater => {
                     // SAFETY: Greater is only reachable when j < len2.
                     let e2 = unsafe { entries2.get_unchecked(j) };
-                    if let Some(conflict) = self.token_conflicts(state1, bits, e2.0) {
+                    if let Some(conflict) = self.token_conflicts(state1, bits, entries1, *e2) {
                         self.log_conflict(state1.id, state2.id, e2.0, conflict);
                         return true;
                     }
@@ -1068,9 +1311,20 @@ impl Minimizer<'_> {
 
         for (action1, action2) in actions1.iter().zip(actions2.iter()) {
             // Two shift actions are equivalent if their destinations are in the same group.
-            if let (ParseAction::Shift { state: s1 }, ParseAction::Shift { state: s2 }) =
-                (action1, action2)
+            if let (
+                ParseAction::Shift {
+                    state: s1,
+                    starts_extra: e1,
+                },
+                ParseAction::Shift {
+                    state: s2,
+                    starts_extra: e2,
+                },
+            ) = (action1, action2)
             {
+                if e1 != e2 {
+                    return Some(Conflict::UnequalActions);
+                }
                 let group1 = group_ids_by_state_id[*s1 as usize];
                 let group2 = group_ids_by_state_id[*s2 as usize];
                 if group1 == group2 {
@@ -1085,16 +1339,21 @@ impl Minimizer<'_> {
         None
     }
 
+    #[inline]
     // code-gauge-allow functionCognitiveComplexity -- applies every rule that keeps a token out of a state in one place
     // code-gauge-allow functionNcss -- applies every rule that keeps a token out of a state in one place
-    #[inline]
     fn token_conflicts(
         &self,
         right_state: &ParseState,
         bits: &ConflictBits,
-        new_token: SymbolKey,
+        target_entries: &[(SymbolKey, ActionListId)],
+        new_entry: (SymbolKey, ActionListId),
     ) -> Option<Conflict> {
+        let (new_token, new_actions) = new_entry;
         let symbol = new_token.symbol(self.indexer);
+        if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
+            return Some(Conflict::EndOfNonTerminalExtra);
+        }
         let (new_token_index, new_token_is_terminal) = match symbol.kind {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
             // Do not add external tokens, as they could conflict lexically with
@@ -1109,17 +1368,6 @@ impl Minimizer<'_> {
             SymbolType::NonTerminal => unreachable!(),
         };
 
-        let is_reserved = if new_token_is_terminal {
-            right_state
-                .reserved_words
-                .contains_terminal(new_token_index)
-        } else {
-            right_state.reserved_words.contains(Symbol::end())
-        };
-        if is_reserved {
-            return None;
-        }
-
         // Do not add tokens which are both internal and external. Their validity could
         // influence the behavior of the external scanner. `bits.internal_external` is
         // indexed by terminal index only.
@@ -1129,33 +1377,68 @@ impl Minimizer<'_> {
             return Some(Conflict::InternalExternalToken);
         }
 
-        let new_token_is_word = bits.word_token.is_some_and(|(word, _)| word == new_token);
-        let new_token_is_keyword = bits.word_token.is_some()
-            && if new_token_is_terminal {
-                bits.keywords[new_token_index / 64] & (1 << (new_token_index % 64)) != 0
-            } else {
-                self.keywords.contains(Symbol::end())
-            };
-        // Do not add a token if it conflicts with an existing token. Test the candidate's
-        // conflict row against the state's terminal bits, masking out the word/keyword
-        // exemptions.
+        // A reserved token is already in the state's lexer, unless it's a keyword whose lexing
+        // depends on the state's entries.
+        if right_state.reserved_words.contains(symbol)
+            && !self.keyword_constraints.context_dependent.contains(symbol)
+        {
+            return None;
+        }
+
+        let word = self.syntax_grammar.word_token;
+        if word == Some(symbol)
+            && bits.states_with_context_dependent_keywords[right_state.id as usize]
+        {
+            return Some(Conflict::KeywordLexMode);
+        }
+
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
-        for (w, &row_word) in row.iter().enumerate() {
-            let mut candidates = right_terminal_bits[w] & row_word;
-            if new_token_is_keyword
-                && let Some((_, word)) = bits.word_token
-                && word / 64 == w
-            {
-                candidates &= !(1u64 << (word % 64));
-            }
-            if new_token_is_word {
-                candidates &= !bits.keywords[w];
-            }
-            if candidates != 0 {
-                return Some(Conflict::Lexical(
-                    w * 64 + candidates.trailing_zeros() as usize,
-                ));
+        let implicit_word_row = bits.get_implicit_word_row(new_token_index);
+        // A keyword brings the word token into the state's lexer unless it already reads it.
+        let implicit_word = new_token_is_terminal
+            && word.is_some()
+            && !bits.states_lexing_word[right_state.id as usize];
+        let word_mask = if implicit_word { u64::MAX } else { 0 };
+        for (w, ((&candidate, &mode_conflict), &present)) in row
+            .iter()
+            .zip(implicit_word_row)
+            .zip(right_terminal_bits)
+            .enumerate()
+        {
+            let mut candidates = (candidate | (mode_conflict & word_mask)) & present;
+            while candidates != 0 {
+                let index = w * 64 + candidates.trailing_zeros() as usize;
+                let existing = Symbol::terminal(index);
+                // The lexer reads a keyword of the state as the word token and then replaces
+                // it, so the word token can join. A keyword joining a state that accepts the
+                // word token instead takes the place of the word token for its text, which only
+                // parses the same when both reduce the same way: the parser then retries the
+                // keyword as the word token in any state that has no actions for it.
+                let interchangeable = (word == Some(symbol)
+                    && self
+                        .keyword_constraints
+                        .always_substituted
+                        .contains(existing))
+                    || (new_token_is_terminal
+                        && word == Some(existing)
+                        && self.keyword_constraints.always_substituted.contains(symbol)
+                        && self
+                            .parse_table
+                            .action_lists
+                            .get(new_actions)
+                            .iter()
+                            .all(|action| matches!(action, ParseAction::Reduce { .. }))
+                        && target_entries
+                            .binary_search_by_key(
+                                &SymbolKey::new(self.indexer, existing),
+                                |&(key, _)| key,
+                            )
+                            .is_ok_and(|index| target_entries[index].1 == new_actions));
+                if !interchangeable {
+                    return Some(Conflict::Lexical(index));
+                }
+                candidates &= candidates - 1;
             }
         }
 
@@ -1193,6 +1476,11 @@ impl Minimizer<'_> {
                 "split states {id1} {id2} - internal/external token {}",
                 self.symbol_name(token.symbol(self.indexer)),
             ),
+            Conflict::KeywordLexMode => {
+                debug!(
+                    "split states {id1} {id2} - adding word token changes deferred keyword lexing"
+                );
+            }
             Conflict::Lexical(terminal) => debug!(
                 "split states {id1} {id2} - token {} conflicts with {}",
                 self.symbol_name(token.symbol(self.indexer)),
@@ -1287,6 +1575,46 @@ impl Minimizer<'_> {
         self.parse_table
             .remap_terminal_references(|id| new_ids_by_old_id[id as usize]);
     }
+}
+
+/// One bitset of terminals for each list of symbols, flattened like [`ConflictBits`]'s.
+fn terminal_rows(
+    row_words: usize,
+    lists: impl IntoIterator<Item = impl Iterator<Item = Symbol>>,
+) -> Vec<u64> {
+    let mut rows = Vec::new();
+    for symbols in lists {
+        let base = rows.len();
+        rows.resize(base + row_words, 0);
+        for index in symbols.filter_map(Symbol::terminal_index) {
+            rows[base + index / 64] |= 1 << (index % 64);
+        }
+    }
+    rows
+}
+
+fn merge_state(
+    state: &mut ParseState,
+    other: ParseState,
+    positions: &mut [Option<usize>],
+    indexer: SymbolIndexer,
+) {
+    state.has_eof_gated_reduce |= other.has_eof_gated_reduce;
+    // The reservation checks of `should_split` assume that the merged state reserves every
+    // token that any member reserves.
+    state.reserved_words.insert_all(&other.reserved_words);
+    merge_entries(
+        &mut state.terminal_entries,
+        other.terminal_entries,
+        positions,
+        indexer,
+    );
+    merge_entries(
+        &mut state.nonterminal_entries,
+        other.nonterminal_entries,
+        positions,
+        indexer,
+    );
 }
 
 fn set_positions<V>(

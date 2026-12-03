@@ -1,0 +1,11 @@
+==============================
+An explicitly preferred literal cannot steal a keyword prefix
+==============================
+
+e () for1!
+e()for1?
+e ()	for1!
+
+---
+
+(source (e (group) (kw)) (e (group) (kw)) (e (group) (kw)))

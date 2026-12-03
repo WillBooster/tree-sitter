@@ -953,6 +953,18 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
 
+        let extra_end = Symbol::end_of_nonterminal_extra();
+        let end = Symbol::end();
+        if self.terminal_entries.contains(extra_end) && self.terminal_entries.contains(end) {
+            // The unconditional return also competes at physical EOF. Resolve both sets
+            // there, keeping the ordinary return for positions before EOF.
+            let fallback = self.reduction_infos.get(extra_end).reductions.clone();
+            self.reduction_infos
+                .get_mut(end)
+                .reductions
+                .extend(fallback);
+        }
+
         for (lookahead, entry) in self.terminal_entries.iter_mut() {
             let info = self.reduction_infos.get_mut(lookahead);
             if info.reductions.len() <= 1 {
@@ -1024,6 +1036,7 @@ impl<'a> ParseTableBuilder<'a> {
 
             entry.actions.push(ParseAction::Shift {
                 state: next_state_id,
+                starts_extra: false,
             });
         }
 
@@ -1090,7 +1103,7 @@ impl<'a> ParseTableBuilder<'a> {
         // it doesn't have other successor states. Non-terminal extra rules must have
         // unambiguous endings.
         if is_end_of_non_terminal_extra {
-            if self.terminal_entries.len() > 1 {
+            if self.terminal_entries.len() > 1 + usize::from(self.terminal_entries.contains(end)) {
                 let parent_symbols = item_set
                     .entries
                     .iter()
@@ -1139,7 +1152,10 @@ impl<'a> ParseTableBuilder<'a> {
                 let entry = self
                     .terminal_entries
                     .get_or_insert_with(*terminal, ParseTableEntry::new);
-                let action = reduction.unwrap_or(ParseAction::Shift { state: *state_id });
+                let action = reduction.unwrap_or(ParseAction::Shift {
+                    state: *state_id,
+                    starts_extra: true,
+                });
                 if !entry.actions.contains(&action) {
                     entry.actions.push(action);
                     entry.actions.rotate_right(1);
@@ -1258,13 +1274,12 @@ impl<'a> ParseTableBuilder<'a> {
                         shift_precedence.insert(i, p);
                     }
                 }
-            } else if self
-                .item_set_builder
-                .lookaheads
-                .get(*lookaheads)
-                .contains(conflicting_lookahead)
-                && item.variable_index != u32::MAX
-            {
+            } else if item.variable_index != u32::MAX && {
+                let follows = self.item_set_builder.lookaheads.get(*lookaheads);
+                follows.contains(conflicting_lookahead)
+                    || (conflicting_lookahead.is_eof()
+                        && follows.contains(Symbol::end_of_nonterminal_extra()))
+            } {
                 conflicting_items.insert(item);
             }
         }
