@@ -200,6 +200,17 @@ impl<'a> ProfileCompiler<'a> {
             Self::append_symbols(&mut op, &ids)?;
         }
         for name in opens {
+            let closes = self.scope_ids(&scope.close)?;
+            if self
+                .scope_ids(name)?
+                .iter()
+                .any(|id| *id < self.token_count && closes.contains(id))
+            {
+                return Err(format!(
+                    "name-role scope opener '{name}' and closer '{}' share a token. Choose a distinct opening token or a closing rule",
+                    scope.close
+                ));
+            }
             self.emit(name, &op, 0..self.token_count)?;
         }
         self.emit(&scope.close, &[3, id], 0..self.symbol_count)?;

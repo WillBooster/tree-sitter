@@ -13,7 +13,7 @@ export default grammar({
     ],
     scopes: [
       {open: '{', close: '_block_end'},
-      {open: '|', close: '|'},
+      {open: 'do', close: 'fenced_block'},
       {open: '<', close: '>', transparentIn: ['parameter_group'], nextScope: '{'},
       {open: 'maybe', close: 'end', otherwise: ['otherwise']},
       {
@@ -40,7 +40,7 @@ export default grammar({
     _parameter: $ => field('name', identifier($)),
     block: $ => seq('{', repeat($._item), $._block_end),
     _block_end: () => seq('}', optional('endblock')),
-    fenced_block: $ => seq('|', repeat(choice($.type_binding, $.declaration, $.call)), '|'),
+    fenced_block: $ => seq('|', 'do', repeat($._item), '|'),
     type_binding: $ => seq('type', $._type_binding_item, repeat(seq(',', $._type_binding_item)), ';'),
     _type_binding_item: $ => field('name', identifier($)),
     _value_binding: $ => seq('value', field('name', identifier($)), ';'),
