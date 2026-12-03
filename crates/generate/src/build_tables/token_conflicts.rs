@@ -13,20 +13,23 @@ use crate::{
 };
 
 bitflags! {
-    /// Per-(i,j) token conflict status, packed into a single byte.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    struct TokenConflictStatus: u8 {
+    struct TokenConflictStatus: u16 {
         const MATCHES_PREFIX              = 1 << 0;
         const DOES_MATCH_CONTINUATION     = 1 << 1;
         const DOES_MATCH_VALID_CONT       = 1 << 2;
         const DOES_MATCH_SEPARATORS       = 1 << 3;
         const MATCHES_SAME_STRING         = 1 << 4;
         const MATCHES_DIFFERENT_STRING    = 1 << 5;
+        const WINS_PREFIX_BY_PRECEDENCE   = 1 << 6;
+        const MATCHES_SHARED_VALID_CONT  = 1 << 7;
+        const WINS_SHARED_VALID_CONT     = 1 << 8;
     }
 }
 
 pub struct TokenConflictMap {
     n: usize,
+    word: Option<usize>,
     status_matrix: Vec<TokenConflictStatus>,
     following_tokens: Vec<TokenSet>,
     starting_chars_by_index: Vec<CharacterSet>,
@@ -34,9 +37,9 @@ pub struct TokenConflictMap {
     following_chars_by_index: Vec<CharacterSet>,
     /// Per-row bitsets for fast batch conflict checks.
     /// Row `i` spans `[i * row_words .. (i+1) * row_words]`.
-    /// Bit `j` is set iff [`does_conflict(i, j)`](Self::does_conflict) || [`does_match_prefix(i, j)`](Self::does_match_prefix).
+    /// Includes lexical conflicts, prefixes, and shared continuations by the word token.
     pub(crate) conflict_or_prefix_bits: Vec<u64>,
-    /// Bit `j` is set iff [`does_overlap(i, j)`](Self::does_overlap) || [`does_overlap(j, i)`](Self::does_overlap).
+    /// Includes overlaps and shared word continuations in either direction.
     pub(crate) overlap_either_bits: Vec<u64>,
     pub(crate) row_words: usize,
 }
@@ -66,7 +69,11 @@ impl TokenConflictMap {
     /// This analyzes the possible kinds of overlap between each pair of tokens and stores
     /// them in a matrix.
     #[must_use]
-    pub fn new(grammar: &LexicalGrammar, following_tokens: Vec<TokenSet>) -> Self {
+    pub fn new(
+        grammar: &LexicalGrammar,
+        following_tokens: Vec<TokenSet>,
+        word: Option<usize>,
+    ) -> Self {
         let mut cursor = NfaCursor::new(&grammar.nfa, Vec::new());
         let (starting_chars, nullable_tokens) = get_token_starts(&mut cursor, grammar);
         let following_chars = get_following_chars(&starting_chars, &following_tokens);
@@ -129,11 +136,19 @@ impl TokenConflictMap {
             let row_base = i * row_words;
             for j in 0..n {
                 let entry_ij = status_matrix[matrix_index(n, i, j)];
-                if entry_ij.intersects(conflict_mask) {
+                let shared_word_ij = word == Some(i)
+                    && entry_ij.contains(TokenConflictStatus::MATCHES_SHARED_VALID_CONT);
+                if entry_ij.intersects(conflict_mask) || shared_word_ij {
                     conflict_or_prefix_bits[row_base + j / 64] |= 1u64 << (j % 64);
                 }
                 let entry_ji = status_matrix[matrix_index(n, j, i)];
-                if entry_ij.intersects(overlap_mask) || entry_ji.intersects(overlap_mask) {
+                let shared_word_ji = word == Some(j)
+                    && entry_ji.contains(TokenConflictStatus::MATCHES_SHARED_VALID_CONT);
+                if entry_ij.intersects(overlap_mask)
+                    || entry_ji.intersects(overlap_mask)
+                    || shared_word_ij
+                    || shared_word_ji
+                {
                     overlap_either_bits[row_base + j / 64] |= 1u64 << (j % 64);
                 }
             }
@@ -141,6 +156,7 @@ impl TokenConflictMap {
 
         Self {
             n,
+            word,
             status_matrix,
             following_tokens,
             starting_chars_by_index: starting_chars,
@@ -157,7 +173,13 @@ impl TokenConflictMap {
     pub fn has_same_conflict_status(&self, a: usize, b: usize, other: usize) -> bool {
         let left = &self.status_matrix[matrix_index(self.n, a, other)];
         let right = &self.status_matrix[matrix_index(self.n, b, other)];
-        left == right
+        (*left ^ *right)
+            .difference(
+                TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE
+                    | TokenConflictStatus::MATCHES_SHARED_VALID_CONT
+                    | TokenConflictStatus::WINS_SHARED_VALID_CONT,
+            )
+            .is_empty()
     }
 
     /// Does token `i` match any strings that token `j` does *not* match?
@@ -198,12 +220,30 @@ impl TokenConflictMap {
     }
 
     #[must_use]
+    pub fn wins_prefix_by_precedence(&self, shorter: usize, longer: usize) -> bool {
+        self.status_matrix[matrix_index(self.n, shorter, longer)]
+            .contains(TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE)
+    }
+
+    pub fn matches_shared_valid_continuation(&self, longer: usize, shorter: usize) -> bool {
+        self.status_matrix[matrix_index(self.n, longer, shorter)]
+            .contains(TokenConflictStatus::MATCHES_SHARED_VALID_CONT)
+    }
+
+    pub fn wins_shared_valid_continuation(&self, longer: usize, shorter: usize) -> bool {
+        self.status_matrix[matrix_index(self.n, longer, shorter)]
+            .contains(TokenConflictStatus::WINS_SHARED_VALID_CONT)
+    }
+
+    #[must_use]
     pub fn does_match_shorter_or_longer(&self, i: usize, j: usize) -> bool {
         let entry = self.status_matrix[matrix_index(self.n, i, j)];
         let reverse_entry = self.status_matrix[matrix_index(self.n, j, i)];
-        entry.intersects(
+        (entry.intersects(
             TokenConflictStatus::DOES_MATCH_VALID_CONT | TokenConflictStatus::DOES_MATCH_SEPARATORS,
-        ) && !reverse_entry.contains(TokenConflictStatus::DOES_MATCH_SEPARATORS)
+        ) || (self.word == Some(i)
+            && entry.contains(TokenConflictStatus::MATCHES_SHARED_VALID_CONT)))
+            && !reverse_entry.contains(TokenConflictStatus::DOES_MATCH_SEPARATORS)
     }
 
     #[inline]
@@ -474,11 +514,8 @@ fn compute_conflict_status(
 
         // Examine each possible transition from this state to detect substring conflicts.
         for transition in cursor.transitions() {
-            let mut can_advance = true;
-
-            // If there is already a completed token in this state, then determine
-            // if the next state can also match the completed token. If so, then
-            // this is *not* a conflict.
+            // Shared transitions can still change the winner or consume part of
+            // the completed token's valid follow input.
             if let Some((completed_id, completed_precedence)) = completion {
                 let mut advanced_id = None;
                 let mut successor_contains_completed_id = false;
@@ -491,14 +528,24 @@ fn compute_conflict_status(
                     prev_var = Some(var_id);
                     if var_id == completed_id {
                         successor_contains_completed_id = true;
-                        break;
+                    } else {
+                        advanced_id = Some(var_id);
                     }
-                    advanced_id = Some(var_id);
                 }
 
                 // Determine which action is preferred: matching the already complete
                 // token, or continuing on to try and match the other longer token.
-                if let (Some(advanced_id), false) = (advanced_id, successor_contains_completed_id) {
+                if advanced_id.is_some() && transition.precedence < completed_precedence {
+                    let prefix = if completed_id == i {
+                        &mut result.0
+                    } else {
+                        &mut result.1
+                    };
+                    prefix.insert(
+                        TokenConflictStatus::MATCHES_PREFIX
+                            | TokenConflictStatus::WINS_PREFIX_BY_PRECEDENCE,
+                    );
+                } else if let Some(advanced_id) = advanced_id {
                     if TokenConflictMap::prefer_transition(
                         grammar,
                         &transition,
@@ -506,34 +553,43 @@ fn compute_conflict_status(
                         completed_precedence,
                         within_separator.unwrap_or(false),
                     ) {
-                        can_advance = true;
-                        if advanced_id == i {
-                            result
-                                .0
-                                .insert(TokenConflictStatus::DOES_MATCH_CONTINUATION);
-                            if transition.characters.does_intersect(&following_chars[j]) {
-                                result.0.insert(TokenConflictStatus::DOES_MATCH_VALID_CONT);
-                            }
+                        let continuation = if advanced_id == i {
+                            &mut result.0
                         } else {
-                            result
-                                .1
-                                .insert(TokenConflictStatus::DOES_MATCH_CONTINUATION);
-                            if transition.characters.does_intersect(&following_chars[i]) {
-                                result.1.insert(TokenConflictStatus::DOES_MATCH_VALID_CONT);
-                            }
-                        }
-                    } else if completed_id == i {
-                        result.0.insert(TokenConflictStatus::MATCHES_PREFIX);
-                    } else {
-                        result.1.insert(TokenConflictStatus::MATCHES_PREFIX);
+                            &mut result.1
+                        };
+                        let meets_follow = transition
+                            .characters
+                            .does_intersect(&following_chars[completed_id]);
+                        continuation.insert(
+                            match (successor_contains_completed_id, meets_follow) {
+                                (true, true) if transition.precedence > completed_precedence => {
+                                    TokenConflictStatus::MATCHES_SHARED_VALID_CONT
+                                        | TokenConflictStatus::WINS_SHARED_VALID_CONT
+                                }
+                                (true, true) => TokenConflictStatus::MATCHES_SHARED_VALID_CONT,
+                                (true, false) => TokenConflictStatus::empty(),
+                                (false, true) => {
+                                    TokenConflictStatus::DOES_MATCH_CONTINUATION
+                                        | TokenConflictStatus::DOES_MATCH_VALID_CONT
+                                }
+                                (false, false) => TokenConflictStatus::DOES_MATCH_CONTINUATION,
+                            },
+                        );
+                    } else if !successor_contains_completed_id {
+                        let prefix = if completed_id == i {
+                            &mut result.0
+                        } else {
+                            &mut result.1
+                        };
+                        prefix.insert(TokenConflictStatus::MATCHES_PREFIX);
                     }
                 }
             }
 
-            if can_advance
-                && scratch
-                    .visited_state_sets
-                    .insert(hash_state_set(&transition.states))
+            if scratch
+                .visited_state_sets
+                .insert(hash_state_set(&transition.states))
             {
                 scratch.state_set_queue.push(transition.states);
             }
@@ -586,7 +642,7 @@ mod tests {
         ];
         let grammar = expand_tokens(&mut pool, &vars, &[]).unwrap();
 
-        let token_map = TokenConflictMap::new(&grammar, Vec::new());
+        let token_map = TokenConflictMap::new(&grammar, Vec::new(), None);
 
         assert_eq!(
             token_map.starting_chars_by_index[0],
@@ -648,6 +704,7 @@ mod tests {
                     .copied()
                     .collect(),
             ],
+            Some(var("identifier")),
         );
 
         // Given the string "in", the `in` token is preferrred over the `identifier` token
@@ -696,7 +753,7 @@ mod tests {
 
         let var = |name| index_of_var(&pool, &grammar, name);
 
-        let token_map = TokenConflictMap::new(&grammar, vec![TokenSet::new(); 4]);
+        let token_map = TokenConflictMap::new(&grammar, vec![TokenSet::new(); 4], None);
 
         assert!(token_map.does_conflict(var("newline"), var("x")));
         assert!(!token_map.does_conflict(var("x"), var("newline")));
@@ -735,7 +792,7 @@ mod tests {
 
         let var = |name| index_of_var(&pool, &grammar, name);
 
-        let token_map = TokenConflictMap::new(&grammar, vec![TokenSet::new(); 4]);
+        let token_map = TokenConflictMap::new(&grammar, vec![TokenSet::new(); 4], None);
 
         assert!(token_map.does_match_shorter_or_longer(var("anything"), var("x")));
         assert!(!token_map.does_match_shorter_or_longer(var("x"), var("anything")));

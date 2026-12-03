@@ -1,0 +1,20 @@
+module.exports = grammar({
+  name: 'keyword_word_boundary',
+  word: $ => $.identifier,
+  reserved: { global: _ => [], empty: _ => [] },
+  rules: {
+    source: $ => repeat(choice($.a, $.b, $.c, $.e)),
+    a: $ => seq('a', $.group, choice($.label, $.alternate)),
+    b: $ => seq('b', choice('if', $.fallback)),
+    fallback: _ => token.nonkeyword(/if|ix/),
+    c: $ => seq('c', $.group, $.raw, ':'),
+    e: $ => seq('e', $.group, $.kw, $.suffix),
+    suffix: _ => /[xy][!?]/,
+    kw: _ => token(prec(0, 'for')),
+    alternate: _ => /#|@/,
+    identifier: _ => /[A-Za-z][A-Za-z0-9]*/,
+    raw: _ => token(prec(0, /ix|@/)),
+    label: $ => reserved('empty', $.identifier),
+    group: _ => seq('(', ')'),
+  },
+});

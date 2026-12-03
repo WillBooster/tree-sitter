@@ -445,7 +445,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                             stack.push((
                                 index,
                                 &result.first_sets[&next_step.symbol()],
-                                result.reserved_first_sets[&next_step.symbol()],
+                                result.reserved_first_set_for_step(*next_step),
                                 Propagation::None,
                             ));
                         }
@@ -642,7 +642,7 @@ impl<'a> ParseItemSetBuilder<'a> {
                     {
                         tokens = self.lookaheads.insert(tokens, Symbol::end());
                     }
-                    (tokens, self.reserved_first_sets[&next_step.symbol()])
+                    (tokens, self.reserved_first_set_for_step(*next_step))
                 } else {
                     (entry.lookaheads, entry.following_reserved_word_set)
                 };
@@ -659,6 +659,24 @@ impl<'a> ParseItemSetBuilder<'a> {
                 .get_or_insert_with(|| (LookaheadSetPool::EMPTY, ReservedWordSetId::default()));
             context.0 = self.lookaheads.union(context.0, following_tokens);
             context.1 = context.1.max(following_reserved_tokens);
+        }
+    }
+
+    fn reserved_first_set_for_step(&self, step: ProductionStep) -> ReservedWordSetId {
+        let symbol = step.symbol();
+        if !self
+            .syntax_grammar
+            .word_token
+            .is_some_and(|word| self.first_set(symbol).contains(word))
+        {
+            return ReservedWordSetId::default();
+        }
+        // A shift of the word inside a nonterminal uses the reservation of the word's own step,
+        // so the enclosing step's reservation must not leak into the lookahead of a reduction.
+        if symbol.is_non_terminal() {
+            self.reserved_first_sets[&symbol]
+        } else {
+            ReservedWordSetId(u32::from(step.reserved))
         }
     }
 

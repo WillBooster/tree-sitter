@@ -21,7 +21,7 @@ use self::{
     coincident_tokens::CoincidentTokenIndex,
     item::ItemKeyMap,
     item_set_builder::ParseItemSetBuilder,
-    minimize_parse_table::minimize_parse_table,
+    minimize_parse_table::{KeywordMergeConstraints, minimize_parse_table},
     token_conflicts::TokenConflictMap,
 };
 use crate::{
@@ -100,6 +100,7 @@ impl SymbolIndexer {
     reason = "all parameters are required for table building"
 )]
 // code-gauge-allow functionParameterCount -- table builder entry point takes separated grammar components
+// code-gauge-allow functionNcss -- prepares the parse table and applies the same keyword classification to its lexer
 pub fn build_tables(
     syntax_grammar: &SyntaxGrammar,
     lexical_grammar: &LexicalGrammar,
@@ -123,7 +124,11 @@ pub fn build_tables(
         str_pool,
         diagnostics,
     )?;
-    let token_conflict_map = TokenConflictMap::new(lexical_grammar, following_tokens);
+    let token_conflict_map = TokenConflictMap::new(
+        lexical_grammar,
+        following_tokens,
+        syntax_grammar.word_token.and_then(Symbol::terminal_index),
+    );
     let coincident_token_index =
         CoincidentTokenIndex::new(&parse_table, lexical_grammar, syntax_grammar.word_token);
     let (keywords, unsafe_keyword_pairs, immediate_keywords) = identify_keywords(
@@ -134,11 +139,7 @@ pub fn build_tables(
         &coincident_token_index,
         str_pool,
     );
-    // The parse table does not treat as a keyword a token whose replacement by the word token is
-    // left to each lexer state because of a lexical conflict. The minimizer exempts a keyword and
-    // the word token from its lexical conflict check, so counting such a token would merge states
-    // that differ only in it. That changes the order of the stack versions of an ambiguous
-    // grammar, and with it the tree chosen among equivalent readings of valid input.
+    // Recovery must account for tokens whose replacement by the word token varies by lexer state.
     let mut conflict_free_keywords = keywords.clone();
     for (keyword, _) in &unsafe_keyword_pairs {
         conflict_free_keywords.remove(*keyword);
@@ -153,13 +154,35 @@ pub fn build_tables(
         str_pool,
     );
     populate_used_symbols(&mut parse_table, syntax_grammar, lexical_grammar);
+    let always_substituted_keywords = if syntax_grammar.word_token.is_some_and(|word| {
+        word.is_terminal() && !lexical_grammar.variables[word.index as usize].is_immediate
+    }) && !unsafe_keyword_pairs
+        .iter()
+        .any(|&(_, other)| lexical_grammar.variables[other.index as usize].is_nonkeyword)
+    {
+        for keyword in immediate_keywords.iter() {
+            conflict_free_keywords.remove(keyword);
+        }
+        conflict_free_keywords
+    } else {
+        TokenSet::new()
+    };
+    let keyword_constraints = KeywordMergeConstraints {
+        always_substituted: always_substituted_keywords,
+        substituted_keywords: &keywords,
+        context_dependent: unsafe_keyword_pairs
+            .iter()
+            .map(|&(keyword, _)| keyword)
+            .chain(immediate_keywords.iter())
+            .collect(),
+    };
     minimize_parse_table(
         &mut parse_table,
         syntax_grammar,
         lexical_grammar,
         simple_aliases,
         &token_conflict_map,
-        &conflict_free_keywords,
+        &keyword_constraints,
         str_pool,
         optimizations,
     );

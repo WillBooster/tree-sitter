@@ -1,0 +1,12 @@
+======================================
+An immediate reserved keyword leaves longer identifiers intact
+======================================
+
+a ()if1
+c ()if1
+
+---
+
+(source
+  (a (value) (label (identifier)))
+  (c (value) (keyword) (digits)))

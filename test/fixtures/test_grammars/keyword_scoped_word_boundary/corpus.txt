@@ -1,0 +1,16 @@
+==============================
+Scoped keyword reservations apply to reduction lookahead
+==============================
+
+a () for
+a()label
+e () for x!
+c () for!:
+
+---
+
+(source
+  (ERROR (group) (keyword))
+  (label (group) (identifier))
+  (keyword_value (group) (keyword) (suffix))
+  (raw_value (group) (raw)))
