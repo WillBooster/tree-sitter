@@ -1,0 +1,31 @@
+==================
+Conditional parameter prefixes and optional final parameters
+==================
+(#if flag, #elif nested, #else #if other, #endif #endif value #if ,last #endif)
+---
+(source
+  (parameters
+    (parameters_conditional (value) (value) (parameters_conditional (value)))
+    (value)
+    (parameters_conditional (value))))
+
+==================
+Conditional enumerators with a trailing separator in one arm
+==================
+{head, #if left, #else right #endif}
+---
+(source (enumerators (value) (enumerators_conditional (value) (value))))
+
+==================
+Missing implicit arm leaves a leading separator
+==================
+(#if a #endif , b)
+---
+(source (parameters (parameters_conditional (value))) (ERROR (value)))
+
+==================
+Variadic final parameter in one arm
+==================
+(a, #if ... #else b #endif)
+---
+(source (parameters (value) (parameters_conditional (value))))

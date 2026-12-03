@@ -35,6 +35,7 @@ pub enum PrecedenceEntry {
 #[derive(Default)]
 pub struct InputGrammar {
     pub pool: RulePool,
+    pub case_insensitive_keywords: bool,
     pub name: StrId,
     pub variables: Vec<Variable>,
     pub external_roots: Vec<RuleId>,

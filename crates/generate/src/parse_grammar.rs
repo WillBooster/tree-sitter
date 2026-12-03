@@ -96,6 +96,8 @@ enum PrecedenceValueJSON {
 #[derive(Deserialize)]
 pub struct GrammarJSON {
     pub name: String,
+    #[serde(default)]
+    case_insensitive_keywords: bool,
     rules: Map<String, Value>,
     #[serde(default)]
     precedences: Vec<Vec<RuleJSON>>,
@@ -312,6 +314,7 @@ pub(crate) fn parse_grammar(
     let name = pool.intern(&grammar_json.name);
 
     let grammar = InputGrammar {
+        case_insensitive_keywords: grammar_json.case_insensitive_keywords,
         pool,
         name,
         variables,

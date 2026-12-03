@@ -57,6 +57,105 @@ function choice(...elements) {
   };
 }
 
+function conditionalList(name, options) {
+  return new ConditionalList(name, options).rules();
+}
+
+const LIST_ITEM = 1;
+const LIST_SEPARATOR = 2;
+const LIST_END = 4;
+
+class ConditionalList {
+  constructor(name, options) {
+    this.name = name;
+    this.options = options;
+    this.start = options.allowEmpty ? LIST_ITEM | LIST_END : LIST_ITEM;
+    this.afterItem = LIST_SEPARATOR | LIST_END;
+    this.afterSeparator = options.trailingSeparator ? LIST_ITEM | LIST_END : LIST_ITEM;
+    this.branchName = sym(options.branchName ?? name + '_conditional');
+    this.reachable = new Map([...this.exits(this.start)].map(from => [from, this.exits(from)]));
+  }
+
+  rules() {
+    const accepted = [...this.reachable.get(this.start)].filter(state => state & LIST_END);
+    const rules = { [this.name]: () => choice(...accepted.map(to => this.path(this.start, to))) };
+    for (const [from, exits] of this.reachable) {
+      for (const to of exits) {
+        rules[this.path(from, to).name] = () => this.steps(from, to);
+        const openings = [];
+        for (const joined of exits) {
+          const tails = this.alternatives(from, joined, to);
+          if (!tails.length) continue;
+          const tail = this.symbol('arms', from, joined, to);
+          rules[tail.name] = () => choice(...tails);
+          openings.push(seq(this.options.open, this.arm(from, joined), tail));
+        }
+        rules[this.symbol('branch', from, to).name] = () => choice(...openings);
+      }
+    }
+    return rules;
+  }
+
+  // Intersect the legal next tokens across arms, including the identity
+  // transition contributed by an omitted else arm.
+  exits(entry) {
+    const exits = new Set([entry]);
+    for (const state of exits) {
+      if (state & LIST_ITEM) {
+        exits.add(this.afterItem);
+        if (this.options.finalItem !== undefined) exits.add(LIST_END);
+      }
+      if (state & LIST_SEPARATOR) exits.add(this.afterSeparator);
+      for (const other of exits) {
+        if (state & other) exits.add(state & other);
+      }
+    }
+    return exits;
+  }
+
+  steps(from, to) {
+    const steps = [];
+    for (const before of this.reachable.get(from)) {
+      const previous = this.arm(from, before);
+      if ((before & LIST_ITEM) && to === this.afterItem) steps.push(seq(previous, this.options.item));
+      if ((before & LIST_ITEM) && to === LIST_END && this.options.finalItem !== undefined) {
+        steps.push(seq(previous, this.options.finalItem));
+      }
+      if ((before & LIST_SEPARATOR) && to === this.afterSeparator) steps.push(seq(previous, this.options.separator));
+      if (this.reachable.get(before).has(to)) {
+        steps.push(seq(previous, alias(this.symbol('branch', before, to), this.branchName)));
+      }
+    }
+    return choice(...steps);
+  }
+
+  alternatives(from, joined, to) {
+    const tails = [];
+    if ((joined & from) === to) tails.push(this.options.close);
+    for (const end of this.reachable.get(from)) {
+      const common = joined & end;
+      if (common === to) tails.push(seq(this.options.else, this.arm(from, end), this.options.close));
+      if (this.options.elif !== undefined && (common & to) === to) {
+        tails.push(seq(this.options.elif, this.arm(from, end), this.symbol('arms', from, common, to)));
+      }
+    }
+    return tails;
+  }
+
+  arm(from, to) {
+    const path = this.path(from, to);
+    return from === to ? optional(path) : path;
+  }
+
+  path(from, to) {
+    return this.symbol('path', from, to);
+  }
+
+  symbol(role, ...states) {
+    return sym('_' + [this.name, role, ...states].join('_'));
+  }
+}
+
 function optional(value) {
   checkArguments(arguments, arguments.length, optional, 'optional');
   return choice(value, blank());
@@ -310,6 +409,11 @@ function grammar(baseGrammar, options) {
     }
   }
 
+  const caseInsensitiveKeywords = options.caseInsensitiveKeywords ?? baseGrammar.case_insensitive_keywords;
+  if (caseInsensitiveKeywords !== undefined && typeof caseInsensitiveKeywords !== "boolean") {
+    throw new Error("Grammar's 'caseInsensitiveKeywords' property must be a boolean.");
+  }
+
   const ruleBuilder = RuleBuilder(ruleMap);
 
   const name = options.name;
@@ -499,6 +603,7 @@ function grammar(baseGrammar, options) {
     grammar: {
       name,
       inherits,
+      case_insensitive_keywords: caseInsensitiveKeywords,
       word,
       rules,
       extras,
@@ -577,6 +682,7 @@ globalThis.alias = alias;
 globalThis.blank = blank;
 globalThis.eof = eof;
 globalThis.choice = choice;
+globalThis.conditionalList = conditionalList;
 globalThis.optional = optional;
 globalThis.prec = prec;
 globalThis.repeat = repeat;

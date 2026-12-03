@@ -13,10 +13,10 @@ static inline TSLexKeywordResult ts_lex_lookup_keyword_fast(
   LexKeywordProgress *prog
 );
 TS_FORCE_INLINE TSLexKeywordResult ts_lex_lookup_keyword_ascii(
-  const TSLexTableView *v, const uint8_t *bytes, uint32_t byte_len, bool utf16, bool wide_base,
+  const TSLexTableView *v, const uint8_t *bytes, uint32_t byte_len, TSInputEncoding encoding, bool wide_base,
   LexKeywordProgress *prog
 );
-static inline uint16_t ts_lex_read_keyword_unit(const uint8_t *bytes, uint32_t idx, bool utf16);
+static inline uint16_t ts_lex_read_keyword_unit(const uint8_t *bytes, uint32_t idx, TSInputEncoding encoding);
 static TS_NOINLINE TSLexKeywordResult ts_lex_lookup_keyword_from(
   const TSLexTableView *v, const uint8_t *bytes, uint32_t byte_len, TSInputEncoding encoding,
   LexKeywordProgress prog
@@ -41,10 +41,8 @@ TSLexKeywordResult wb_ts_lexer_lookup_keyword(
     ? &self->kw_lex_cache
     : wb_ts_lex_select_view_cold(self, table);
   LexKeywordProgress prog = {0, 0, false};
-  if (TS_LIKELY(encoding != TSInputEncodingUTF16BE)) {
-    TSLexKeywordResult res = ts_lex_lookup_keyword_fast(v, bytes, byte_len, encoding, &prog);
-    if (TS_LIKELY(prog.offset == byte_len || res.handled || prog.offset == UINT32_MAX)) return res;
-  }
+  TSLexKeywordResult res = ts_lex_lookup_keyword_fast(v, bytes, byte_len, encoding, &prog);
+  if (TS_LIKELY(prog.offset == byte_len || res.handled || prog.offset == UINT32_MAX)) return res;
   return ts_lex_lookup_keyword_from(
     v, bytes + prog.offset, byte_len - prog.offset, encoding, prog
   );
@@ -65,31 +63,33 @@ static inline TSLexKeywordResult ts_lex_lookup_keyword_fast(
   TSInputEncoding encoding,
   LexKeywordProgress *prog
 ) {
-  bool utf16 = encoding == TSInputEncodingUTF16LE;
-  if (TS_LIKELY(!v->wide_base)) {
-    return TS_LIKELY(!utf16)
-      ? ts_lex_lookup_keyword_ascii(v, bytes, byte_len, false, false, prog)
-      : ts_lex_lookup_keyword_ascii(v, bytes, byte_len, true, false, prog);
+  if (TS_LIKELY(encoding == TSInputEncodingUTF8)) {
+    return v->wide_base
+      ? ts_lex_lookup_keyword_ascii(v, bytes, byte_len, TSInputEncodingUTF8, true, prog)
+      : ts_lex_lookup_keyword_ascii(v, bytes, byte_len, TSInputEncodingUTF8, false, prog);
   }
-  return utf16
-    ? ts_lex_lookup_keyword_ascii(v, bytes, byte_len, true, true, prog)
-    : ts_lex_lookup_keyword_ascii(v, bytes, byte_len, false, true, prog);
+  if (encoding == TSInputEncodingUTF16LE) {
+    return v->wide_base
+      ? ts_lex_lookup_keyword_ascii(v, bytes, byte_len, TSInputEncodingUTF16LE, true, prog)
+      : ts_lex_lookup_keyword_ascii(v, bytes, byte_len, TSInputEncodingUTF16LE, false, prog);
+  }
+  return ts_lex_lookup_keyword_ascii(v, bytes, byte_len, TSInputEncodingUTF16BE, v->wide_base, prog);
 }
 
 TS_FORCE_INLINE TSLexKeywordResult ts_lex_lookup_keyword_ascii(
   const TSLexTableView *v,
   const uint8_t *bytes,
   uint32_t byte_len,
-  bool utf16,
+  TSInputEncoding encoding,
   bool wide_base,
   LexKeywordProgress *prog
 ) {
-  uint32_t stride = utf16 ? 2u : 1u;
+  uint32_t stride = encoding == TSInputEncodingUTF8 ? 1u : 2u;
   uint32_t idx = 0;
   uint16_t state = 0;
   bool kw = false;
-  while (idx + stride <= byte_len) {
-    uint16_t u = ts_lex_read_keyword_unit(bytes, idx, utf16);
+  while (byte_len - idx >= stride) {
+    uint16_t u = ts_lex_read_keyword_unit(bytes, idx, encoding);
     if (TS_UNLIKELY(u >= 0x80u)) {
       *prog = (LexKeywordProgress){idx, state, kw};
       return (TSLexKeywordResult){0, false, false};
@@ -112,10 +112,10 @@ TS_FORCE_INLINE TSLexKeywordResult ts_lex_lookup_keyword_ascii(
     : (TSLexKeywordResult){0, false, false};
 }
 
-static inline uint16_t ts_lex_read_keyword_unit(const uint8_t *bytes, uint32_t idx, bool utf16) {
-  return utf16
-    ? (uint16_t)((uint16_t)bytes[idx] | ((uint16_t)bytes[idx + 1u] << 8))
-    : bytes[idx];
+static inline uint16_t ts_lex_read_keyword_unit(const uint8_t *bytes, uint32_t idx, TSInputEncoding encoding) {
+  if (encoding == TSInputEncodingUTF8) return bytes[idx];
+  uint32_t high = encoding == TSInputEncodingUTF16BE ? 0u : 1u;
+  return (uint16_t)(bytes[idx + (1u - high)] | ((uint16_t)bytes[idx + high] << 8));
 }
 
 static TS_NOINLINE TSLexKeywordResult ts_lex_lookup_keyword_from(

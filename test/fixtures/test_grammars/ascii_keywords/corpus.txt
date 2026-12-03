@@ -1,0 +1,11 @@
+==================
+Mixed case keywords, contextual names and Unicode identifiers
+==================
+sElEcT kEy.SeLeCt;
+SELECT ſelect.Key;
+select keyhole.key;
+---
+(source
+  (identifier)
+  (identifier) (identifier)
+  (identifier) (identifier))
