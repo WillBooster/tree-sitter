@@ -27,9 +27,8 @@ struct Binding {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scope {
     open: SymbolNames,
-    close: String,
-    #[serde(default)]
-    open_in: Vec<String>,
+    close: Option<String>,
+    owner: Option<String>,
     #[serde(default)]
     reset: Vec<String>,
     #[serde(default)]
@@ -192,7 +191,8 @@ impl<'a> ProfileCompiler<'a> {
         if scope.destination.is_none() && !scope.next_scope_in.is_empty() {
             return Err("nextScopeIn requires a destination scope".into());
         }
-        for contexts in [&scope.open_in, &scope.transparent_in, &scope.next_scope_in] {
+        self.emit_scope_end(scope, id, &mut op)?;
+        for contexts in [&scope.transparent_in, &scope.next_scope_in] {
             let ids = self.nonterminal_ids(contexts)?;
             if !contexts.is_empty() && ids.is_empty() {
                 return Err("scope context must name a rule".into());
@@ -202,12 +202,30 @@ impl<'a> ProfileCompiler<'a> {
         for name in opens {
             self.emit(name, &op, 0..self.token_count)?;
         }
-        self.emit(&scope.close, &[3, id], 0..self.symbol_count)?;
         self.emit_scope_handoff(scope, id, destination)?;
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
                 self.emit(name, &[code, id], 0..self.token_count)?;
             }
+        }
+        Ok(())
+    }
+
+    fn emit_scope_end(&mut self, scope: &Scope, id: u16, op: &mut Vec<u16>) -> Result<(), String> {
+        match (&scope.close, &scope.owner) {
+            (Some(close), None) => {
+                op.push(0);
+                self.emit(close, &[3, id], 0..self.symbol_count)?;
+            }
+            (None, Some(owner)) => {
+                let rules = self.rule_ids(owner)?.to_vec();
+                op.push(word(rules.len())?);
+                for rule in rules {
+                    op.push(word(rule)?);
+                    self.events[rule].extend_from_slice(&[3, id]);
+                }
+            }
+            _ => return Err("a name-role scope must specify exactly one of close or owner".into()),
         }
         Ok(())
     }
