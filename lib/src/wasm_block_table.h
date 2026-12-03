@@ -10,23 +10,27 @@ typedef struct {
   uint64_t checked[(UINT16_MAX + 1u) / 64];
 } BlockActions;
 
+static bool valid_block_action(const BlockActions *actions, uint32_t word) {
+  const TSLanguage *language = actions->language;
+  if (ts_packed_parse_action_is_reduce(word)) {
+    uint32_t record = (word & TS_PARSE_ACTION_MASK) >> actions->layout.record_shift;
+    if (record >= actions->words || actions->words - record < 2) return false;
+  }
+  TSParseAction action = ts_language_parse_action(language, actions->layout, word);
+  if (action.type > TSParseActionTypeReduceExtra) return false;
+  if (action.type == TSParseActionTypeShift && action.shift.state >= language->state_count) return false;
+  if (ts_parse_action_is_reduce(&action) &&
+      (action.reduce.symbol >= language->symbol_count || action.reduce.production_id >= language->production_id_count)) return false;
+  return true;
+}
+
 static bool valid_block_action_list(const BlockActions *actions, uint32_t offset) {
   if (offset >= actions->words) return false;
-  const TSLanguage *language = actions->language;
-  const uint32_t *list = language->parse_actions + offset;
+  const uint32_t *list = actions->language->parse_actions + offset;
   uint32_t count = list[0] >> TS_PARSE_ACTION_COUNT_SHIFT;
   if (count > actions->words - offset) return false;
   for (uint32_t i = 0; i < count; i++) {
-    uint32_t word = list[i];
-    if (ts_packed_parse_action_is_reduce(word)) {
-      uint32_t record = (word & TS_PARSE_ACTION_MASK) >> actions->layout.record_shift;
-      if (record >= actions->words || actions->words - record < 2) return false;
-    }
-    TSParseAction action = ts_language_parse_action(language, actions->layout, word);
-    if (action.type > TSParseActionTypeReduceExtra) return false;
-    if (action.type == TSParseActionTypeShift && action.shift.state >= language->state_count) return false;
-    if (ts_parse_action_is_reduce(&action) &&
-        (action.reduce.symbol >= language->symbol_count || action.reduce.production_id >= language->production_id_count)) return false;
+    if (!valid_block_action(actions, list[i])) return false;
   }
   return true;
 }
@@ -72,12 +76,25 @@ static bool valid_block_rows(
     if (count > (words - offset) / (1u + wide)) return false;
     end = offset + (size_t)count * (1u + wide);
     if (levels == 1 && actions) {
-      if (wide) return false;
-      return valid_terminal_cells(actions, table + offset, (size_t)count);
+      return !wide && valid_terminal_cells(actions, table + offset, (size_t)count);
     }
     max_id = max_block_id(table + offset, (size_t)count, wide != 0, levels == 1);
   }
   return max_id <= max_cell;
+}
+
+static bool valid_block_lookaheads(const uint16_t *sets, size_t words, size_t states, uint32_t columns) {
+  if (!columns || !states || states > words) return false;
+  size_t width = (columns + 15) / 16;
+  size_t count = (size_t)max_block_id(sets, states, false, false) + 1;
+  if (count > (words - states) / width) return false;
+  unsigned bits = columns % 16;
+  if (bits) {
+    for (size_t i = 0; i < count; i++) {
+      if (sets[states + (i + 1) * width - 1] >> bits) return false;
+    }
+  }
+  return true;
 }
 
 static bool valid_block_tables(const TSLanguage *language, size_t bytes, size_t action_bytes) {
@@ -95,13 +112,15 @@ static bool valid_block_tables(const TSLanguage *language, size_t bytes, size_t 
     }
   }
   size_t words = bytes / sizeof(uint16_t);
-  if (words < 2) return false;
+  if (words < 4) return false;
   const uint16_t *table = language->small_parse_table;
   size_t split = ts_language__small_offset(table);
-  return split >= 2 && split < words &&
-    valid_block_rows(table + 2, split - 2, language->token_count,
+  size_t sets = ts_language__small_offset(table + 2);
+  return split >= 4 && split < sets && sets <= words &&
+    valid_block_lookaheads(table + sets, words - sets, language->state_count - language->large_state_count, language->token_count) &&
+    valid_block_rows(table + 4, split - 4, language->token_count,
       language->state_count - language->large_state_count, UINT16_MAX, &actions) &&
-    valid_block_rows(table + split, words - split, language->symbol_count - language->token_count,
+    valid_block_rows(table + split, sets - split, language->symbol_count - language->token_count,
       language->state_count, language->state_count - 1, NULL);
 }
 

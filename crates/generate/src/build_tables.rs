@@ -667,12 +667,12 @@ fn mark_fragile_tokens(parse_table: &mut ParseTable, token_conflict_map: &TokenC
     }
 }
 
-// code-gauge-allow functionCognitiveComplexity -- aggregates state indices per symbol and logs diagnostic item sets
 struct ReportedState {
     core_id: u32,
     item_sets: Vec<u32>,
 }
 
+// code-gauge-allow functionCognitiveComplexity -- aggregates state indices per symbol and logs diagnostic item sets
 // code-gauge-allow functionNcss -- aggregates state indices per symbol and logs diagnostic item sets
 fn report_state_info<'a>(
     syntax_grammar: &SyntaxGrammar,

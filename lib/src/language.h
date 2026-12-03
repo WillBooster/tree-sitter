@@ -10,8 +10,8 @@ extern "C" {
 
 #define ts_builtin_sym_error_repeat (ts_builtin_sym_error - 1)
 
-// In block ABIs the first two words of `small_parse_table` locate the goto blocks. Terminal blocks follow
-// these two words. The sparse layout below applies to the other ABIs.
+// In block ABIs two 32-bit offsets locate the goto blocks and lookahead sets. Terminal blocks follow
+// these offsets. The sparse layout below applies to the other ABIs.
 // Each sparse state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
 // states start `small_parse_table`: per-nonterminal defaults, then a 64-state directory bitmap, then the
 // 32-bit map entries of non-empty goto rows. Bits 29-31 of a map entry identify its encoding: grouped (`0`),
@@ -259,7 +259,7 @@ static inline uint16_t ts_language_lookup(
   if (symbol >= self->token_count) return 0;
   if (state >= self->large_state_count) {
     if (self->abi_version >= TS_BLOCK_TABLE_ABI) {
-      return ts_language_block_lookup(self->small_parse_table + 2, self->token_count, state - self->large_state_count, symbol);
+      return ts_language_block_lookup(self->small_parse_table + 4, self->token_count, state - self->large_state_count, symbol);
     }
     uint32_t index = self->small_parse_table_map[state - self->large_state_count];
     return ts_language_lookup_small_row(self, index, symbol);
@@ -342,7 +342,16 @@ static inline LookaheadIterator ts_language_lookaheads(
     .symbol = UINT16_MAX,
   };
   if (result.is_small_state) {
-    if (!result.is_block_state) ts_lookahead_iterator__start_small_row(&result);
+    if (result.is_block_state) {
+      const uint16_t *sets = self->small_parse_table + ts_language__small_offset(self->small_parse_table + 2);
+      uint32_t words = (self->token_count + 15) / 16;
+      uint32_t id = sets[state - self->large_state_count];
+      result.set_data = sets + (self->state_count - self->large_state_count) + id * words;
+      result.group_end = result.set_data + words;
+      result.set_symbol = 0u - 16u;
+    } else {
+      ts_lookahead_iterator__start_small_row(&result);
+    }
   } else if (self->token_count > 0) {
     result.data = &self->parse_table[(uint32_t)state * self->token_count];
   }
@@ -368,16 +377,15 @@ static inline bool ts_lookahead_iterator__next(LookaheadIterator *self) {
 }
 
 static inline bool ts_lookahead_iterator__next_block(LookaheadIterator *self) {
-  uint32_t symbol = self->phase == LookaheadFresh ? 0 : self->symbol + 1u;
-  for (; symbol < self->language->token_count; symbol++) {
-    uint16_t value = ts_language_lookup(self->language, self->state, symbol);
-    if (value) {
-      self->symbol = (TSSymbol)symbol;
-      self->table_value = value;
-      return true;
-    }
+  while (!self->set_bits) {
+    if (self->set_data == self->group_end) return false;
+    self->set_bits = *self->set_data++;
+    self->set_symbol += 16;
   }
-  return false;
+  self->symbol = self->set_symbol + ts_language__trailing_zeros(self->set_bits);
+  self->set_bits &= self->set_bits - 1;
+  self->table_value = ts_language_lookup(self->language, self->state, self->symbol);
+  return true;
 }
 
 static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self) {

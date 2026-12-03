@@ -34,7 +34,8 @@ impl Generator {
                     .ok()?;
             }
         }
-        let mut words = vec![0; 2];
+        let lookaheads = lookahead_sets(&terminals, self.token_count);
+        let mut words = vec![0; 4];
         words.extend(encode(&terminals, self.token_count, 2));
         drop(terminals);
         let goto_start = words.len() as u32;
@@ -47,8 +48,38 @@ impl Generator {
             }
         }
         words.extend(encode(&successors, gotos, 1));
+        let set_start = words.len() as u32;
+        words[2..4].copy_from_slice(&[set_start as u16, (set_start >> 16) as u16]);
+        words.extend(lookaheads);
         (words.len() < sparse_words).then_some(words)
     }
+}
+
+fn lookahead_sets(terminals: &[u16], columns: usize) -> Vec<u16> {
+    let width = columns.div_ceil(16);
+    let mut bitmap = vec![0u16; width];
+    let mut sets = Vec::new();
+    let mut ids = Vec::with_capacity(terminals.len() / columns);
+    let mut by_bitmap = FxHashMap::default();
+    for row in terminals.chunks_exact(columns) {
+        bitmap.fill(0);
+        for (column, &cell) in row.iter().enumerate() {
+            if cell != 0 {
+                bitmap[column / 16] |= 1 << (column % 16);
+            }
+        }
+        let id = if let Some(&id) = by_bitmap.get(&bitmap) {
+            id
+        } else {
+            let id = u16::try_from(by_bitmap.len()).unwrap();
+            by_bitmap.insert(bitmap.clone(), id);
+            sets.extend_from_slice(&bitmap);
+            id
+        };
+        ids.push(id);
+    }
+    ids.extend(sets);
+    ids
 }
 
 fn encode(cells: &[u16], width: usize, leaf_bits: u16) -> Vec<u16> {
