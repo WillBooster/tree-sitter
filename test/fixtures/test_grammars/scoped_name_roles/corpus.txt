@@ -83,14 +83,16 @@ retype U; U(i);
 Repeated fields establish independent names
 ===================
 type T, U;
-local <T> /* note */ @ export U; { T(i); U(i); } T(i); U(i);
+local <T> /* note */ @ directive U; { T(i); U(i); } @ export U; { T(i); U(i); } T(i); U(i);
 ---
 (document
   (type_binding name: (name) name: (name))
   (private_group (parameter_group name: (name)))
   (comment)
+  (directive name: (name))
+  (block (call (value_use (name)) (value_argument)) (declaration (type_use (name)) (type_argument)))
   (export_directive name: (name))
-  (block (call (value_use (name)) (value_argument)) (call (value_use (name)) (value_argument)))
+  (block (declaration (type_use (name)) (type_argument)) (call (value_use (name)) (value_argument)))
   (declaration (type_use (name)) (type_argument))
   (declaration (type_use (name)) (type_argument)))
 

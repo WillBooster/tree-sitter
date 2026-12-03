@@ -1602,18 +1602,13 @@ static bool ts_parser__select_children(
 typedef struct {
   uint32_t parent;
   uint32_t caller;
-  NameHandoff handoff;
 } ExtraContext;
 
 // Intern nested caller states with the immutable scanner snapshots so GLR versions
 // with the same enclosing lexical context keep a common identity.
 static void ts_parser__enter_extra(TSParser *self, StackVersion version, TSStateId caller) {
-  ExtraContext context = {.parent = wb_ts_stack_extra_context(self->stack, version), .caller = caller};
-  if (TS_UNLIKELY(self->tree_pool.role_store)) {
-    context.handoff = name_scope_exchange_handoff(self, version, (NameHandoff){0});
-  }
-  uint32_t size = context.handoff.scope ? sizeof(context) : offsetof(ExtraContext, handoff);
-  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, size);
+  ExtraContext context = {wb_ts_stack_extra_context(self->stack, version), caller};
+  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, sizeof(context));
   wb_ts_stack_set_extra_context(self->stack, version, id);
 }
 
@@ -1622,8 +1617,8 @@ static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
   if (id) {
     uint32_t size;
     const char *bytes = scanner_state_table_get(&self->scanner_states, id, &size);
-    ts_assert(size == offsetof(ExtraContext, handoff) || size == sizeof(context));
-    memcpy(&context, bytes, size);
+    ts_assert(size == sizeof(context));
+    memcpy(&context, bytes, sizeof(context));
   }
   return context;
 }
@@ -1682,7 +1677,9 @@ static void ts_parser__shift(
   if (TS_UNLIKELY(self->tree_pool.role_store) && !extra) {
     const uint16_t *op=name_role_ops(self->language,ts_subtree_symbol(subtree_to_push));
     uint32_t *id=wb_ts_stack_name_roles(self->stack,version);
-    if (op || (*id & NAME_SCOPE_PENDING)) ts_name_roles_shift(self,version,id,op);
+    if ((op || (*id & NAME_SCOPE_PENDING)) && !wb_ts_stack_extra_context(self->stack, version)) {
+      ts_name_roles_shift(self, version, id, op);
+    }
   }
   wb_ts_stack_push(self->stack, version, subtree_to_push, state);
   if (ts_subtree_has_external_tokens(subtree_to_push)) {
@@ -1853,21 +1850,16 @@ static void ts_parser__push_reduced_node(
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
-  uint32_t extra_context_id = is_extra ? wb_ts_stack_extra_context(self->stack, slice_version) : 0;
-  ExtraContext extra_context = {0};
   if (is_extra) {
-    if (extra_context_id) {
-      extra_context = ts_parser__extra_context(self, extra_context_id);
-      wb_ts_stack_set_extra_context(self->stack, slice_version, extra_context.parent);
-    }
+    uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
+    if (id) wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
-  }
-
-  if (TS_UNLIKELY(self->tree_pool.role_store)) {
-    const uint16_t *op=name_role_ops(self->language,symbol);
-    if (op) ts_name_roles_reduce(self, slice_version, parent, op, can_bind_names);
-    if (extra_context.handoff.scope) name_scope_exchange_handoff(self, slice_version, extra_context.handoff);
+  } else if (TS_UNLIKELY(self->tree_pool.role_store)) {
+    const uint16_t *op = name_role_ops(self->language, symbol);
+    if (op && !wb_ts_stack_extra_context(self->stack, slice_version)) {
+      ts_name_roles_reduce(self, slice_version, parent, op, can_bind_names);
+    }
   }
   wb_ts_stack_push(self->stack, slice_version, ts_subtree_from_mut(parent), next_state);
   for (uint32_t j = 0; j < self->trailing_extras.size; j++) {
@@ -2728,6 +2720,7 @@ static bool ts_parser__advance(
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
     const uint16_t *roles=self->tree_pool.role_store && table_entry.action_count>1 ? name_role_site(self->language,table_entry) : NULL;
+    if (roles && wb_ts_stack_extra_context(self->stack, version)) roles = NULL;
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 

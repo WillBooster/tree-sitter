@@ -40,20 +40,6 @@ typedef struct {
   uint32_t names;
 } NameHandoff;
 
-static NameHandoff name_scope_exchange_handoff(TSParser *self, StackVersion version, NameHandoff incoming) {
-  uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
-  if (!(*id & NAME_SCOPE_PENDING) && !incoming.scope) return (NameHandoff){0};
-  NameScope scope = name_scope_load(self, *id);
-  NameHandoff outgoing = {scope.pending_scope, scope.pending};
-  if (incoming.scope && incoming.scope == outgoing.scope) {
-    incoming.names = name_map_merge(&self->name_roles->maps, incoming.names, outgoing.names, NameMapOverlay);
-  }
-  scope.pending_scope = incoming.scope;
-  scope.pending = incoming.names;
-  *id = name_scope_save(self, scope);
-  return outgoing;
-}
-
 static NameScope name_scope_agreement(NameMapPool *maps, NameScope x, NameScope y, uint32_t parent) {
   NameScope joined = {
     .parent = parent,
