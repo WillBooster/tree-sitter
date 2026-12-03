@@ -770,7 +770,7 @@ static TSFieldId ts_node__projection_field(const FieldProjectionFrame *frame, TS
 }
 
 // code-gauge-allow functionCognitiveComplexity -- one traversal carries fields across hidden wrappers and excludes unrelated visible siblings
-void wb_ts_node_project_children(TSNode node, TSFieldId field, TSNodeArray *out) {
+void wb_ts_node_project_children(TSNode node, TSFieldId field, uint32_t limit, TSNodeArray *out) {
   array_clear(out);
   if (!wb_ts_node_child_count(node)) {
     return;
@@ -793,6 +793,7 @@ void wb_ts_node_project_children(TSNode node, TSFieldId field, TSNodeArray *out)
     if (ts_node__is_relevant(child, true)) {
       if (field ? effective == field : wb_ts_node_is_named(child)) {
         array_push(out, child);
+        if (out->size == limit) break;
       }
       continue;
     }

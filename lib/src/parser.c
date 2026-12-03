@@ -103,11 +103,12 @@ typedef struct {
   TSNode node;
   const uint16_t *step;
   uint16_t remaining;
+  TSFieldId spine;
 } NameProjection;
 
 typedef struct {
   Subtree tree;
-  uint32_t names;
+  uint32_t spelling;
 } NameProjectionResult;
 
 typedef struct {
@@ -145,6 +146,7 @@ typedef struct {
   Array(NameProjectionResult) projection_results;
   Array(NameProjection) projections;
   TSNodeArray projected_children;
+  TSNodeArray spine_nodes;
 } NameRolesWorkspace;
 
 struct TSParser {
@@ -3087,6 +3089,7 @@ static void ts_parser__delete_name_roles(TSParser *self) {
     array_delete(&self->name_roles->projection_results);
     array_delete(&self->name_roles->projections);
     array_delete(&self->name_roles->projected_children);
+    array_delete(&self->name_roles->spine_nodes);
     ts_free(self->name_roles);
   }
 }

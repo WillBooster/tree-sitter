@@ -450,7 +450,8 @@ static bool ts_name_roles_check_instruction(const TSLanguage *language, const ui
     }
     const uint16_t *next = op + 4 + op[3];
     for (const uint16_t *step = op + 4; step < next; step++) {
-      if (*step == NameRoleIdentifier || (*step & NameRoleValueMask) > language->field_count) {
+      if (*step == NameRoleIdentifier || (*step & NameRoleValueMask) > language->field_count ||
+          ((*step & NameRoleIdentifier) && step + 1 != next)) {
         return false;
       }
     }

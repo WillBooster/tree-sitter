@@ -216,8 +216,12 @@ impl<'a> ProfileCompiler<'a> {
         }
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
         let mut op = vec![1, role, next, word(binding.path.len())?];
-        for step in &binding.path {
-            op.push(self.path_step(step)?);
+        for (index, step) in binding.path.iter().enumerate() {
+            let encoded = self.path_step(step)?;
+            if encoded & 0x8000 != 0 && index + 1 != binding.path.len() {
+                return Err("a recursive binding field must end its path".into());
+            }
+            op.push(encoded);
         }
         self.emit(&binding.rule, &op, self.token_count..self.symbol_count)
     }
