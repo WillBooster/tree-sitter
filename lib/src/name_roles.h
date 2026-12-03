@@ -293,18 +293,18 @@ typedef struct {
   bool only_when_bound;
 } NameBinding;
 
+static uint32_t name_role_leaf_spelling(TSParser *self, Subtree child, TSSymbol alias, Length start, bool create) {
+  if (ts_subtree_child_count(child) || ts_subtree_error_cost(child)) return 0;
+  TSSymbol symbol = wb_ts_language_public_symbol(self->language, alias ? alias : ts_subtree_symbol(child));
+  if (symbol >= self->language->symbol_count + self->language->alias_count ||
+      !(self->language->name_roles[symbol] & NameRoleIdentifier)) return 0;
+  Length size = ts_subtree_size(child);
+  return size.extent.row ? 0 : name_role_key(self, start, size.bytes, create);
+}
+
 static uint32_t name_role_identifier(TSParser *self, TSNode node, bool create) {
-  uint16_t sym = wb_ts_node_symbol(node);
-  if (sym >= self->language->symbol_count + self->language->alias_count ||
-      !(self->language->name_roles[sym] & NameRoleIdentifier) ||
-      ts_subtree_child_count(*(const Subtree *)node.id)) {
-    return 0;
-  }
   Length start = {wb_ts_node_start_byte(node), wb_ts_node_start_point(node)};
-  if (start.extent.row != wb_ts_node_end_point(node).row) {
-    return 0;
-  }
-  return name_role_key(self, start, wb_ts_node_end_byte(node) - start.bytes, create);
+  return name_role_leaf_spelling(self, *(const Subtree *)node.id, (TSSymbol)node.context[3], start, create);
 }
 
 static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
@@ -509,13 +509,8 @@ static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion versio
       start = length_add(start, ts_subtree_total_size(child));
       continue;
     }
-    TSSymbol symbol = ts_subtree_symbol(child);
-    Length size = ts_subtree_size(child);
-    if (ts_subtree_child_count(child) || ts_subtree_error_cost(child) || size.extent.row ||
-        symbol >= self->language->symbol_count || !(self->language->name_roles[symbol] & NameRoleIdentifier)) {
-      return 0;
-    }
-    return name_role_key(self, length_add(start, ts_subtree_padding(child)), size.bytes, false);
+    TSSymbol alias = ts_language_alias_at(self->language, parent.ptr->production_id, 0);
+    return name_role_leaf_spelling(self, child, alias, length_add(start, ts_subtree_padding(child)), false);
   }
   return 0;
 }

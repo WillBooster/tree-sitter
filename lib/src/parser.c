@@ -1585,9 +1585,10 @@ static bool ts_parser__select_children(
 ) {
   array_assign(&self->scratch_trees, children);
 
+  uint16_t production_id = roles ? ts_subtree_production_id(left) : 0;
   MutableSubtree scratch_tree = wb_ts_subtree_init_scratch_node(&self->tree_pool, ts_subtree_symbol(left),
-                                                                &self->scratch_trees, 0, self->language);
-  if (roles) ts_name_roles_rank_reduction(self,version,scratch_tree,roles);
+                                                                &self->scratch_trees, production_id, self->language);
+  if (roles) ts_name_roles_rank_reduction(self, version, scratch_tree, roles);
 
   return ts_parser__select_tree(
     self,

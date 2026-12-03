@@ -29,23 +29,28 @@ export default grammar({
     conditional: $ => seq('maybe', repeat($._item), optional(seq('otherwise', repeat($._item))), 'end'),
     function: $ => seq('fn', $._function_declarator, choice(';', $.block)),
     _function_declarator: $ => seq(optional(field('declarator', $.group)),
-                                  optional(field('function_name', $.name)), field('parameters', $.parameters), optional('attr')),
+                                  optional(field('function_name', identifier($))), field('parameters', $.parameters), optional('attr')),
     group: $ => seq('[', field('declarator', $._function_declarator), ']'),
     parameters: $ => seq('(', $._parameter, repeat(seq(',', $._parameter)), ')'),
-    _parameter: $ => field('name', $.name),
+    _parameter: $ => field('name', identifier($)),
     block: $ => seq('{', repeat($._item), '}'),
     type_binding: $ => seq('type', $._type_binding_item, repeat(seq(',', $._type_binding_item)), ';'),
-    _type_binding_item: $ => field('name', $.name),
-    _value_binding: $ => seq('value', field('name', $.name), ';'),
-    shadow_type: $ => seq('retype', field('name', $.name), ';'),
-    unknown_binding: $ => seq('unknown', field('name', $.name), ';'),
+    _type_binding_item: $ => field('name', identifier($)),
+    _value_binding: $ => seq('value', field('name', identifier($)), ';'),
+    shadow_type: $ => seq('retype', field('name', identifier($)), ';'),
+    unknown_binding: $ => seq('unknown', field('name', identifier($)), ';'),
     declaration: $ => seq(alias($._type_use, $.type_use), '(', repeat1($.type_argument), ')', ';'),
     call: $ => seq($.value_use, '(', repeat1($.value_argument), ')', ';'),
-    _type_use: $ => $.name,
-    value_use: $ => $.name,
+    _type_use: $ => identifier($),
+    value_use: $ => identifier($),
     type_argument: () => choice('i', '!'),
-    value_argument: () => prec.dynamic(9, choice('i', '?')),
+    value_argument: $ => prec.dynamic(9, choice('i', '?', $._word)),
     comment: () => /\/\*[^*]*\*\//,
-    name: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
+    _word: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
   },
 });
+
+
+function identifier($) {
+  return alias($._word, $.name);
+}
