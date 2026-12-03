@@ -13,6 +13,7 @@
 #include "./lexer.h"
 #include "./wasm-stdlib/external_scanner_stdlib.h"
 #include "./wasm_store.h"
+#include "./wasm_block_table.h"
 
 #include <string.h>
 #include <wasm.h>
@@ -607,6 +608,7 @@ static void *copy_unsized_static_array(
   int32_t start_address,
   const int32_t all_addresses[],
   size_t address_count,
+  size_t *copied_size,
   bool *ok
 ) {
   if (!*ok || start_address == 0) return NULL;
@@ -632,6 +634,7 @@ static void *copy_unsized_static_array(
   }
   void *result = ts_malloc(size);
   memcpy(result, &memory->data[start_address], size);
+  if (copied_size) *copied_size = size;
   return result;
 }
 
@@ -1655,6 +1658,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   };
   uint32_t address_count = array_len(addresses);
 
+  size_t action_bytes = 0;
   result = ts_calloc(1, sizeof(TSWasmLanguage));
   language = &result->language;
   *language = (TSLanguage) {
@@ -1688,6 +1692,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
       wasm_language.parse_actions,
       addresses,
       address_count,
+      &action_bytes,
       &valid_wasm_memory
     ),
     .string_data = copy(
@@ -1862,16 +1867,19 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (language->state_count > language->large_state_count || language->symbol_count > language->token_count) {
+    size_t bytes = 0;
     language->small_parse_table = copy_unsized_static_array(
       &wasm_memory,
       wasm_language.small_parse_table,
       addresses,
       address_count,
+      &bytes,
       &valid_wasm_memory
     );
     if (!valid_wasm_memory || !language->small_parse_table) goto invalid_language_memory;
+    if (language->abi_version >= TS_BLOCK_TABLE_ABI && !valid_block_tables(language, bytes, action_bytes)) goto invalid_language_memory;
   }
-  if (language->state_count > language->large_state_count) {
+  if (language->abi_version < TS_BLOCK_TABLE_ABI && language->state_count > language->large_state_count) {
     uint32_t small_state_count = wasm_language.state_count - wasm_language.large_state_count;
     language->small_parse_table_map = copy(
       &wasm_memory,

@@ -149,6 +149,7 @@ typedef struct {
 // action for reuse, and bits 4-23 of a reduction for its record offset.
 #define TS_WIDE_ACTION_ABI 0x5742000fu
 #define TS_EXTRA_RETURN_ABI 0x57420010u
+#define TS_BLOCK_TABLE_ABI 0x57420011u
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_EXTRA 0x8u

@@ -737,7 +737,7 @@ TS_SPEED_INLINE bool ts_parser__reuse_ext_scan_cache(
   bool *found_token
 ) {
   bool can_cache = ts_parser__can_cache_ext_scan(self);
-  if (!can_cache && self->language->abi_version < TS_EXTRA_RETURN_ABI) return false;
+  if (!can_cache && ts_language_action_abi(self->language) < TS_EXTRA_RETURN_ABI) return false;
   for (unsigned i = 0; i < 2u; i++) {
     const TSLexExtScanCache *c = &self->lexer.ext_scan_cache[i];
     if (!can_cache && !c->extra_probe_caller) continue;
@@ -1742,7 +1742,7 @@ static void ts_parser__push_reduced_node(
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
   if (is_extra) {
-    if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
+    if (ts_language_action_abi(self->language) >= TS_EXTRA_RETURN_ABI) {
       uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
       wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
     }
@@ -2553,7 +2553,7 @@ static TS_NOINLINE void ts_parser__extra_return_entry(
   TSStateId state,
   TableEntry *entry
 ) {
-  if (self->language->abi_version >= TS_EXTRA_RETURN_ABI) {
+  if (ts_language_action_abi(self->language) >= TS_EXTRA_RETURN_ABI) {
     TSLexerMode mode = wb_ts_language_lex_mode_for_state(self->language, state);
     if (mode.lex_state == UINT16_MAX && mode.extra_return_action
         && !ts_parser__extra_ends_at_eof(self, version, mode.extra_eof_lex_state)) {

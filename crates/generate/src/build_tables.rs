@@ -1,6 +1,7 @@
 mod build_lex_table;
 mod build_parse_table;
 mod coincident_tokens;
+mod equivalent_states;
 mod item;
 mod item_set_builder;
 mod minimize_parse_table;
@@ -203,14 +204,31 @@ pub fn build_tables(
         .action_lists
         .canonicalize(&mut parse_table.states);
 
-    if let Some(report_symbol_name) = report_symbol_name {
+    let report_ids =
+        report_symbol_name.map(|_| parse_table.states.iter().map(|s| s.id).collect::<Vec<_>>());
+    let classes = optimizations
+        .contains(OptLevel::MergeStates)
+        .then(|| equivalent_states::merge_equivalent_states(&mut parse_table));
+    if let Some((name, original_ids)) = report_symbol_name.zip(report_ids) {
+        let mut states: Vec<_> = parse_table
+            .states
+            .iter()
+            .map(|s| ReportedState {
+                core_id: s.core_id,
+                item_sets: Vec::new(),
+            })
+            .collect();
+        for (i, id) in original_ids.into_iter().enumerate() {
+            let index = classes.as_ref().map_or(i, |classes| classes[i] as usize);
+            states[index].item_sets.push(id);
+        }
         report_state_info(
             syntax_grammar,
             lexical_grammar,
-            &parse_table,
+            &states,
             &parse_state_info,
             str_pool,
-            report_symbol_name,
+            name,
         );
     }
 
@@ -649,12 +667,17 @@ fn mark_fragile_tokens(parse_table: &mut ParseTable, token_conflict_map: &TokenC
     }
 }
 
+struct ReportedState {
+    core_id: u32,
+    item_sets: Vec<u32>,
+}
+
 // code-gauge-allow functionCognitiveComplexity -- aggregates state indices per symbol and logs diagnostic item sets
 // code-gauge-allow functionNcss -- aggregates state indices per symbol and logs diagnostic item sets
 fn report_state_info<'a>(
     syntax_grammar: &SyntaxGrammar,
     lexical_grammar: &LexicalGrammar,
-    parse_table: &ParseTable,
+    states: &[ReportedState],
     parse_state_info: &ParseStateInfo<'a>,
     str_pool: &StrPool,
     report_symbol_name: &'a str,
@@ -664,14 +687,15 @@ fn report_state_info<'a>(
         .map(|i| (Symbol::non_terminal(i), BTreeSet::new()))
         .collect::<Vec<_>>();
 
-    for (i, state) in parse_table.states.iter().enumerate() {
+    for (i, state) in states.iter().enumerate() {
         all_state_indices.insert(i);
-        let item_set = parse_state_info.item_set(state.id);
-        for entry in &item_set.entries {
-            if !entry.item.is_augmented() {
-                symbols_with_state_indices[entry.item.variable_index as usize]
-                    .1
-                    .insert(i);
+        for &id in &state.item_sets {
+            for entry in &parse_state_info.item_set(id).entries {
+                if !entry.item.is_augmented() {
+                    symbols_with_state_indices[entry.item.variable_index as usize]
+                        .1
+                        .insert(i);
+                }
             }
         }
     }
@@ -712,41 +736,45 @@ fn report_state_info<'a>(
 
     if let Some(state_indices) = state_indices {
         let mut state_indices = state_indices.iter().copied().collect::<Vec<_>>();
-        state_indices.sort_unstable_by_key(|i| (parse_table.states[*i].core_id, *i));
+        state_indices.sort_unstable_by_key(|i| (states[*i].core_id, *i));
 
         for state_index in state_indices {
-            let id = parse_table.states[state_index].id;
-            let preceding_symbols = &parse_state_info.preceding_symbols_by_id[id as usize];
-            let item_set = parse_state_info.item_set(id);
             info!("state index: {state_index}");
-            info!("state id: {id}");
-            info!(
-                "symbol sequence: {}",
-                preceding_symbols
-                    .iter()
-                    .map(|symbol| {
-                        if symbol.is_terminal() {
-                            str_pool.resolve(lexical_grammar.variables[symbol.index as usize].name)
-                        } else if symbol.is_external() {
-                            str_pool
-                                .resolve(syntax_grammar.external_tokens[symbol.index as usize].name)
-                        } else {
-                            str_pool.resolve(syntax_grammar.variables[symbol.index as usize].name)
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            );
-            info!(
-                "\nitems:\n{}",
-                item::ParseItemSetDisplay(
-                    item_set,
-                    syntax_grammar,
-                    lexical_grammar,
-                    str_pool,
-                    &parse_state_info.lookaheads
-                ),
-            );
+            for &id in &states[state_index].item_sets {
+                let preceding_symbols = &parse_state_info.preceding_symbols_by_id[id as usize];
+                let item_set = parse_state_info.item_set(id);
+                info!("state id: {id}");
+                info!(
+                    "symbol sequence: {}",
+                    preceding_symbols
+                        .iter()
+                        .map(|symbol| {
+                            if symbol.is_terminal() {
+                                str_pool
+                                    .resolve(lexical_grammar.variables[symbol.index as usize].name)
+                            } else if symbol.is_external() {
+                                str_pool.resolve(
+                                    syntax_grammar.external_tokens[symbol.index as usize].name,
+                                )
+                            } else {
+                                str_pool
+                                    .resolve(syntax_grammar.variables[symbol.index as usize].name)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+                info!(
+                    "\nitems:\n{}",
+                    item::ParseItemSetDisplay(
+                        item_set,
+                        syntax_grammar,
+                        lexical_grammar,
+                        str_pool,
+                        &parse_state_info.lookaheads
+                    ),
+                );
+            }
         }
     }
 }
