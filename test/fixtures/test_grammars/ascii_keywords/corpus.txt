@@ -2,10 +2,12 @@
 Mixed case keywords, contextual names and Unicode identifiers
 ==================
 sElEcT kEy.SeLeCt;
-SELECT ſelect.Key;
+SELECT ſelect.name;
+SELECT Key.name;
 select keyhole.key;
 ---
 (source
   (identifier)
+  (identifier) (identifier)
   (identifier) (identifier)
   (identifier) (identifier))
