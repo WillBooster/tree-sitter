@@ -61,10 +61,11 @@ static inline void ts_language_decode_entry(
   entry->cell = cell;
 }
 
-// Only token reuse reads this, so decoding it on every lookup would cost more than the ABI check here.
+// Only token reuse reads this, so decoding it on every lookup would cost more than the ABI check here. An entry for
+// a symbol without terminal actions, such as `ts_builtin_sym_error`, has no action list.
 static inline bool ts_table_entry_is_reusable(const TSLanguage *language, const TableEntry *entry) {
   return language->abi_version >= TS_WIDE_ACTION_ABI
-    ? (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
+    ? entry->actions && (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
     : (entry->cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
 }
 
