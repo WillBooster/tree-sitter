@@ -1,0 +1,21 @@
+module.exports = grammar({
+  name: 'keyword_action_cache',
+  word: $ => $.identifier,
+  reserved: {global: _ => ['for'], empty: _ => []},
+  rules: {
+    source: $ => repeat(choice($.z, $.a, $.b, $.c, $.d, $.for_stmt)),
+    keyword_if: _ => 'if',
+    keyword_as: _ => 'as',
+    z: $ => seq('z', choice(seq($.group, choice($.identifier, '@')), seq($.attribute, '%'))),
+    for_stmt: _ => seq('for', ':'),
+    label: $ => reserved('empty', $.identifier),
+    a: $ => seq('a', choice(seq($.group, '?'), seq($.attribute, ';'))),
+    b: $ => seq('b', choice(seq($.group, choice($.label, $.marker)), seq($.attribute, '#'))),
+    c: $ => seq('c', choice(seq($.group, choice($.label, $.keyword_if, $.keyword_as)), seq($.attribute, $.marker))),
+    d: $ => seq('d', choice(seq($.group, $.label), seq($.attribute, choice($.keyword_if, $.keyword_as, '@')))),
+    group: _ => seq('(', ')'),
+    attribute: _ => seq('(', ')'),
+    identifier: _ => /[a-z][a-z0-9]*/,
+    marker: _ => '!',
+  },
+});

@@ -1,0 +1,22 @@
+==============================
+Raw keywords retain lexical precedence
+==============================
+
+b () if;
+b () xx:
+
+---
+
+(source
+  (b (group) (keyword))
+  (b (group) (raw)))
+
+==============================
+A raw keyword cannot use the raw token terminator
+==============================
+
+b () if:
+
+---
+
+(source (ERROR (group) (keyword)))

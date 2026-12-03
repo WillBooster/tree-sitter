@@ -49,7 +49,7 @@ fn get_implicit_precedence(pool: &RulePool, root: RuleId) -> i32 {
     let mut boost = 0;
     loop {
         match pool.node(id) {
-            Rule::String(_) => return 2 + boost,
+            Rule::String(_) => return crate::grammars::LITERAL_IMPLICIT_PRECEDENCE + boost,
             Rule::Metadata { params, rule } => {
                 if pool.params(params).is_main_token {
                     boost += 1;

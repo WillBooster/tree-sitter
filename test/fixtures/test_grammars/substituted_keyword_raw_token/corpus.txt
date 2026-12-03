@@ -1,0 +1,12 @@
+==============================
+Raw tokens survive ordinary keyword substitution
+==============================
+
+c () if:
+c () IF:
+
+---
+
+(source
+  (c (group) (raw))
+  (c (group) (raw)))

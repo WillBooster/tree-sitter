@@ -56,6 +56,8 @@ pub struct ReservedWordContext {
 
 // Extracted lexical grammar
 
+pub const LITERAL_IMPLICIT_PRECEDENCE: i32 = 2;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct LexicalVariable {
     pub name: StrId,

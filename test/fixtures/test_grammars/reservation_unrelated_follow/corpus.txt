@@ -1,0 +1,13 @@
+==============================
+A punctuation branch leaves word lookahead unreserved
+==============================
+
+()for: ()!
+() for:
+
+---
+
+(source
+  (label (group) (identifier))
+  (bang (group))
+  (label (group) (identifier)))

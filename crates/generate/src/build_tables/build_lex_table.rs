@@ -18,7 +18,8 @@ use crate::{
     rules::{Symbol, TokenSet},
     strpool::StrPool,
     tables::{
-        AdvanceAction, LexState, LexStateId, LexTable, ParseAction, ParseStateId, ParseTable,
+        AdvanceAction, LexState, LexStateId, LexTable, ParseAction, ParseState, ParseStateId,
+        ParseTable,
     },
 };
 
@@ -210,6 +211,17 @@ pub fn build_lex_table(
             .word_token
             .filter(|word| word.is_terminal())
             .is_some_and(has_entry);
+        if !accepts_word {
+            retain_keywords_with_conflicting_word(
+                state,
+                syntax_grammar.word_token,
+                lexical_grammar,
+                keywords,
+                immediate_keywords,
+                token_conflict_map,
+                &mut retained,
+            );
+        }
         let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         if !fallback_keywords.is_empty() {
             for keyword in keywords.iter().filter(|keyword| has_entry(*keyword)) {
@@ -392,6 +404,43 @@ pub fn build_lex_table(
     LexTables {
         main_lex_table,
         keyword_lex_table,
+    }
+}
+
+// code-gauge-allow functionParameterCount -- Shares the lexer inputs for grammar rules, keyword classification, and the output list.
+fn retain_keywords_with_conflicting_word(
+    state: &ParseState,
+    word: Option<Symbol>,
+    lexical_grammar: &LexicalGrammar,
+    keywords: &TokenSet,
+    immediate_keywords: &TokenSet,
+    conflicts: &TokenConflictMap,
+    retained: &mut Vec<Symbol>,
+) {
+    let Some(word) = word.and_then(Symbol::terminal_index) else {
+        return;
+    };
+    for keyword in keywords.iter() {
+        let keyword_index = keyword.index as usize;
+        if (!state.terminal_entries.contains_key(keyword)
+            && !state.reserved_words.contains(keyword))
+            || retained.contains(&keyword)
+            || immediate_keywords.contains(keyword)
+        {
+            continue;
+        }
+        if state.terminal_entries.keys().any(|&direct| {
+            direct.terminal_index().is_some_and(|index| {
+                !keywords.contains(direct)
+                    && (state.reserved_words.contains(keyword)
+                        || (lexical_grammar.variables[index].is_nonkeyword
+                            && (conflicts.does_overlap(keyword_index, index)
+                                || conflicts.does_overlap(index, keyword_index))))
+                    && (conflicts.does_overlap(word, index) || conflicts.does_overlap(index, word))
+            })
+        }) {
+            retained.push(keyword);
+        }
     }
 }
 
