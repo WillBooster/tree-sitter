@@ -933,6 +933,9 @@ void wb_ts_lexer_advance_ascii_columns(Lexer *self, Length from, Length to, bool
         point_eq(self->token_start_position.extent, checkpoint.position.extent)) {
       self->start_column_checkpoint = checkpoint;
     }
+    self->column_data = checkpoint.column;
+    self->display_column_data = checkpoint.display_column;
+    from = checkpoint.position;
   }
   ts_lexer__ascii_columns(self, from, to, &self->column_data, &self->display_column_data);
 }
