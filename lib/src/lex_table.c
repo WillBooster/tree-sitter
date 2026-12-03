@@ -54,13 +54,13 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
   Lexer *self, const TSLexTableView *v, TSLexerCheckpoint *tag0, uint16_t *state_ptr, bool *result,
   bool wide_base
 );
-static inline uint16_t ts_lex_ascii_next(
+TS_FORCE_INLINE uint16_t ts_lex_ascii_next(
   const TSLexTableView *v, TSLexStateMeta sm, const uint8_t *ptr, const uint8_t *ptr_limit
 );
-static inline bool ts_lex_step_simple_meta(
+TS_FORCE_INLINE bool ts_lex_step_simple_meta(
   Lexer *self, uint16_t acc, uint16_t act, Length pos, TSLexerCheckpoint *tag0, uint32_t *flags
 );
-static inline uint16_t ts_lex_finish_fast_step(
+TS_FORCE_INLINE uint16_t ts_lex_finish_fast_step(
   Lexer *self, uint16_t act, uint32_t start_bytes, const uint8_t *ptr_start, LexFastPos cur
 );
 static TS_NOINLINE bool ts_lex_run_fallback(Lexer *self, TSLexTableView *v, LexSlowStart init);
@@ -87,36 +87,36 @@ TS_FORCE_INLINE uint32_t ts_lex_fast_impl(
   Lexer *self, TSLexTableView *v, TSLexerCheckpoint *tags, uint16_t *state_ptr, bool utf16,
   bool wide_base
 );
-static inline uint32_t ts_lex_fast_limit(const Lexer *self, uint32_t start_bytes);
-static inline uint16_t ts_lex_fast_next(
+TS_FORCE_INLINE uint32_t ts_lex_fast_limit(const Lexer *self, uint32_t start_bytes);
+TS_FORCE_INLINE uint16_t ts_lex_fast_next(
   TSLexTableView *v, TSLexStateMeta sm, const uint8_t *ptr, const uint8_t *ptr_limit, bool utf16
 );
-static inline uint16_t ts_lex_utf8_unicode_next(
+TS_FORCE_INLINE uint16_t ts_lex_utf8_unicode_next(
   TSLexTableView *v, TSLexStateMeta sm, const uint8_t *ptr, const uint8_t *ptr_limit
 );
-static inline uint16_t ts_lex_utf16le_next(
+TS_FORCE_INLINE uint16_t ts_lex_utf16le_next(
   TSLexTableView *v, TSLexStateMeta sm, const uint8_t *ptr, const uint8_t *ptr_limit
 );
 static inline uint16_t ts_lex_unicode_action(TSLexTableView *v, TSLexStateMeta sm, uint32_t cp);
-static inline void ts_lex_record_simple_accept(
+TS_FORCE_INLINE void ts_lex_record_simple_accept(
   Lexer *self, uint16_t acc, Length pos, const TSLexerCheckpoint *tags
 );
-static inline void ts_lex_commit_ascii_cursor(
+TS_FORCE_INLINE void ts_lex_commit_ascii_cursor(
   Lexer *self, Length pos, const uint8_t *ptr, uint32_t byte_delta
 );
-static inline void ts_lex_commit_cursor(
+TS_FORCE_INLINE void ts_lex_commit_cursor(
   Lexer *self, Length pos, const uint8_t *ptr, const uint8_t *ptr_limit, uint32_t advanced
 );
-static inline LexFastPos ts_lex_step_one(
+TS_FORCE_INLINE LexFastPos ts_lex_step_one(
   LexFastPos cur, bool utf16, uint32_t *extra_bytes
 );
-static inline LexFastPos ts_lex_fast_self_loop(
+TS_FORCE_INLINE LexFastPos ts_lex_fast_self_loop(
   LexUnicodeRun *run, TSLexStateMeta sm, uint16_t act, LexFastPos cur
 );
-static inline LexFastPos ts_lex_ascii_self_loop(
+TS_FORCE_INLINE LexFastPos ts_lex_ascii_self_loop(
   const TSLexTableView *v, TSLexStateMeta sm, uint16_t act, LexFastPos cur, const uint8_t *ptr_limit
 );
-static inline LexFastPos ts_lex_utf16_ascii_self_loop(
+TS_FORCE_INLINE LexFastPos ts_lex_utf16_ascii_self_loop(
   const TSLexTableView *v, TSLexStateMeta sm, uint16_t act, LexFastPos cur, const uint8_t *ptr_limit
 );
 static TS_NOINLINE LexFastPos ts_lex_unicode_self_loop(
@@ -128,8 +128,8 @@ static inline uint32_t ts_lex_unicode_loop_step(
 static inline uint32_t ts_lex_decode_non_ascii(
   const uint8_t *ptr, const uint8_t *ptr_limit, bool utf16, uint32_t *cp_out
 );
-static inline LexFastPos ts_lex_step_ascii(LexFastPos cur, uint16_t ch, uint32_t step);
-static inline uint16_t ts_lex_read_u16le(const uint8_t *ptr);
+TS_FORCE_INLINE LexFastPos ts_lex_step_ascii(LexFastPos cur, uint16_t ch, uint32_t step);
+TS_FORCE_INLINE uint16_t ts_lex_read_u16le(const uint8_t *ptr);
 static inline const TSLexUnicodeBounds *ts_lex_ensure_unicode_exc(TSLexTableView *v);
 static void ts_lex_build_unicode_exc(TSLexTableView *v);
 static void ts_lex_fill_unicode_class_bounds(const TSLexTableView *v, TSLexUnicodeBounds *classes);
@@ -224,7 +224,7 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
   return false;
 }
 
-static inline uint16_t ts_lex_ascii_next(
+TS_FORCE_INLINE uint16_t ts_lex_ascii_next(
   const TSLexTableView *v,
   TSLexStateMeta sm,
   const uint8_t *ptr,
@@ -237,7 +237,7 @@ static inline uint16_t ts_lex_ascii_next(
   return ce[0] == tmpl ? ce[1] : sm.def;
 }
 
-static inline bool ts_lex_step_simple_meta(
+TS_FORCE_INLINE bool ts_lex_step_simple_meta(
   Lexer *self,
   uint16_t acc,
   uint16_t act,
@@ -258,7 +258,7 @@ static inline bool ts_lex_step_simple_meta(
   return true;
 }
 
-static inline uint16_t ts_lex_finish_fast_step(
+TS_FORCE_INLINE uint16_t ts_lex_finish_fast_step(
   Lexer *self,
   uint16_t act,
   uint32_t start_bytes,
@@ -460,7 +460,7 @@ TS_FORCE_INLINE uint32_t ts_lex_fast_impl(
   return flags;
 }
 
-static inline uint32_t ts_lex_fast_limit(const Lexer *self, uint32_t start_bytes) {
+TS_FORCE_INLINE uint32_t ts_lex_fast_limit(const Lexer *self, uint32_t start_bytes) {
   uint32_t limit = self->ascii_limit;
   if (TS_UNLIKELY(self->dead_ends != NULL)) {
     uint32_t block_end = (start_bytes | 63u) + 1u;
@@ -469,7 +469,7 @@ static inline uint32_t ts_lex_fast_limit(const Lexer *self, uint32_t start_bytes
   return limit;
 }
 
-static inline uint16_t ts_lex_fast_next(
+TS_FORCE_INLINE uint16_t ts_lex_fast_next(
   TSLexTableView *v,
   TSLexStateMeta sm,
   const uint8_t *ptr,
@@ -488,7 +488,7 @@ static inline uint16_t ts_lex_fast_next(
   return ts_lex_utf16le_next(v, sm, ptr, ptr_limit);
 }
 
-static inline uint16_t ts_lex_utf8_unicode_next(
+TS_FORCE_INLINE uint16_t ts_lex_utf8_unicode_next(
   TSLexTableView *v,
   TSLexStateMeta sm,
   const uint8_t *ptr,
@@ -500,7 +500,7 @@ static inline uint16_t ts_lex_utf8_unicode_next(
   return cp >= 0 ? ts_lex_unicode_action(v, sm, (uint32_t)cp) : UINT16_MAX;
 }
 
-static inline uint16_t ts_lex_utf16le_next(
+TS_FORCE_INLINE uint16_t ts_lex_utf16le_next(
   TSLexTableView *v,
   TSLexStateMeta sm,
   const uint8_t *ptr,
@@ -526,7 +526,7 @@ static inline uint16_t ts_lex_unicode_action(TSLexTableView *v, TSLexStateMeta s
   return ce[0] == tmpl ? ce[1] : sm.def;
 }
 
-static inline void ts_lex_record_simple_accept(
+TS_FORCE_INLINE void ts_lex_record_simple_accept(
   Lexer *self,
   uint16_t acc,
   Length pos,
@@ -541,7 +541,7 @@ static inline void ts_lex_record_simple_accept(
   self->token_end_position = pos;
 }
 
-static inline void ts_lex_commit_ascii_cursor(
+TS_FORCE_INLINE void ts_lex_commit_ascii_cursor(
   Lexer *self,
   Length pos,
   const uint8_t *ptr,
@@ -559,7 +559,7 @@ static inline void ts_lex_commit_ascii_cursor(
   }
 }
 
-static inline void ts_lex_commit_cursor(
+TS_FORCE_INLINE void ts_lex_commit_cursor(
   Lexer *self,
   Length pos,
   const uint8_t *ptr,
@@ -585,7 +585,7 @@ static inline void ts_lex_commit_cursor(
   wb_ts_lexer_get_lookahead(self);
 }
 
-static inline LexFastPos ts_lex_step_one(
+TS_FORCE_INLINE LexFastPos ts_lex_step_one(
   LexFastPos cur,
   bool utf16,
   uint32_t *extra_bytes
@@ -607,7 +607,7 @@ static inline LexFastPos ts_lex_step_one(
   return cur;
 }
 
-static inline LexFastPos ts_lex_fast_self_loop(
+TS_FORCE_INLINE LexFastPos ts_lex_fast_self_loop(
   LexUnicodeRun *run,
   TSLexStateMeta sm,
   uint16_t act,
@@ -621,7 +621,7 @@ static inline LexFastPos ts_lex_fast_self_loop(
   return TS_UNLIKELY(next_u >= 0x80u) ? ts_lex_unicode_self_loop(run, sm, act, cur) : cur;
 }
 
-static inline LexFastPos ts_lex_ascii_self_loop(
+TS_FORCE_INLINE LexFastPos ts_lex_ascii_self_loop(
   const TSLexTableView *v,
   TSLexStateMeta sm,
   uint16_t act,
@@ -641,7 +641,7 @@ static inline LexFastPos ts_lex_ascii_self_loop(
   return cur;
 }
 
-static inline LexFastPos ts_lex_utf16_ascii_self_loop(
+TS_FORCE_INLINE LexFastPos ts_lex_utf16_ascii_self_loop(
   const TSLexTableView *v,
   TSLexStateMeta sm,
   uint16_t act,
@@ -745,7 +745,7 @@ static inline uint32_t ts_lex_decode_non_ascii(
   return 4u;
 }
 
-static inline LexFastPos ts_lex_step_ascii(LexFastPos cur, uint16_t ch, uint32_t step) {
+TS_FORCE_INLINE LexFastPos ts_lex_step_ascii(LexFastPos cur, uint16_t ch, uint32_t step) {
   if (ch == '\n') {
     cur.row++;
     cur.col = 0;
@@ -756,7 +756,7 @@ static inline LexFastPos ts_lex_step_ascii(LexFastPos cur, uint16_t ch, uint32_t
   return cur;
 }
 
-static inline uint16_t ts_lex_read_u16le(const uint8_t *ptr) {
+TS_FORCE_INLINE uint16_t ts_lex_read_u16le(const uint8_t *ptr) {
   return (uint16_t)ptr[0] | ((uint16_t)ptr[1] << 8);
 }
 
