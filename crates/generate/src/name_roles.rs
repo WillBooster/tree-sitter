@@ -124,14 +124,16 @@ impl NameRoles {
             compiler.add_use(role, symbols.names(), word(i + 1)?)?;
         }
         for (i, scope) in self.scopes.iter().enumerate() {
+            let id = word(i + 1)?;
+            compiler.emit(&scope.close, &[3, id], 0..symbol_count)?;
             for name in scope.open.names() {
-                if compiler.scopes.insert(name, word(i + 1)?).is_some() {
+                if compiler.scopes.insert(name, id).is_some() {
                     return Err(format!("multiple scopes starting at '{name}'"));
                 }
             }
         }
         for (i, scope) in self.scopes.iter().enumerate() {
-            compiler.add_scope_boundaries(scope, word(i + 1)?)?;
+            compiler.add_scope_branches(scope, word(i + 1)?)?;
         }
         for (i, scope) in self.scopes.iter().enumerate() {
             compiler.add_scope(scope, word(i + 1)?)?;
@@ -219,8 +221,7 @@ impl<'a> ProfileCompiler<'a> {
         self.emit_scope_handoff(scope, id, destination)
     }
 
-    fn add_scope_boundaries(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
-        self.emit(&scope.close, &[3, id], 0..self.symbol_count)?;
+    fn add_scope_branches(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
                 self.emit(name, &[code, id], 0..self.token_count)?;

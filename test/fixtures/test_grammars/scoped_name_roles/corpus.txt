@@ -41,14 +41,14 @@ Agreement across conditional alternatives
 ===================
 maybe type T; otherwise type T; end
 T(i);
-maybe value T; end
+maybe arm value T; otherwise T(i); end
 T(i);
 type T, U; fn(maybe T end) { T(i); U(i); } T(i);
 ---
 (document
   (conditional (type_binding name: (name)) (type_binding name: (name)))
   (declaration (type_use (name)) (type_argument))
-  (conditional (value_binding name: (name)))
+  (conditional (value_binding name: (name)) (declaration (type_use (name)) (type_argument)))
   (call (value_use (name)) (value_argument))
   (type_binding name: (name) name: (name))
   (function parameters: (parameters (conditional_parameter name: (name)))

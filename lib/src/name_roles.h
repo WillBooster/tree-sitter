@@ -277,13 +277,10 @@ static TS_NOINLINE void ts_name_roles_shift(TSParser *self, StackVersion version
     if (*op == NameRoleOpen) {
       name_scope_open(self, version, &scope, op, pending, next);
     }
-    if (op[1] != initial || scope.scope != initial) {
-      continue;
-    }
-    if (*op == NameRoleClose) {
+    if (*op == NameRoleClose && op[1] == initial) {
       name_scope_close(self, &scope, initial);
     }
-    if (*op == NameRoleReset || *op == NameRoleOtherwise) {
+    if ((*op == NameRoleReset || *op == NameRoleOtherwise) && op[1] == scope.scope) {
       name_scope_branch(self, &scope, *op == NameRoleOtherwise);
     }
   }
