@@ -53,7 +53,6 @@ static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self);
 TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   Lexer *self, const TSLexTableView *v, TSLexerCheckpoint *tag0, uint16_t *state_ptr, bool *result, bool wide
 );
-static inline TSLexStateMeta ts_lex_fast_state_meta(const TSLexTableView *v, uint16_t state, bool wide);
 static inline uint16_t ts_lex_ascii_next(
   const TSLexTableView *v, TSLexStateMeta sm, const uint8_t *ptr, const uint8_t *ptr_limit
 );
@@ -201,7 +200,7 @@ TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   const uint8_t *ptr_limit = (const uint8_t *)self->chunk + (self->utf8_fast_limit - self->chunk_start);
   LexFastPos cur = {ptr_start, start.extent.row, start.extent.column};
   for (;;) {
-    TSLexStateMeta sm = ts_lex_fast_state_meta(v, state, wide);
+    TSLexStateMeta sm = ts_lex_state_meta_in(v, state, wide);
     uint16_t act = ts_lex_ascii_next(v, sm, cur.ptr, ptr_limit);
     if ((sm.acc | act) >= TS_LEX_EXTENDED_FLAG) break;
     Length pos = {start.bytes + (uint32_t)(cur.ptr - ptr_start), {cur.row, cur.col}};
@@ -224,16 +223,6 @@ TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   *state_ptr = state;
   ts_lex_end_ascii_run(self, start, ptr_start, cur, marked_end);
   return false;
-}
-
-// `wide` selects the 5-word state records with a 32-bit base.
-static inline TSLexStateMeta ts_lex_fast_state_meta(const TSLexTableView *v, uint16_t state, bool wide) {
-  if (!wide) {
-    const uint16_t *sm = &v->state_meta[(uint32_t)state * 4u];
-    return (TSLexStateMeta){sm[0], sm[1], sm[2], sm[3]};
-  }
-  const uint16_t *sm = &v->state_meta[(uint32_t)state * 5u];
-  return (TSLexStateMeta){ts_lex_read_u32(sm), sm[2], sm[3], sm[4]};
 }
 
 static inline void ts_lex_end_ascii_run(
