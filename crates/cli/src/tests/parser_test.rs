@@ -5468,6 +5468,86 @@ fn test_parsing_with_multiple_included_ranges() {
 }
 
 #[test]
+fn test_long_failed_ascii_lookahead_is_lexed_in_linear_time() {
+    let grammar = serde_json::json!({
+        "name": "unfinished_links",
+        "extras": [],
+        "rules": {
+            "document": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+                {"type": "SYMBOL", "name": "link"},
+                {"type": "SYMBOL", "name": "text"},
+                {"type": "STRING", "value": "\n"},
+            ]}},
+            "link": {"type": "TOKEN", "content": {"type": "PATTERN", "value": "\\[\\[[^\\]\\n]*\\]\\]"}},
+            "text": {"type": "TOKEN", "content": {"type": "CHOICE", "members": [
+                {"type": "STRING", "value": "["},
+                {"type": "STRING", "value": "]"},
+                {"type": "PATTERN", "value": "[^\\[\\]\\n]+"},
+            ]}},
+        },
+    })
+    .to_string();
+    let (name, code) = generate_parser(&grammar).unwrap();
+    let language = get_test_language(&name, &code, None);
+    for included_range in [false, true] {
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let mut measure_fastest = |count: usize| {
+            let source = format!("{}\nafter\n", "[[draft ".repeat(count));
+            if included_range {
+                parser
+                    .set_included_ranges(&[Range {
+                        start_byte: 0,
+                        end_byte: source.len(),
+                        start_point: Point::new(0, 0),
+                        end_point: Point::new(2, 0),
+                    }])
+                    .unwrap();
+            }
+            fastest_thread_time_per_run(Duration::from_millis(50), || {
+                assert!(!parser.parse(&source).unwrap().root_node().has_error());
+            })
+        };
+        let t_small = measure_fastest(400);
+        let t_large = measure_fastest(3200);
+        // Eight times the input takes about eight times as long; rescanning each unfinished link takes 64 times.
+        assert!(
+            t_large < t_small * 18,
+            "included_range={included_range}: small={t_small:?}, large={t_large:?}"
+        );
+    }
+}
+
+#[test]
+fn test_empty_token_at_later_included_range_start_ends_at_previous_range_end() {
+    let source_code = "`EXCLUDED`   ";
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("nullable_regex_parts"))
+        .unwrap();
+    parser
+        .set_included_ranges(&[
+            Range {
+                start_byte: 0,
+                end_byte: 1,
+                start_point: Point::new(0, 0),
+                end_point: Point::new(0, 1),
+            },
+            Range {
+                start_byte: 9,
+                end_byte: 13,
+                start_point: Point::new(0, 9),
+                end_point: Point::new(0, 13),
+            },
+        ])
+        .unwrap();
+    let tree = parser.parse(source_code).unwrap();
+    let content = tree.root_node().child(1).unwrap();
+    assert_eq!(content.kind(), "raw_content");
+    assert_eq!(content.byte_range(), 1..1);
+}
+
+#[test]
 fn test_parsing_with_included_range_containing_mismatched_positions() {
     let source_code = "<div>test</div>{_ignore_this_part_}";
 

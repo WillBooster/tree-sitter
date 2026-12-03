@@ -117,7 +117,7 @@ static inline uint16_t ts_language_lookup_with_descriptor(const TSLanguage *self
   return ts_language_lookup_described(self, descriptor, symbol);
 }
 
-static inline uint16_t ts_language_lookup_small_row(const TSLanguage *self, uint32_t index, TSSymbol symbol) {
+TS_SPEED_INLINE uint16_t ts_language_lookup_small_row(const TSLanguage *self, uint32_t index, TSSymbol symbol) {
   uint32_t encoding = index & SMALL_STATE_ENCODING_MASK;
   if (encoding == SMALL_STATE_DEFAULT_GOTO_FLAG) {
     return ts_language_small_set_contains(self, index & SMALL_STATE_OFFSET_MASK, symbol)

@@ -57,6 +57,9 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
 TS_FORCE_INLINE uint16_t ts_lex_ascii_next(
   const TSLexTableView *v, TSLexStateMeta sm, const uint8_t *ptr, const uint8_t *ptr_limit
 );
+TS_FORCE_INLINE void ts_lex_end_ascii_run(
+  Lexer *self, Length start, const uint8_t *ptr_start, LexFastPos cur, bool marked_end
+);
 TS_FORCE_INLINE bool ts_lex_step_simple_meta(
   Lexer *self, uint16_t acc, uint16_t act, Length pos, TSLexerCheckpoint *tag0, uint32_t *flags
 );
@@ -177,10 +180,14 @@ bool wb_ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_s
   return ts_lex_run_fallback(self, v, init);
 }
 
+// A run never crosses into the next included range, so only its start can be the start of a later range, where
+// `mark_end` places an empty token at the previous range's end; the general loop handles that position.
 static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self) {
   return self->current_position.bytes < self->utf8_fast_limit &&
     !self->has_decode_error &&
-    (uint32_t)self->data.lookahead < 0x80u;
+    (uint32_t)self->data.lookahead < 0x80u &&
+    (self->current_included_range_index == 0 ||
+     self->current_position.bytes != self->included_ranges[self->current_included_range_index].start_byte);
 }
 
 TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
@@ -192,10 +199,13 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
   bool wide_base
 ) {
   uint16_t state = *state_ptr;
-  uint32_t start_bytes = self->current_position.bytes;
+  uint16_t initial_state = state;
+  Length start = self->current_position;
+  bool marked_end = false;
+  uint32_t start_bytes = start.bytes;
   const uint8_t *ptr_start = (const uint8_t *)self->chunk + (start_bytes - self->chunk_start);
   const uint8_t *ptr_limit = (const uint8_t *)self->chunk + (self->utf8_fast_limit - self->chunk_start);
-  LexFastPos cur = {ptr_start, self->current_position.extent.row, self->current_position.extent.column};
+  LexFastPos cur = {ptr_start, start.extent.row, start.extent.column};
   for (;;) {
     TSLexStateMeta sm = ts_lex_state_meta_as(v, state, wide_base);
     uint16_t acc = sm.acc;
@@ -205,9 +215,11 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
     if (acc != 0) {
       ts_lex_record_simple_accept(self, acc, pos, tag0);
       *result = true;
+      marked_end = true;
     }
     if (act == 0) {
-      ts_lex_commit_ascii_cursor(self, pos, cur.ptr, (uint32_t)(cur.ptr - ptr_start));
+      ts_lex_end_ascii_run(self, start, ptr_start, cur, marked_end);
+      ts_lex_maybe_record_dead_ends(self, v, initial_state, start, *result);
       return true;
     }
     if (act & TS_LEX_SIMPLE_TAG0_FLAG) *tag0 = (TSLexerCheckpoint){{pos.bytes, cur.row, cur.col}};
@@ -218,10 +230,21 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
     state = ts_lex_finish_fast_step(self, act, start_bytes, ptr_start, cur);
   }
   *state_ptr = state;
-  uint32_t byte_delta = (uint32_t)(cur.ptr - ptr_start);
-  Length pos = {start_bytes + byte_delta, {cur.row, cur.col}};
-  ts_lex_commit_ascii_cursor(self, pos, cur.ptr, byte_delta);
+  ts_lex_end_ascii_run(self, start, ptr_start, cur, marked_end);
   return false;
+}
+
+TS_FORCE_INLINE void ts_lex_end_ascii_run(
+  Lexer *self,
+  Length start,
+  const uint8_t *ptr_start,
+  LexFastPos cur,
+  bool marked_end
+) {
+  uint32_t byte_delta = (uint32_t)(cur.ptr - ptr_start);
+  Length pos = {start.bytes + byte_delta, {cur.row, cur.col}};
+  if (TS_UNLIKELY(self->track_columns)) wb_ts_lexer_advance_ascii_columns(self, start, pos, marked_end);
+  ts_lex_commit_ascii_cursor(self, pos, cur.ptr, byte_delta);
 }
 
 TS_FORCE_INLINE uint16_t ts_lex_ascii_next(
