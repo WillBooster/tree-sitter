@@ -91,6 +91,7 @@ pub(super) struct KeywordMergeConstraints<'a> {
     clippy::too_many_arguments,
     reason = "all parameters are required for parse table minimization"
 )]
+// code-gauge-allow functionParameterCount -- table minimization uses the distinct grammar, alias, keyword and role inputs from this generation
 pub(super) fn minimize_parse_table(
     parse_table: &mut ParseTable,
     syntax_grammar: &SyntaxGrammar,
@@ -883,57 +884,11 @@ impl Minimizer<'_> {
             .any(|token| constraints.substituted_keywords.contains(token))
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- goto and shift chains share the same per-state positions and action-list identities through each rewrite
+    // code-gauge-allow functionNcss -- all rewrites of the state must converge before publishing its action lists
     fn remove_unit_reductions(&mut self, name_roles: Option<&NameRoles>) {
         let retained_symbols = self.retained_reduction_symbols(name_roles);
-        let mut unit_reduction_symbols_by_state = FxHashMap::default();
-        for (i, state) in self.parse_table.states.iter().enumerate() {
-            if state.has_eof_gated_reduce {
-                continue;
-            }
-            let mut only_unit_reductions = true;
-            let mut unit_reduction_symbol = None;
-            for (_, id) in state.terminal_entries.iter() {
-                for action in self.parse_table.action_lists.get(*id) {
-                    match action {
-                        ParseAction::ShiftExtra => continue,
-                        ParseAction::Reduce {
-                            child_count: 1,
-                            production_id: 0,
-                            dynamic_precedence: 0,
-                            symbol,
-                            ..
-                        } if !self.simple_aliases.contains_key(symbol)
-                            && !self.syntax_grammar.supertype_symbols.contains(symbol)
-                            && !self.syntax_grammar.extra_symbols.contains(symbol)
-                            && !retained_symbols.contains(symbol)
-                            && matches!(symbol.non_terminal_index(), Some(index)
-                                    if self.syntax_grammar.variables[index].kind
-                                        != VariableType::Named
-                            )
-                            && (unit_reduction_symbol.is_none()
-                                || unit_reduction_symbol == Some(symbol)) =>
-                        {
-                            unit_reduction_symbol = Some(symbol);
-                            continue;
-                        }
-                        _ => {}
-                    }
-                    only_unit_reductions = false;
-                    break;
-                }
-
-                if !only_unit_reductions {
-                    break;
-                }
-            }
-
-            if let Some(symbol) = unit_reduction_symbol
-                && only_unit_reductions
-            {
-                unit_reduction_symbols_by_state.insert(i as u32, *symbol);
-            }
-        }
-
+        let unit_reduction_symbols_by_state = self.unit_reductions(&retained_symbols);
         if unit_reduction_symbols_by_state.is_empty() {
             return;
         }
@@ -1013,8 +968,50 @@ impl Minimizer<'_> {
         }
     }
 
-    // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
-    // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
+    fn unit_reductions(&self, retained_symbols: &FxHashSet<Symbol>) -> FxHashMap<u32, Symbol> {
+        let mut unit_reduction_symbols_by_state = FxHashMap::default();
+        'states: for (i, state) in self.parse_table.states.iter().enumerate() {
+            if state.has_eof_gated_reduce {
+                continue;
+            }
+            let mut unit_reduction_symbol = None;
+            for action in state
+                .terminal_entries
+                .values()
+                .flat_map(|id| self.parse_table.action_lists.get(*id))
+            {
+                match action {
+                    ParseAction::ShiftExtra => {}
+                    ParseAction::Reduce {
+                        child_count: 1,
+                        production_id: 0,
+                        dynamic_precedence: 0,
+                        symbol,
+                        ..
+                    } if !self.simple_aliases.contains_key(symbol)
+                        && !self.syntax_grammar.supertype_symbols.contains(symbol)
+                        && !self.syntax_grammar.extra_symbols.contains(symbol)
+                        && !retained_symbols.contains(symbol)
+                        && matches!(symbol.non_terminal_index(), Some(index)
+                                if self.syntax_grammar.variables[index].kind
+                                    != VariableType::Named
+                        )
+                        && (unit_reduction_symbol.is_none()
+                            || unit_reduction_symbol == Some(symbol)) =>
+                    {
+                        unit_reduction_symbol = Some(symbol);
+                    }
+                    _ => continue 'states,
+                }
+            }
+
+            if let Some(symbol) = unit_reduction_symbol {
+                unit_reduction_symbols_by_state.insert(i as u32, *symbol);
+            }
+        }
+        unit_reduction_symbols_by_state
+    }
+
     fn retained_reduction_symbols(&self, name_roles: Option<&NameRoles>) -> FxHashSet<Symbol> {
         let mut retained_symbols = FxHashSet::default();
         if let Some(profile) = name_roles {
@@ -1039,6 +1036,8 @@ impl Minimizer<'_> {
         retained_symbols
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
+    // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
     fn merge_compatible_states(&mut self) {
         let core_count = 1 + self
             .parse_table
