@@ -732,6 +732,81 @@ TSNode wb_ts_node_named_child(TSNode self, uint32_t child_index) {
   return ts_node__child(self, child_index, false);
 }
 
+typedef struct {
+  NodeChildIterator children;
+  const TSFieldMapEntry *fields;
+  const TSFieldMapEntry *end;
+  TSFieldId inherited;
+} FieldProjectionFrame;
+
+static FieldProjectionFrame ts_node__projection_frame(TSNode node, TSFieldId inherited, TSFieldId requested) {
+  FieldProjectionFrame frame = {.children = ts_node_iterate_children(&node), .inherited = inherited};
+  if (requested) {
+    ts_language_field_map(node.tree->language, ts_subtree_production_id(ts_node__subtree(node)),
+                          &frame.fields, &frame.end);
+  }
+  return frame;
+}
+
+static TSFieldId ts_node__projection_field(const FieldProjectionFrame *frame, TSNode child,
+                                           TSFieldId requested, bool *may_inherit) {
+  *may_inherit = wb_ts_node_is_extra(child);
+  if (*may_inherit || !requested) {
+    return 0;
+  }
+  uint32_t index = frame->children.structural_child_index - 1;
+  TSFieldId direct = 0;
+  for (const TSFieldMapEntry *entry = frame->fields; entry < frame->end; entry++) {
+    if (entry->child_index != index) {
+      continue;
+    }
+    if (entry->inherited) {
+      *may_inherit |= entry->field_id == requested;
+    } else if (!direct) {
+      direct = entry->field_id;
+    }
+  }
+  return direct ? direct : frame->inherited;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- one traversal carries fields across hidden wrappers and excludes unrelated visible siblings
+void wb_ts_node_project_children(TSNode node, TSFieldId field, TSNodeArray *out) {
+  array_clear(out);
+  if (!wb_ts_node_child_count(node)) {
+    return;
+  }
+  Array(FieldProjectionFrame) parents = array_new();
+  // Recovery can expose a field through a hidden child that has no inherited field-map entry.
+  bool reliable_fields = !wb_ts_node_has_error(node);
+  FieldProjectionFrame frame = ts_node__projection_frame(node, 0, field);
+  for (;;) {
+    TSNode child;
+    if (!ts_node_child_iterator_next(&frame.children, &child)) {
+      if (!parents.size) {
+        break;
+      }
+      frame = array_pop(&parents);
+      continue;
+    }
+    bool may_inherit;
+    TSFieldId effective = ts_node__projection_field(&frame, child, field, &may_inherit);
+    if (ts_node__is_relevant(child, true)) {
+      if (field ? effective == field : wb_ts_node_is_named(child)) {
+        array_push(out, child);
+      }
+      continue;
+    }
+    if (!wb_ts_node_child_count(child) || (field && reliable_fields && effective != field && !may_inherit)) {
+      continue;
+    }
+    if (!ts_node_child_iterator_done(&frame.children)) {
+      array_push(&parents, frame);
+    }
+    frame = ts_node__projection_frame(child, effective, field);
+  }
+  array_delete(&parents);
+}
+
 TSNode wb_ts_node_child_by_field_id(TSNode self, TSFieldId field_id) {
   typedef struct {
     TSNode parent;

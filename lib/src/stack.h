@@ -29,7 +29,8 @@ typedef struct {
 typedef Array(StackSummaryEntry) StackSummary;
 
 // Create a stack.
-Stack *wb_ts_stack_new(SubtreePool *subtree_pool);
+typedef uint32_t (*StackNameRoleJoin)(void *,uint32_t,uint32_t);
+Stack *wb_ts_stack_new(SubtreePool *subtree_pool,void *payload,StackNameRoleJoin join_name_roles);
 
 // Release the memory reserved for a given stack.
 void wb_ts_stack_delete(Stack *self);
@@ -46,6 +47,8 @@ TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 
+Subtree wb_ts_stack_top_leaf(const Stack *, StackVersion);
+uint32_t *wb_ts_stack_name_roles(Stack *, StackVersion);
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version);
 void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context);
 
@@ -137,7 +140,7 @@ bool wb_ts_stack_has_unconfirmed_missing_token(const Stack *self, StackVersion v
 
 void wb_ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version, bool value);
 
-int wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version);
+TSRoleRank wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version);
 
 bool wb_ts_stack_has_advanced_since_error(const Stack *self, StackVersion version);
 

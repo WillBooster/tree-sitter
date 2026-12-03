@@ -78,6 +78,8 @@ pub enum RenderError {
     SparseTable(usize),
     #[error("Invalid generation profile: {0}")]
     Profile(String),
+    #[error("Invalid name roles: {0}")]
+    NameRoles(String),
     #[error("Parse action list offset {0} exceeds maximum value of {1}")]
     ActionListOffset(usize, usize),
     #[error("Reduce record offset {0} exceeds maximum value of {1}")]
@@ -169,11 +171,15 @@ struct SmallTables {
     bases: [RowBases; 2],
 }
 
+mod name_roles;
+
 #[derive(Default)]
 struct Generator {
     buffer: String,
     indent_level: usize,
     language_name: String,
+    name_roles: Option<crate::name_roles::NameRoles>,
+    name_role_words: Vec<u16>,
     parse_table: ParseTable,
     main_lex_table: LexTable,
     keyword_lex_table: LexTable,
@@ -230,6 +236,7 @@ impl Generator {
         self.add_string_tables();
         self.add_unique_symbol_map();
         self.add_symbol_metadata_list();
+        self.compile_name_roles()?;
 
         if !self.field_names.is_empty() {
             self.add_field_sequences();
@@ -1402,8 +1409,10 @@ impl Generator {
             }
             result => result?,
         }
-        let abi = if !extra_returns.is_empty() {
+        let abi = if self.name_roles.is_some() {
             LANGUAGE_VERSION
+        } else if !extra_returns.is_empty() {
+            0x5742_0010
         } else if self.wide_actions {
             0x5742_000f
         } else {
@@ -2364,6 +2373,9 @@ impl Generator {
             ));
         }
 
+        if !self.name_role_words.is_empty() {
+            self.add_name_role_table(&parse_table_entries)?;
+        }
         add_line!(self, "static const uint32_t ts_parse_actions[] = {{");
         indent!(self);
         for (i, id) in parse_table_entries {
@@ -2512,6 +2524,7 @@ impl Generator {
 
     fn add_language_table_fields(&mut self) {
         add_line!(self, ".abi_version = LANGUAGE_VERSION,");
+        self.add_name_role_fields();
         add_line!(self, ".symbol_count = SYMBOL_COUNT,");
         add_line!(self, ".alias_count = ALIAS_COUNT,");
         add_line!(self, ".token_count = TOKEN_COUNT,");
@@ -2838,6 +2851,7 @@ impl Generator {
 // code-gauge-allow functionParameterCount -- public generator entry point takes pre-built grammar components
 pub fn render_c_code(
     name: StrId,
+    name_roles: Option<crate::name_roles::NameRoles>,
     tables: Tables,
     syntax_grammar: SyntaxGrammar,
     lexical_grammar: LexicalGrammar,
@@ -2849,6 +2863,7 @@ pub fn render_c_code(
 ) -> RenderResult<String> {
     Generator {
         language_name: str_pool.resolve(name).to_string(),
+        name_roles,
         profile: profile.cloned(),
         parse_table: tables.parse_table,
         main_lex_table: tables.main_lex_table,

@@ -105,6 +105,8 @@ typedef struct {
   bool valid;
 } TSLexExtScanCache;
 
+typedef Array(char) IdentifierBytes;
+
 typedef struct {
   TSLexer data;
   Length current_position;
@@ -155,6 +157,7 @@ typedef struct {
   char debug_buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
 } Lexer;
 
+const char *wb_ts_lexer_identifier_bytes(Lexer *, Length, uint32_t, IdentifierBytes *);
 void wb_ts_lexer_init(Lexer *self);
 void wb_ts_lexer_delete(Lexer *self);
 void wb_ts_lexer_clear_cache(Lexer *self);

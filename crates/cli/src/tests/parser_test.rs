@@ -1865,6 +1865,111 @@ fn test_keyword_lookup_with_overlapping_unicode_word_prefixes() {
 }
 
 #[test]
+fn test_scoped_name_roles_across_input_encodings() {
+    let excluded = "value ΩOMEGA;";
+    let source = format!(
+        "type ΩOMEGA;{excluded}ΩOMEGA({}); {{ value ΩOMEGA; ΩOMEGA(i); }} ΩOMEGA(?); ΩOMEGA(i);",
+        "i ".repeat(64)
+    );
+    for language in [
+        get_test_fixture_language("scoped_name_roles"),
+        #[cfg(feature = "wasm")]
+        super::helpers::fixtures::get_test_fixture_language_wasm("scoped_name_roles"),
+    ] {
+        let mut parser = Parser::new();
+        #[cfg(feature = "wasm")]
+        if language.is_wasm() {
+            parser
+                .set_wasm_store(
+                    tree_sitter::WasmStore::new(&super::helpers::fixtures::ENGINE).unwrap(),
+                )
+                .unwrap();
+        }
+        parser.set_language(&language).unwrap();
+        let verify = |tree: &Tree| {
+            let root = tree.root_node();
+            assert!(!root.has_error(), "{}", root.to_sexp());
+            let kinds: Vec<_> = root
+                .named_children(&mut root.walk())
+                .map(|node| node.kind())
+                .collect();
+            assert_eq!(
+                kinds,
+                [
+                    "type_binding",
+                    "declaration",
+                    "block",
+                    "call",
+                    "declaration"
+                ]
+            );
+            assert_eq!(
+                root.named_child(2).unwrap().named_child(1).unwrap().kind(),
+                "call"
+            );
+        };
+        let kept_end = source.find(excluded).unwrap();
+        let kept_start = kept_end + excluded.len();
+        let ranges = |start: usize, end: usize, length: usize| {
+            [
+                Range {
+                    start_byte: 0,
+                    end_byte: start,
+                    start_point: Point::new(0, 0),
+                    end_point: Point::new(0, start),
+                },
+                Range {
+                    start_byte: end,
+                    end_byte: length,
+                    start_point: Point::new(0, end),
+                    end_point: Point::new(0, length),
+                },
+            ]
+        };
+        parser
+            .set_included_ranges(&ranges(kept_end, kept_start, source.len()))
+            .unwrap();
+        verify(&parser.parse(&source).unwrap());
+        verify(
+            &parser
+                .parse_with_options(
+                    &mut |offset, _| {
+                        source.as_bytes()[offset..(offset + 2).min(source.len())].to_vec()
+                    },
+                    None,
+                )
+                .unwrap(),
+        );
+
+        let units: Vec<_> = source.encode_utf16().collect();
+        parser
+            .set_included_ranges(&ranges(
+                source[..kept_end].encode_utf16().count() * 2,
+                source[..kept_start].encode_utf16().count() * 2,
+                units.len() * 2,
+            ))
+            .unwrap();
+        verify(
+            &parser
+                .parse_utf16_le_with_options(
+                    &mut |offset, _| units[offset..(offset + 1).min(units.len())].to_vec(),
+                    None,
+                )
+                .unwrap(),
+        );
+        let big: Vec<_> = units.iter().map(|x| x.to_be()).collect();
+        verify(
+            &parser
+                .parse_utf16_be_with_options(
+                    &mut |offset, _| big[offset..(offset + 1).min(big.len())].to_vec(),
+                    None,
+                )
+                .unwrap(),
+        );
+    }
+}
+
+#[test]
 fn test_generated_keywords_preserve_streaming_utf16_and_included_ranges() {
     for (suffix, extras, separator) in [
         ("ascii", "\\s", " "),

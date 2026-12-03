@@ -53,6 +53,8 @@ extern "C" {
 #define SUBTREE_FLAG_EXTRA_GROUP (1u << 6)
 #define SUBTREE_FLAG_UNBALANCED_REPEAT (1u << 7)
 
+#include "./parse_rank.h"
+
 typedef struct {
   Length padding;
   Length size;
@@ -70,7 +72,7 @@ typedef struct {
       uint32_t named_child_count;
       uint32_t visible_descendant_count;
       union {
-        int32_t dynamic_precedence;
+        TSRoleRank dynamic_precedence;
         uint32_t stack_link_count;
       };
     };
@@ -133,6 +135,7 @@ typedef struct {
 } TreeArena;
 
 typedef struct {
+  TSNameRoleStore *role_store;
   TreeArena arena;
   MutableSubtreeArray tree_stack;
 } SubtreePool;
@@ -161,13 +164,9 @@ Subtree wb_ts_subtree_new_error(
 Subtree wb_ts_subtree_new_extra_group(
   SubtreePool *pool, Subtree left, Subtree right, const TSLanguage *language
 );
-MutableSubtree wb_ts_subtree_finish_node(
-  SubtreeHeapData *data,
-  TSSymbol symbol,
-  uint32_t child_count,
-  unsigned production_id,
-  const TSLanguage *language
-);
+MutableSubtree wb_ts_subtree_finish_node(SubtreePool *pool, SubtreeHeapData *data, TSSymbol symbol,
+                                         uint32_t child_count, unsigned production_id,
+                                         const TSLanguage *language);
 MutableSubtree wb_ts_subtree_new_node(
   SubtreePool *pool,
   TSSymbol symbol,
@@ -175,12 +174,9 @@ MutableSubtree wb_ts_subtree_new_node(
   unsigned production_id,
   const TSLanguage *language
 );
-MutableSubtree wb_ts_subtree_init_scratch_node(
-  TSSymbol symbol,
-  SubtreeArray *scratch_trees,
-  unsigned production_id,
-  const TSLanguage *language
-);
+MutableSubtree wb_ts_subtree_init_scratch_node(SubtreePool *pool, TSSymbol symbol,
+                                               SubtreeArray *scratch_trees, unsigned production_id,
+                                               const TSLanguage *language);
 Subtree wb_ts_subtree_new_error_node(
   SubtreePool *pool,
   SubtreeArray *children,
@@ -200,10 +196,9 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
 void wb_ts_subtree_set_symbol(
   SubtreePool *pool, MutableSubtree *self, TSSymbol symbol, const TSLanguage *language
 );
-unsigned wb_ts_subtree_compress(
-  MutableSubtree self, unsigned count, const TSLanguage *language, MutableSubtreeArray *stack
-);
-void wb_ts_subtree_summarize_children(MutableSubtree self, const TSLanguage *language);
+unsigned wb_ts_subtree_compress(SubtreePool *pool, MutableSubtree self, unsigned count,
+                                const TSLanguage *language, MutableSubtreeArray *stack);
+void wb_ts_subtree_summarize_children(SubtreePool *pool, MutableSubtree self, const TSLanguage *language);
 
 typedef struct {
   bool include_all;
@@ -422,7 +417,7 @@ static inline bool ts_subtree_has_completed_prefix(Subtree self) {
   );
 }
 
-static inline int32_t ts_subtree_dynamic_precedence(Subtree self) {
+static inline TSRoleRank ts_subtree_dynamic_precedence(Subtree self) {
   if (ts_subtree_child_count(self) == 0 || ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_EXTRA_GROUP)) {
     return 0;
   }

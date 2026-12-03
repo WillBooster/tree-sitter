@@ -36,13 +36,25 @@ typedef struct {
 typedef struct {
   uint16_t list_mask;
   uint8_t record_shift;
+  bool extra_returns;
 } ActionLayout;
 
+static inline bool ts_language_wide_actions(const TSLanguage *language) {
+  return language->abi_version == TS_NAME_ROLES_ABI ? (language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS) != 0
+                                                    : language->abi_version >= TS_WIDE_ACTION_ABI;
+}
+
+static inline bool ts_language_extra_returns(const TSLanguage *language) {
+  return language->abi_version == TS_NAME_ROLES_ABI ? (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) != 0
+                                                    : language->abi_version >= TS_EXTRA_RETURN_ABI;
+}
+
 static inline ActionLayout ts_language_action_layout(const TSLanguage *language) {
-  bool wide = language->abi_version >= TS_WIDE_ACTION_ABI;
+  bool wide = ts_language_wide_actions(language);
   return (ActionLayout){
     .list_mask = wide ? UINT16_MAX : TS_PARSE_TABLE_ACTION_MASK,
     .record_shift = wide ? 4 : 8,
+    .extra_returns = ts_language_extra_returns(language),
   };
 }
 
@@ -61,12 +73,12 @@ static inline void ts_language_decode_entry(
   entry->cell = cell;
 }
 
-// Only token reuse reads this, so decoding it on every lookup would cost more than the ABI check here. An entry for
+// Only token reuse reads this, so keep it packed until a cached token asks for it. An entry for
 // a symbol without terminal actions, such as `ts_builtin_sym_error`, has no action list.
-static inline bool ts_table_entry_is_reusable(const TSLanguage *language, const TableEntry *entry) {
-  return language->abi_version >= TS_WIDE_ACTION_ABI
-    ? entry->actions && (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
-    : (entry->cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
+static inline bool ts_table_entry_is_reusable(ActionLayout layout, const TableEntry *entry) {
+  return layout.record_shift == 4
+           ? entry->actions && (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
+           : (entry->cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
 }
 
 typedef enum {
@@ -101,7 +113,8 @@ typedef struct {
 // Languages with another ABI version may lay out `TSLanguage` differently after `abi_version`,
 // so accessors called before a parser accepts a language must check `ts_language_has_supported_abi` first.
 static inline bool ts_language_abi_version_is_supported(uint32_t abi_version) {
-  return abi_version >= TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION && abi_version <= TREE_SITTER_LANGUAGE_VERSION;
+  return (abi_version >= TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION && abi_version <= TS_EXTRA_RETURN_ABI) ||
+    abi_version == TS_NAME_ROLES_ABI;
 }
 
 static inline bool ts_language_has_supported_abi(const TSLanguage *self) {
@@ -157,6 +170,7 @@ TS_SPEED_INLINE uint16_t ts_language_lookup_small_row(const TSLanguage *self, ui
 }
 
 void wb_ts_language_table_entry(const TSLanguage *self, TSStateId state, TSSymbol symbol, TableEntry *result);
+bool wb_ts_language_name_roles_valid(const TSLanguage *language);
 TSLexerMode wb_ts_language_lex_mode_for_state(const TSLanguage *self, TSStateId state);
 bool wb_ts_language_is_reserved_word(const TSLanguage *self, TSStateId state, TSSymbol symbol);
 TSSymbolMetadata wb_ts_language_symbol_metadata(const TSLanguage *self, TSSymbol symbol);

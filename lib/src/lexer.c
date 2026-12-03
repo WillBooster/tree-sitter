@@ -338,6 +338,49 @@ static bool ts_lexer__seek_included_range(Lexer *self, unsigned first_range) {
   return false;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- included ranges, a reusable chunk, and short callback reads share one spelling boundary
+const char *wb_ts_lexer_identifier_bytes(Lexer *self, Length start, uint32_t size, IdentifierBytes *buffer) {
+  if (!size) {
+    return NULL;
+  }
+  unsigned index = ts_lexer__first_included_range(self, start.bytes);
+  if (index >= self->included_range_count) {
+    return NULL;
+  }
+  const TSRange *range = &self->included_ranges[index];
+  if (start.bytes < range->start_byte || start.bytes > range->end_byte ||
+      size > range->end_byte - start.bytes) {
+    return NULL;
+  }
+  if (self->chunk && start.bytes >= self->chunk_start) {
+    uint32_t offset = start.bytes - self->chunk_start;
+    if (offset <= self->chunk_size && size <= self->chunk_size - offset) {
+      return self->chunk + offset;
+    }
+  }
+  // A caller may refill a single buffer on every read, invalidating the lexer's cached chunk.
+  ts_lexer__clear_chunk(self);
+  array_clear(buffer);
+  while (buffer->size < size) {
+    uint32_t available;
+    const char *chunk = self->input.read(self->input.payload, start.bytes, start.extent, &available);
+    if (!chunk || !available) {
+      return NULL;
+    }
+    uint32_t count = size - buffer->size;
+    if (count > available) {
+      count = available;
+    }
+    if (!buffer->size && count == size) {
+      return chunk;
+    }
+    array_extend(buffer, count, chunk);
+    start.bytes += count;
+    start.extent.column += count;
+  }
+  return buffer->contents;
+}
+
 static void ts_lexer_goto(Lexer *self, Length position) {
   if (self->track_columns && position.bytes != self->current_position.bytes) {
     ts_lexer__invalidate_column_data(self);

@@ -1,0 +1,33 @@
+export default grammar({
+  name: 'scoped_name_roles',
+  nameRoles: {
+    identifiers: ['name'],
+    uses: {type: 'type_use', value: 'value_use'},
+    bindings: [
+      {rule: 'type_binding', role: 'type', path: ['name']},
+      {rule: 'value_binding', role: 'value', path: ['name']},
+      {rule: 'unknown_binding', path: ['name']},
+      {rule: 'shadow_type', role: 'type', path: ['name'], onlyWhenBound: true},
+    ],
+    scopes: [{open: '{', close: '}'}, {open: 'maybe', close: 'end', otherwise: ['otherwise']}],
+  },
+  conflicts: $ => [[$.type_use, $.value_use]],
+  rules: {
+    document: $ => repeat($._item),
+    _item: $ => choice($.type_binding, $.value_binding, $.unknown_binding, $.shadow_type,
+                       $.block, $.conditional, $.declaration, $.call),
+    conditional: $ => seq('maybe', repeat($._item), optional(seq('otherwise', repeat($._item))), 'end'),
+    block: $ => seq('{', repeat($._item), '}'),
+    type_binding: $ => seq('type', field('name', $.name), repeat(seq(',', field('name', $.name))), ';'),
+    value_binding: $ => seq('value', field('name', $.name), ';'),
+    shadow_type: $ => seq('retype', field('name', $.name), ';'),
+    unknown_binding: $ => seq('unknown', field('name', $.name), ';'),
+    declaration: $ => seq($.type_use, '(', repeat1($.type_argument), ')', ';'),
+    call: $ => seq($.value_use, '(', repeat1($.value_argument), ')', ';'),
+    type_use: $ => $.name,
+    value_use: $ => $.name,
+    type_argument: () => choice('i', '!'),
+    value_argument: () => prec.dynamic(9, choice('i', '?')),
+    name: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
+  },
+});

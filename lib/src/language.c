@@ -1,4 +1,5 @@
 #include "./language.h"
+#include "./name_role_table.h"
 #include "./atomic.h"
 #include "./wasm_store.h"
 #include "tree_sitter/api.h"
@@ -89,7 +90,9 @@ const TSLanguage *wb_ts_language_copy_without_callbacks(const TSLanguage *self) 
 #ifdef __wasm__
   if (self && wb_ts_language_is_parseable(self)) {
     TSUnparseableLanguage *result = ts_calloc(1, sizeof(TSUnparseableLanguage));
-    memcpy(&result->language, self, sizeof(TSLanguage));
+    memcpy(&result->language, self,
+           self->abi_version == TS_NAME_ROLES_ABI ? sizeof(TSLanguage)
+                                                  : offsetof(TSLanguage, name_role_word_count));
     result->language.lex_table = NULL;
     result->language.keyword_lex_table = NULL;
     result->language.flags =
@@ -434,4 +437,127 @@ static int ts_language__compare_field_name(
     if (a == 0) return -1;
   }
   return candidate[name_length] == '\0' ? 0 : 1;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- every variable-width instruction must prove its own bounds before advancing the decoder
+static bool ts_name_roles_check_instruction(const TSLanguage *language, const uint16_t **cursor,
+                                            const uint16_t *end) {
+  const uint16_t *op = *cursor;
+  size_t remaining = (size_t)(end - op);
+  if (*op == NameRoleBind) {
+    if (remaining < 4 || !op[3] || op[3] > remaining - 4) {
+      return false;
+    }
+    const uint16_t *next = op + 4 + op[3];
+    for (const uint16_t *step = op + 4; step < next; step++) {
+      if (*step == NameRoleIdentifier || (*step & NameRoleValueMask) > language->field_count) {
+        return false;
+      }
+    }
+    *cursor = next;
+    return true;
+  }
+  if (*op == NameRoleOpen) {
+    if (remaining < 6) {
+      return false;
+    }
+    op += 3;
+    for (unsigned set = 0; set < 3; set++) {
+      if (op == end || *op > (size_t)(end - op - 1)) {
+        return false;
+      }
+      const uint16_t *next = op + 1 + *op;
+      while (++op < next) {
+        if (*op >= language->symbol_count) {
+          return false;
+        }
+      }
+    }
+    *cursor = op;
+    return true;
+  }
+  if (remaining < 2 || (*op != NameRoleClose && *op != NameRoleReset && *op != NameRoleOtherwise)) {
+    return false;
+  }
+  *cursor = op + 2;
+  return true;
+}
+
+static bool ts_name_roles_check_programs(const TSLanguage *language, const uint16_t *programs, uint32_t count,
+                                         bool *starts) {
+  const uint16_t *end = programs + count;
+  for (const uint16_t *op = programs; op < end; op++) {
+    starts[op - programs] = true;
+    while (op < end && *op) {
+      if (!ts_name_roles_check_instruction(language, &op, end)) {
+        return false;
+      }
+    }
+    if (op == end) {
+      return false;
+    }
+  }
+  uint32_t symbols = language->symbol_count + language->alias_count;
+  for (uint32_t i = 0; i < symbols; i++) {
+    uint16_t offset = language->name_roles[symbols + i];
+    if (offset && (offset > count || !starts[offset - 1])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- site validation checks ordering, list boundaries, and referenced role IDs together
+static bool ts_name_roles_check_sites(const uint16_t *lists, const uint16_t *sites, uint32_t count,
+                                      bool *starts) {
+  for (const uint16_t *at = lists; at < sites;) {
+    starts[at - lists] = true;
+    uint16_t length = *at++;
+    if (length < 2 || length > (size_t)(sites - at)) {
+      return false;
+    }
+    uint16_t previous = 0;
+    for (unsigned i = 0; i < length; i++) {
+      uint16_t role = *at++;
+      if (role <= previous || role > NameRoleValueMask) {
+        return false;
+      }
+      previous = role;
+    }
+  }
+  for (uint32_t i = 0; i < count; i++) {
+    uint16_t offset = sites[2 * i + 1];
+    if (offset >= (size_t)(sites - lists) || !starts[offset]) {
+      return false;
+    }
+    if (i && sites[2 * i] <= sites[2 * i - 2]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool wb_ts_language_name_roles_valid(const TSLanguage *language) {
+  if (language->abi_version != TS_NAME_ROLES_ABI) {
+    return true;
+  }
+  if (language->flags & ~(TS_LANGUAGE_FLAG_WASM | TS_LANGUAGE_FLAG_UNPARSEABLE |
+                          TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS)) return false;
+  const uint16_t *words = language->name_roles;
+  uint32_t length = language->name_role_word_count;
+  uint32_t symbols = language->symbol_count + language->alias_count;
+  if (!words || length < 2 || symbols > (length - 2) / 2) {
+    return false;
+  }
+  uint32_t program_count = words[length - 2], site_count = words[length - 1];
+  if (site_count > (length - 2) / 2 || 2 * symbols + program_count > length - 2 - 2 * site_count) {
+    return false;
+  }
+  const uint16_t *programs = words + 2 * symbols, *lists = programs + program_count,
+                 *sites = words + length - 2 - 2 * site_count;
+  bool *starts = ts_calloc((size_t)(sites - programs) + 1, sizeof(*starts));
+  bool valid = ts_name_roles_check_programs(language, programs, program_count, starts) &&
+               ts_name_roles_check_sites(lists, sites, site_count, starts + program_count);
+  ts_free(starts);
+  return valid;
 }

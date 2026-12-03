@@ -105,10 +105,10 @@ export let MIN_COMPATIBLE_VERSION: number;
  */
 export function assertSupportedLanguage(language: Language): void {
   const version = C._wb_ts_language_abi_version(language[0]);
-  if (version < MIN_COMPATIBLE_VERSION || version > LANGUAGE_VERSION) {
+  if (version < MIN_COMPATIBLE_VERSION || (version > 0x57420010 && version !== LANGUAGE_VERSION)) {
     throw new Error(
       `Incompatible language version 0x${(version >>> 0).toString(16)}. ` +
-      `Expected 0x${MIN_COMPATIBLE_VERSION.toString(16)} to 0x${LANGUAGE_VERSION.toString(16)}.`
+      `Expected 0x${MIN_COMPATIBLE_VERSION.toString(16)} through 0x57420010 or 0x${LANGUAGE_VERSION.toString(16)}.`
     );
   }
 }

@@ -1,0 +1,67 @@
+===================
+Scoped binding and competing statement
+===================
+type T;
+T(i);
+{ value T; T(i); }
+T(i);
+---
+(document
+  (type_binding name: (name))
+  (declaration (type_use (name)) (type_argument))
+  (block (value_binding name: (name)) (call (value_use (name)) (value_argument)))
+  (declaration (type_use (name)) (type_argument)))
+
+===================
+Unknown binding and unique syntax
+===================
+type T;
+T(?);
+unknown T;
+T(i);
+T(!);
+---
+(document
+  (type_binding name: (name))
+  (call (value_use (name)) (value_argument))
+  (unknown_binding name: (name))
+  (call (value_use (name)) (value_argument))
+  (declaration (type_use (name)) (type_argument)))
+
+===================
+Agreement across conditional alternatives
+===================
+maybe type T; otherwise type T; end
+T(i);
+maybe value T; end
+T(i);
+---
+(document
+  (conditional (type_binding name: (name)) (type_binding name: (name)))
+  (declaration (type_use (name)) (type_argument))
+  (conditional (value_binding name: (name)))
+  (call (value_use (name)) (value_argument)))
+
+===================
+Early declaration shadows an existing binding
+===================
+value T; retype T; T(i);
+retype U; U(i);
+---
+(document
+  (value_binding name: (name))
+  (shadow_type name: (name))
+  (declaration (type_use (name)) (type_argument))
+  (shadow_type name: (name))
+  (call (value_use (name)) (value_argument)))
+
+===================
+Repeated fields establish independent names
+===================
+type T, U;
+T(i); U(i);
+---
+(document
+  (type_binding name: (name) name: (name))
+  (declaration (type_use (name)) (type_argument))
+  (declaration (type_use (name)) (type_argument)))

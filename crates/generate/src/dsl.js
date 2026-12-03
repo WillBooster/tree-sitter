@@ -615,6 +615,7 @@ function grammar(baseGrammar, options) {
       externals,
       inline,
       supertypes,
+      name_roles: options.nameRoles,
       mergeable_externals: mergeableExternals.length ? mergeableExternals : undefined,
       reserved,
     },
