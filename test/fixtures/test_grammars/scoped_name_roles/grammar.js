@@ -14,7 +14,7 @@ export default grammar({
     scopes: [
       {open: '{', close: '_block_end'},
       {open: 'else', close: 'endif'},
-      {open: 'if', close: 'else'},
+      {open: 'if', close: 'else', nextScope: '{'},
       {open: 'do', close: 'fenced_block'},
       {open: '<', close: '>', transparentIn: ['parameter_group'], nextScope: '{'},
       {open: 'maybe', close: 'end', otherwise: ['otherwise']},

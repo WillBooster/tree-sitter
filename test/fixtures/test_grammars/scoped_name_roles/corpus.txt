@@ -4,7 +4,7 @@ Scoped binding and competing statement
 type T;
 T/*one*//*two*/(i);
 | do type U; | do value U; U(i); | U(i); | U(i);
-if value T; else T(i); endif
+if value T; else { T(i); } endif { T(i); }
 { value T; T(i); } endblock
 T(i);
 ---
@@ -15,7 +15,8 @@ T(i);
     (fenced_block (value_binding name: (name)) (call (value_use (name)) (value_argument)))
     (declaration (type_use (name)) (type_argument)))
   (call (value_use (name)) (value_argument))
-  (branches (value_binding name: (name)) (declaration (type_use (name)) (type_argument)))
+  (branches (value_binding name: (name)) (block (declaration (type_use (name)) (type_argument))))
+  (block (declaration (type_use (name)) (type_argument)))
   (block (value_binding name: (name)) (call (value_use (name)) (value_argument)))
   (declaration (type_use (name)) (type_argument)))
 

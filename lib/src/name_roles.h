@@ -230,9 +230,9 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   uint32_t entering = next == kind ? pending : 0;
   if (scope->pending_scope == kind) {
     entering = name_map_merge(&self->name_roles->maps, entering, scope->pending, NameMapOverlay);
-    scope->pending = 0;
-    scope->pending_scope = 0;
   }
+  scope->pending = 0;
+  scope->pending_scope = 0;
   uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
   uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
   *scope = (NameScope){
