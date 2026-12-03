@@ -19,3 +19,13 @@
 #define TS_PTR_SIZE 64
 #endif
 #endif
+
+// For static functions on the per-token path that also have rarely used callers: compilers stop inlining a large
+// static function once it has a second caller.
+#ifndef TS_ALWAYS_INLINE
+#if defined _WIN32 && !defined __GNUC__
+#define TS_ALWAYS_INLINE static __forceinline
+#else
+#define TS_ALWAYS_INLINE static inline __attribute__((always_inline))
+#endif
+#endif

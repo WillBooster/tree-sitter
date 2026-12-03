@@ -50,7 +50,7 @@ typedef struct {
 } LexUnicodeLoop;
 
 static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self);
-static inline bool ts_lex_utf8_ascii_fast(
+TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   Lexer *self, const TSLexTableView *v, TSLexerCheckpoint *tag0, uint16_t *state_ptr, bool *result, bool wide
 );
 static inline TSLexStateMeta ts_lex_fast_state_meta(const TSLexTableView *v, uint16_t state, bool wide);
@@ -186,7 +186,7 @@ static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self) {
 }
 
 // Instantiated per state record layout so that the loop reads fixed offsets.
-static inline __attribute__((always_inline)) bool ts_lex_utf8_ascii_fast(
+TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   Lexer *self,
   const TSLexTableView *v,
   TSLexerCheckpoint *tag0,

@@ -10,16 +10,6 @@ extern "C" {
 
 #define ts_builtin_sym_error_repeat (ts_builtin_sym_error - 1)
 
-// For static functions on the per-token path that also have rarely used callers: compilers stop inlining a large
-// static function once it has a second caller.
-#ifndef TS_ALWAYS_INLINE
-#if defined _WIN32 && !defined __GNUC__
-#define TS_ALWAYS_INLINE static __forceinline
-#else
-#define TS_ALWAYS_INLINE static inline __attribute__((always_inline))
-#endif
-#endif
-
 // Each small state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
 // states start `small_parse_table`: per-nonterminal defaults, then a 64-state directory bitmap, then the
 // 32-bit map entries of non-empty goto rows. Bits 29-31 of a map entry identify its encoding: grouped (`0`),
