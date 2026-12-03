@@ -283,10 +283,9 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
   }
 }
 
-static bool name_role_children(NameRolesWorkspace *workspace, NameProjection child, TSFieldId field) {
-  TSFieldId next = child.spine;
-  if (!next && child.remaining && (*child.step & NameRoleIdentifier)) next = *child.step & NameRoleValueMask;
-  wb_ts_node_project_children(child.node, field, next, UINT32_MAX, &workspace->projected_children);
+static bool name_role_children(TSParser *self, NameProjection child, TSFieldId field) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  wb_ts_node_project_children(self, child.node, field, UINT32_MAX, &workspace->projected_children);
   for (uint32_t i = 0; i < workspace->projected_children.size; i++) {
     child.node = *array_get(&workspace->projected_children, i);
     array_push(&workspace->projections, child);
@@ -294,10 +293,10 @@ static bool name_role_children(NameRolesWorkspace *workspace, NameProjection chi
   return workspace->projected_children.size > 0;
 }
 
-static uint32_t name_projection_index(TSParser *self, TSNode node, TSFieldId field, bool save) {
+static uint32_t name_projection_index(TSParser *self, TSNode node, uint64_t selector, bool save) {
   Subtree tree = *(const Subtree *)node.id;
   uint64_t key[] = {tree.bits, ((uint64_t)node.context[3] << 32) | wb_ts_node_start_byte(node),
-                    field};
+                    selector};
   ScannerStateTable *keys = &self->name_roles->projection_keys;
   if (save) return scanner_state_table_intern(keys, (const char *)&key, sizeof(key));
   if (!keys->buckets.size) return 0;
@@ -306,19 +305,37 @@ static uint32_t name_projection_index(TSParser *self, TSNode node, TSFieldId fie
                                    (const char *)&key, sizeof(key));
 }
 
-enum { NameSpineThreshold = 32 };
+static void name_projection_save(TSParser *self, TSNode node, uint64_t selector, NameProjectionResult result) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  uint32_t id = name_projection_index(self, node, selector, true);
+  if (id > workspace->projection_results.size) {
+    // The cached endpoint's child slot belongs to this retained subtree.
+    result.tree = *(const Subtree *)node.id;
+    wb_ts_subtree_retain(result.tree);
+    array_push(&workspace->projection_results, result);
+  }
+}
+
+static uint64_t name_hidden_projection(TSFieldId field, TSFieldId inherited) {
+  return ((uint64_t)1 << 32) | ((uint32_t)inherited << 16) | field;
+}
+
+bool wb_ts_parser_cached_field(TSParser *self, TSNode node, TSFieldId field, TSFieldId inherited, TSNode *endpoint) {
+  uint32_t id = name_projection_index(self, node, name_hidden_projection(field, inherited), false);
+  if (!id) return false;
+  *endpoint = array_get(&self->name_roles->projection_results, id - 1)->endpoint;
+  endpoint->tree = node.tree;
+  return true;
+}
+
+void wb_ts_parser_cache_field(TSParser *self, TSNode node, TSFieldId field, TSFieldId inherited, TSNode endpoint) {
+  name_projection_save(self, node, name_hidden_projection(field, inherited), (NameProjectionResult){.endpoint = endpoint});
+}
 
 static void name_spine_save(TSParser *self, TSFieldId field, uint32_t spelling) {
   NameRolesWorkspace *workspace = self->name_roles;
   for (uint32_t i = 0; i < workspace->spine_nodes.size; i++) {
-    TSNode node = *array_get(&workspace->spine_nodes, i);
-    uint32_t id = name_projection_index(self, node, field, true);
-    if (id > workspace->projection_results.size) {
-      Subtree tree = *(const Subtree *)node.id;
-      // Keep the key unique when the subtree pool recycles discarded GLR alternatives.
-      wb_ts_subtree_retain(tree);
-      array_push(&workspace->projection_results, ((NameProjectionResult){tree, spelling}));
-    }
+    name_projection_save(self, *array_get(&workspace->spine_nodes, i), field, (NameProjectionResult){.spelling = spelling});
   }
 }
 
@@ -333,7 +350,7 @@ static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field
       spelling = name_role_identifier(self, node, create || workspace->spine_nodes.size);
       break;
     }
-    if (ts_subtree_size(tree).bytes >= NameSpineThreshold) {
+    if (ts_subtree_size(tree).bytes >= TS_NAME_PROJECTION_THRESHOLD) {
       uint32_t id = name_projection_index(self, node, field, false);
       if (id) {
         spelling = array_get(&workspace->projection_results, id - 1)->spelling;
@@ -342,11 +359,11 @@ static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field
       }
       array_push(&workspace->spine_nodes, node);
     }
-    wb_ts_node_project_children(node, field, field, 2, &workspace->projected_children);
+    wb_ts_node_project_children(self, node, field, 2, &workspace->projected_children);
     if (workspace->projected_children.size != 1) break;
     node = workspace->projected_children.contents[0];
   }
-  if (cached || workspace->spine_nodes.size >= NameSpineThreshold) {
+  if (cached || workspace->spine_nodes.size >= TS_NAME_PROJECTION_THRESHOLD) {
     name_spine_save(self, field, spelling);
   }
   return spelling;
@@ -369,7 +386,7 @@ static void name_role_project(TSParser *self, TSNode root, const uint16_t *path,
     TSFieldId field = step & NameRoleValueMask;
     NameProjection next = {.node = item.node, .step = item.step + 1, .remaining = item.remaining - 1,
                            .spine = (step & NameRoleIdentifier) ? field : 0};
-    if (!name_role_children(workspace, next, field) && next.spine) {
+    if (!name_role_children(self, next, field) && next.spine) {
       array_push(&workspace->projections, next);
     }
   }

@@ -737,6 +737,9 @@ typedef struct {
   const TSFieldMapEntry *fields;
   const TSFieldMapEntry *end;
   TSFieldId inherited;
+  TSNode cache_node;
+  uint32_t first_output;
+  uint64_t start_work;
 } FieldProjectionFrame;
 
 static FieldProjectionFrame ts_node__projection_frame(TSNode node, TSFieldId inherited, TSFieldId requested) {
@@ -769,62 +772,72 @@ static TSFieldId ts_node__projection_field(const FieldProjectionFrame *frame, TS
   return direct ? direct : frame->inherited;
 }
 
-static bool ts_node__owns_field(TSNode node, TSFieldId field) {
-  if (!field || !ts_subtree_child_count(ts_node__subtree(node))) {
-    return false;
+static void ts_node__finish_projection(TSParser *parser, const FieldProjectionFrame *frame, TSFieldId field,
+                                       const TSNodeArray *out, uint64_t work) {
+  if (!frame->cache_node.id || work - frame->start_work < TS_NAME_PROJECTION_THRESHOLD) return;
+  uint32_t count = out->size - frame->first_output;
+  if (count <= 1) {
+    TSNode endpoint = count ? *array_get(out, frame->first_output) : (TSNode){0};
+    wb_ts_parser_cache_field(parser, frame->cache_node, field, frame->inherited, endpoint);
   }
-  const TSFieldMapEntry *start, *end, *match = NULL;
-  ts_language_field_map(node.tree->language, ts_subtree_production_id(ts_node__subtree(node)), &start, &end);
-  bool direct = false;
-  for (const TSFieldMapEntry *entry = start; entry != end; entry++) {
-    if (entry->field_id != field) continue;
-    if (match && match->child_index != entry->child_index) return false;
-    match = entry;
-    direct |= !entry->inherited;
-  }
-  return direct;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- one traversal carries fields across hidden wrappers and excludes unrelated visible siblings
-void wb_ts_node_project_children(TSNode node, TSFieldId field, TSFieldId recursive_field,
-                                 uint32_t limit, TSNodeArray *out) {
-  array_clear(out);
-  if (!wb_ts_node_child_count(node)) {
-    return;
+typedef struct {
+  TSParser *parser;
+  TSNodeArray *out;
+  uint64_t work;
+  TSFieldId field;
+  bool reliable_fields;
+} FieldProjection;
+
+static bool ts_node__descend_projection(FieldProjection *projection, const FieldProjectionFrame *frame,
+                                        TSNode child, FieldProjectionFrame *next) {
+  projection->work++;
+  bool may_inherit;
+  TSFieldId field = projection->field;
+  TSFieldId effective = ts_node__projection_field(frame, child, field, &may_inherit);
+  if (ts_node__is_relevant(child, true)) {
+    if (wb_ts_node_is_named(child) && (!field || effective == field)) array_push(projection->out, child);
+    return false;
   }
+  if (!wb_ts_node_child_count(child) ||
+      (field && projection->reliable_fields && effective != field && !may_inherit)) return false;
+  bool memoize = ts_subtree_size(ts_node__subtree(child)).bytes >= TS_NAME_PROJECTION_THRESHOLD;
+  TSNode endpoint;
+  if (memoize && wb_ts_parser_cached_field(projection->parser, child, field, effective, &endpoint)) {
+    if (endpoint.id) array_push(projection->out, endpoint);
+    projection->work += TS_NAME_PROJECTION_THRESHOLD;
+    return false;
+  }
+  *next = ts_node__projection_frame(child, effective, field);
+  if (memoize) {
+    next->cache_node = child;
+    next->first_output = projection->out->size;
+    next->start_work = projection->work;
+  }
+  return true;
+}
+
+void wb_ts_node_project_children(TSParser *parser, TSNode node, TSFieldId field, uint32_t limit, TSNodeArray *out) {
+  array_clear(out);
+  if (!wb_ts_node_child_count(node)) return;
   Array(FieldProjectionFrame) parents = array_new();
-  // Recovery can expose a field through a hidden child that has no inherited field-map entry.
-  bool reliable_fields = !wb_ts_node_has_error(node);
+  FieldProjection projection = {.parser = parser, .out = out, .field = field,
+                                .reliable_fields = !wb_ts_node_has_error(node)};
   FieldProjectionFrame frame = ts_node__projection_frame(node, 0, field);
-  for (;;) {
+  while (out->size < limit) {
     TSNode child;
     if (!ts_node_child_iterator_next(&frame.children, &child)) {
-      if (!parents.size) {
-        break;
-      }
+      ts_node__finish_projection(parser, &frame, field, out, projection.work);
+      if (!parents.size) break;
       frame = array_pop(&parents);
       continue;
     }
-    bool may_inherit;
-    TSFieldId effective = ts_node__projection_field(&frame, child, field, &may_inherit);
-    bool visible = ts_node__is_relevant(child, true);
-    // A hidden rule can own the next declarator link before its fields are flattened in the public tree.
-    bool hidden_target = !visible && (field ? effective == field : wb_ts_node_named_child_count(child) == 1) &&
-                         ts_node__owns_field(child, recursive_field);
-    if (visible || hidden_target) {
-      if (hidden_target || (field ? effective == field : wb_ts_node_is_named(child))) {
-        array_push(out, child);
-        if (out->size == limit) break;
-      }
-      continue;
+    FieldProjectionFrame next;
+    if (ts_node__descend_projection(&projection, &frame, child, &next)) {
+      if (frame.cache_node.id || !ts_node_child_iterator_done(&frame.children)) array_push(&parents, frame);
+      frame = next;
     }
-    if (!wb_ts_node_child_count(child) || (field && reliable_fields && effective != field && !may_inherit)) {
-      continue;
-    }
-    if (!ts_node_child_iterator_done(&frame.children)) {
-      array_push(&parents, frame);
-    }
-    frame = ts_node__projection_frame(child, effective, field);
   }
   array_delete(&parents);
 }
