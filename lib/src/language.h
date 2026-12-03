@@ -10,7 +10,9 @@ extern "C" {
 
 #define ts_builtin_sym_error_repeat (ts_builtin_sym_error - 1)
 
-// Each small state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
+// In block ABIs the first two words of `small_parse_table` locate the goto blocks. Terminal blocks follow
+// these two words. The sparse layout below applies to the other ABIs.
+// Each sparse state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
 // states start `small_parse_table`: per-nonterminal defaults, then a 64-state directory bitmap, then the
 // 32-bit map entries of non-empty goto rows. Bits 29-31 of a map entry identify its encoding: grouped (`0`),
 // descriptor (`SMALL_STATE_DESCRIPTOR_FLAG`), 64-bit bitmap (`SMALL_STATE_BITMAP_FLAG`), default-only goto
