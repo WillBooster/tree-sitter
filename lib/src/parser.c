@@ -1519,8 +1519,7 @@ static void ts_parser__log_tree_rank(TSParser *self, Subtree selected, Subtree a
   if (store) {
     TSRoleTuple winner = ts_rank_tuple(store, selected_rank), other = ts_rank_tuple(store, other_rank);
     if (winner.cost != other.cost) {
-      LOG("select_fewer_role_mismatches symbol:%s, mismatches:%" PRIu32
-          ", over_symbol:%s, other_mismatches:%" PRIu32,
+      LOG("select_fewer_role_mismatches symbol:%s, mismatches:%u, over_symbol:%s, other_mismatches:%u",
           TREE_NAME(selected), winner.cost, TREE_NAME(alternative), other.cost);
       return;
     }

@@ -1701,6 +1701,9 @@ fn test_languages_with_other_abi_versions_are_rejected() {
         15,
         16,
         MIN_COMPATIBLE_LANGUAGE_VERSION - 1,
+        0x5742_0011,
+        0x5742_0012,
+        0x5742_0013,
         LANGUAGE_VERSION + 1,
     ] {
         let language = get_test_language_with_header(
@@ -1713,7 +1716,7 @@ fn test_languages_with_other_abi_versions_are_rejected() {
         assert_eq!(
             error.to_string(),
             format!(
-                "Incompatible language version {version:#x}. Expected {MIN_COMPATIBLE_LANGUAGE_VERSION:#x} to {LANGUAGE_VERSION:#x}"
+                "Incompatible language version {version:#x}. Expected {MIN_COMPATIBLE_LANGUAGE_VERSION:#x} through 0x57420010 or {LANGUAGE_VERSION:#x}"
             )
         );
         assert!(parser.language().is_none());
@@ -1871,11 +1874,12 @@ fn test_scoped_name_roles_across_input_encodings() {
         "type ΩOMEGA;{excluded}ΩOMEGA({}); {{ value ΩOMEGA; ΩOMEGA(i); }} ΩOMEGA(?); ΩOMEGA(i);",
         "i ".repeat(64)
     );
-    for language in [
+    let languages = [
         get_test_fixture_language("scoped_name_roles"),
         #[cfg(feature = "wasm")]
         super::helpers::fixtures::get_test_fixture_language_wasm("scoped_name_roles"),
-    ] {
+    ];
+    for language in languages {
         let mut parser = Parser::new();
         #[cfg(feature = "wasm")]
         if language.is_wasm() {

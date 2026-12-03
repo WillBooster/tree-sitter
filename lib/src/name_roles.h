@@ -3,7 +3,7 @@
 
 #include "./name_role_table.h"
 
-#define NAME_SCOPE_PENDING (UINT32_C(1) << 31)
+#define NAME_SCOPE_PENDING ((uint32_t)1 << 31)
 
 static uint32_t name_role_intern(TSParser *self, const void *data, uint32_t size) {
   return scanner_state_table_intern(&self->scanner_states, data, size);
