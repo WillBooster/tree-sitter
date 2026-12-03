@@ -24,8 +24,8 @@ Missing implicit arm leaves a leading separator
 (source (parameters (parameters_conditional (value))) (ERROR (value)))
 
 ==================
-Variadic final parameter in one arm
+A variadic arm forbids a shared suffix
 ==================
-(a, #if ... #else b #endif)
+(a, #if ... #else b #endif, c)
 ---
-(source (parameters (value) (parameters_conditional (value))))
+(source (parameters (value) (parameters_conditional (value))) (ERROR (value)))
