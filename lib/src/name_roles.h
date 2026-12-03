@@ -181,10 +181,8 @@ static const uint16_t *name_role_next_op(const uint16_t *op) {
     return op + 2;
   }
   const uint16_t *owners = op + 3;
-  for (unsigned i = 0; i < 3; i++) {
-    owners += 1 + *owners;
-  }
-  return owners;
+  const uint16_t *transparent = owners + 1 + *owners;
+  return transparent + 1 + *transparent;
 }
 
 static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
@@ -193,15 +191,14 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   if (*owners && !name_scope_has_owner(self, version, owners)) {
     return;
   }
-  const uint16_t *opaque = owners + 1 + *owners;
-  const uint16_t *transparent = opaque + 1 + *opaque;
+  const uint16_t *transparent = owners + 1 + *owners;
   uint16_t kind = op[1];
   uint32_t names = next == kind ? pending : scope->names;
   *scope = (NameScope){
     .parent = name_scope_save(self, *scope),
     .scope = kind,
     .choice = op[2] != 0,
-    .names = name_scope_has_owner(self, version, opaque) ? 0 : names,
+    .names = names,
     .invalidated = scope->invalidated,
     .transparent = name_scope_has_owner(self, version, transparent),
   };

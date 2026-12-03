@@ -33,8 +33,6 @@ struct Scope {
     #[serde(default)]
     otherwise: Vec<String>,
     #[serde(default)]
-    opaque_in: Vec<String>,
-    #[serde(default)]
     transparent_in: Vec<String>,
 }
 
@@ -146,19 +144,17 @@ impl<'a> ProfileCompiler<'a> {
             return Err("a scope must declare an opening token".into());
         }
         let mut op = vec![
-            2,
+            6,
             id,
             u16::from(!scope.reset.is_empty() || !scope.otherwise.is_empty()),
         ];
         let owners = self.nonterminal_ids(std::slice::from_ref(&scope.close))?;
         Self::append_symbols(&mut op, &owners)?;
-        for contexts in [&scope.opaque_in, &scope.transparent_in] {
-            let owners = self.nonterminal_ids(contexts)?;
-            if !contexts.is_empty() && owners.is_empty() {
-                return Err("scope context must name a rule".into());
-            }
-            Self::append_symbols(&mut op, &owners)?;
+        let transparent = self.nonterminal_ids(&scope.transparent_in)?;
+        if !scope.transparent_in.is_empty() && transparent.is_empty() {
+            return Err("scope context must name a rule".into());
         }
+        Self::append_symbols(&mut op, &transparent)?;
         for name in opens {
             if self.scopes.insert(name, id).is_some() {
                 return Err(format!("multiple scopes starting at '{name}'"));

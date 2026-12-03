@@ -458,11 +458,11 @@ static bool ts_name_roles_check_instruction(const TSLanguage *language, const ui
     return true;
   }
   if (*op == NameRoleOpen) {
-    if (remaining < 6) {
+    if (remaining < 5) {
       return false;
     }
     op += 3;
-    for (unsigned set = 0; set < 3; set++) {
+    for (unsigned set = 0; set < 2; set++) {
       if (op == end || *op > (size_t)(end - op - 1)) {
         return false;
       }

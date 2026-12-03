@@ -6,7 +6,7 @@ enum {
   NameRoleRequireBinding = 0x8000,
   NameRoleValueMask = 0x7fff,
   NameRoleBind = 1,
-  NameRoleOpen = 2,
+  NameRoleOpen = 6,
   NameRoleClose = 3,
   NameRoleReset = 4,
   NameRoleOtherwise = 5,
