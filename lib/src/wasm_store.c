@@ -607,6 +607,7 @@ static void *copy_unsized_static_array(
   int32_t start_address,
   const int32_t all_addresses[],
   size_t address_count,
+  size_t *copied_size,
   bool *ok
 ) {
   if (!*ok || start_address == 0) return NULL;
@@ -632,7 +633,54 @@ static void *copy_unsized_static_array(
   }
   void *result = ts_malloc(size);
   memcpy(result, &memory->data[start_address], size);
+  if (copied_size) *copied_size = size;
   return result;
+}
+
+static uint32_t max_block_id(const uint16_t *values, size_t count, bool wide, bool allow_self) {
+  uint32_t max_id = 0;
+  for (size_t i = 0; i < count; i++) {
+    uint32_t id = wide ? ts_language__small_offset(values + 2 * i) : values[i];
+    if (allow_self && id == UINT16_MAX) continue;
+    if (id > max_id) max_id = id;
+  }
+  return max_id;
+}
+
+static bool valid_block_rows(
+  const uint16_t *table, size_t words, uint32_t columns, uint32_t states, uint32_t max_cell
+) {
+  if (!states || !columns || columns >= words) return false;
+  uint32_t levels = table[columns];
+  if (!levels || levels > 16) return false;
+  size_t header = columns + 1 + 5 * levels;
+  if (header + states > words) return false;
+  uint32_t max_id = max_block_id(table + header, states, false, false);
+  const uint16_t *descriptor = table + columns + 1;
+  size_t end = header + states;
+  for (; levels; levels--, descriptor += 5) {
+    size_t offset = ts_language__small_offset(descriptor);
+    uint32_t width = descriptor[3], wide = descriptor[4];
+    if (offset < end || offset > words || descriptor[2] >= 16 ||
+        (width != 2 && width != 4) || wide > 1) return false;
+    uint64_t count = ((uint64_t)max_id + 1) * width;
+    if (count > (words - offset) / (1u + wide)) return false;
+    end = offset + (size_t)count * (1u + wide);
+    max_id = max_block_id(table + offset, (size_t)count, wide != 0, levels == 1);
+  }
+  return max_id <= max_cell;
+}
+
+static bool valid_block_tables(const TSLanguage *language, size_t bytes) {
+  size_t words = bytes / sizeof(uint16_t);
+  if (words < 2) return false;
+  const uint16_t *table = language->small_parse_table;
+  size_t split = ts_language__small_offset(table);
+  return split >= 2 && split < words &&
+    valid_block_rows(table + 2, split - 2, language->token_count,
+      language->state_count - language->large_state_count, UINT16_MAX) &&
+    valid_block_rows(table + split, words - split, language->symbol_count - language->token_count,
+      language->state_count, language->state_count - 1);
 }
 
 static const uint16_t *copy_lex_table(
@@ -1688,6 +1736,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
       wasm_language.parse_actions,
       addresses,
       address_count,
+      NULL,
       &valid_wasm_memory
     ),
     .string_data = copy(
@@ -1862,16 +1911,19 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (language->state_count > language->large_state_count || language->symbol_count > language->token_count) {
+    size_t bytes = 0;
     language->small_parse_table = copy_unsized_static_array(
       &wasm_memory,
       wasm_language.small_parse_table,
       addresses,
       address_count,
+      &bytes,
       &valid_wasm_memory
     );
     if (!valid_wasm_memory || !language->small_parse_table) goto invalid_language_memory;
+    if (language->abi_version >= TS_BLOCK_TABLE_ABI && !valid_block_tables(language, bytes)) goto invalid_language_memory;
   }
-  if (language->state_count > language->large_state_count) {
+  if (language->abi_version < TS_BLOCK_TABLE_ABI && language->state_count > language->large_state_count) {
     uint32_t small_state_count = wasm_language.state_count - wasm_language.large_state_count;
     language->small_parse_table_map = copy(
       &wasm_memory,

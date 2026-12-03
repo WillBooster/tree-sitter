@@ -1,6 +1,7 @@
 mod build_lex_table;
 mod build_parse_table;
 mod coincident_tokens;
+mod equivalent_states;
 mod item;
 mod item_set_builder;
 mod minimize_parse_table;
@@ -212,6 +213,10 @@ pub fn build_tables(
             str_pool,
             report_symbol_name,
         );
+    }
+
+    if optimizations.contains(OptLevel::MergeStates) {
+        equivalent_states::merge_equivalent_states(&mut parse_table);
     }
 
     if parse_table.states.len() > u16::MAX as usize {
