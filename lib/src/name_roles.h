@@ -442,7 +442,10 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
     source_id = name_subtree_index(self, child, source, false);
     if (!source_id) return;
   }
-  scope->pending = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
+  uint32_t captured = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
+  scope->pending = scope->pending_scope == op[2]
+    ? name_map_merge(&self->name_roles->maps, captured, scope->pending, NameMapOverlay)
+    : captured;
   scope->pending_scope = op[2];
   name_subtree_store(self, node, owner, source_id);
 }

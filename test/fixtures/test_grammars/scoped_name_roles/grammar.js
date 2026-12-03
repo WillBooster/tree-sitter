@@ -42,7 +42,7 @@ export default grammar({
     _last_arm: $ => seq('otherwise', repeat($._item)),
     function: $ => seq('fn', $._function_declarator, choice(';', $.block)),
     _function_declarator: $ => choice(field('declarator', $.group), seq(optional(field('declarator', $.group)),
-                                  optional(field('function_name', identifier($))), field('parameters', $.parameters), optional(choice('attr', $.annotation)))),
+                                  optional(field('function_name', identifier($))), field('parameters', $.parameters), optional(choice('attr', $.annotation, $.export_directive)))),
     annotation: () => seq('[', 'ann', ']'),
     group: $ => seq('[', field('declarator', $._function_declarator), ']'),
     parameters: $ => seq('(', $._parameter_item, repeat(seq(',', $._parameter_item)), ')'),

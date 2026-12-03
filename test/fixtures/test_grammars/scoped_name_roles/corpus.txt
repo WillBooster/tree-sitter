@@ -102,6 +102,7 @@ Parameters reach only the following definition body
 ===================
 type T, U;
 fn(T,<U,<T>>)[ann] { T(i); U(i); }
+fn(T) @ export U; { T(i); U(i); }
 fn(T,U); { T(i); U(i); }
 fn[(T)] { T(i); }
 fn[(T)](U) attr { T(i); U(i); }
@@ -115,6 +116,8 @@ T(i);
     (annotation)
     (block (call (value_use (name)) (value_argument))
            (call (value_use (name)) (value_argument))))
+  (function parameters: (parameters name: (name)) (export_directive name: (name))
+    (block (call (value_use (name)) (value_argument)) (call (value_use (name)) (value_argument))))
   (function parameters: (parameters name: (name) name: (name)))
   (block (declaration (type_use (name)) (type_argument))
          (declaration (type_use (name)) (type_argument)))
