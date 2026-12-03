@@ -124,16 +124,11 @@ impl NameRoles {
             compiler.add_use(role, symbols.names(), word(i + 1)?)?;
         }
         for (i, scope) in self.scopes.iter().enumerate() {
-            let id = word(i + 1)?;
-            compiler.emit(&scope.close, &[3, id], 0..symbol_count)?;
             for name in scope.open.names() {
-                if compiler.scopes.insert(name, id).is_some() {
+                if compiler.scopes.insert(name, word(i + 1)?).is_some() {
                     return Err(format!("multiple scopes starting at '{name}'"));
                 }
             }
-        }
-        for (i, scope) in self.scopes.iter().enumerate() {
-            compiler.add_scope_branches(scope, word(i + 1)?)?;
         }
         for (i, scope) in self.scopes.iter().enumerate() {
             compiler.add_scope(scope, word(i + 1)?)?;
@@ -205,23 +200,10 @@ impl<'a> ProfileCompiler<'a> {
             Self::append_symbols(&mut op, &ids)?;
         }
         for name in opens {
-            let closes = self.scope_ids(&scope.close)?;
-            if self
-                .scope_ids(name)?
-                .iter()
-                .any(|id| *id < self.token_count && closes.contains(id))
-            {
-                return Err(format!(
-                    "name-role scope opener '{name}' and closer '{}' share a token. Choose a distinct opening token or a closing rule",
-                    scope.close
-                ));
-            }
             self.emit(name, &op, 0..self.token_count)?;
         }
-        self.emit_scope_handoff(scope, id, destination)
-    }
-
-    fn add_scope_branches(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
+        self.emit(&scope.close, &[3, id], 0..self.symbol_count)?;
+        self.emit_scope_handoff(scope, id, destination)?;
         for (code, names) in [(4, &scope.reset), (5, &scope.otherwise)] {
             for name in names {
                 self.emit(name, &[code, id], 0..self.token_count)?;
@@ -339,6 +321,11 @@ impl<'a> ProfileCompiler<'a> {
         let mut emitted = false;
         for id in ids {
             if range.contains(&id) {
+                if id < self.token_count && !self.events[id].is_empty() {
+                    return Err(format!(
+                        "name-role token '{name}' has multiple scope events. Use one event per token and close the preceding scope on its grammar rule"
+                    ));
+                }
                 self.events[id].extend_from_slice(op);
                 emitted = true;
             }

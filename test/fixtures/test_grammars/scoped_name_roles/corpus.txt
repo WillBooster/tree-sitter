@@ -85,7 +85,7 @@ T(i); U(i);
 Parameters reach only the following definition body
 ===================
 type T, U;
-fn(T,<U,<T>>) { T(i); U(i); }
+fn(T,<U,<T>>)[ann] { T(i); U(i); }
 fn(T,U); { T(i); U(i); }
 fn[(T)](U) attr { T(i); U(i); }
 { fn T(U) attr { T(i); U(i); } }
@@ -95,6 +95,7 @@ T(i);
   (type_binding name: (name) name: (name))
   (function parameters: (parameters name: (name)
     (parameter_group name: (name) (parameter_group name: (name))))
+    (annotation)
     (block (call (value_use (name)) (value_argument))
            (call (value_use (name)) (value_argument))))
   (function parameters: (parameters name: (name) name: (name)))

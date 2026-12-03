@@ -228,11 +228,6 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   uint32_t destination = name_scope_destination(self, version, op, transfer);
   bool share_locals = scope->collect_locals && (choice || expose) && !destination;
   uint32_t entering = next == kind ? pending : 0;
-  if (scope->pending_scope == kind) {
-    entering = name_map_merge(&self->name_roles->maps, entering, scope->pending, NameMapOverlay);
-  }
-  scope->pending = 0;
-  scope->pending_scope = 0;
   uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
   uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
   *scope = (NameScope){
@@ -269,19 +264,21 @@ static TS_NOINLINE void ts_name_roles_shift(TSParser *self, StackVersion version
                                             const uint16_t *op) {
   NameScope scope = name_scope_load(self, *id);
   uint32_t next = scope.pending_scope;
-  uint16_t initial = scope.scope;
   uint32_t pending = scope.pending;
   scope.pending_scope = 0;
   scope.pending = 0;
-  for (; op && *op; op = name_role_next_op(op)) {
-    if (*op == NameRoleOpen) {
-      name_scope_open(self, version, &scope, op, pending, next);
-    }
-    if (*op == NameRoleClose && op[1] == initial) {
-      name_scope_close(self, &scope, initial);
-    }
-    if ((*op == NameRoleReset || *op == NameRoleOtherwise) && op[1] == scope.scope) {
-      name_scope_branch(self, &scope, *op == NameRoleOtherwise);
+  if (op) {
+    switch (*op) {
+      case NameRoleOpen:
+        name_scope_open(self, version, &scope, op, pending, next);
+        break;
+      case NameRoleClose:
+        name_scope_close(self, &scope, op[1]);
+        break;
+      case NameRoleReset:
+      case NameRoleOtherwise:
+        if (op[1] == scope.scope) name_scope_branch(self, &scope, *op == NameRoleOtherwise);
+        break;
     }
   }
   *id = name_scope_save(self, scope);
