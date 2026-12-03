@@ -143,6 +143,8 @@ struct ConflictBits {
 }
 
 impl ConflictBits {
+    // code-gauge-allow functionCognitiveComplexity -- builds each precomputed bitset in one pass over its source
+    // code-gauge-allow functionNcss -- builds each precomputed bitset in one pass over its source
     fn new(minimizer: &Minimizer) -> Self {
         // Precompute word-aligned bitsets so `token_conflicts` can test a candidate
         // token against a whole state's terminals.
@@ -152,35 +154,24 @@ impl ConflictBits {
         let row_words = n_terminals.div_ceil(64);
         let set = |bits: &mut [u64], index: usize| bits[index / 64] |= 1 << (index % 64);
 
-        let mut state_terminals = vec![0u64; minimizer.parse_table.states.len() * row_words];
-        for (s, state) in minimizer.parse_table.states.iter().enumerate() {
-            let base = s * row_words;
-            let row = &mut state_terminals[base..base + row_words];
-            for symbol in state.terminal_entries.keys() {
-                if let Some(index) = symbol.terminal_index() {
-                    set(row, index);
-                }
-            }
-        }
-
-        let mut reserved_rows = vec![0u64; minimizer.parse_table.states.len() * row_words];
-        for (s, state) in minimizer.parse_table.states.iter().enumerate() {
-            let base = s * row_words;
-            for symbol in state.reserved_words.terminals() {
-                set(
-                    &mut reserved_rows[base..base + row_words],
-                    symbol.index as usize,
-                );
-            }
-        }
-        let mut keywords = vec![0u64; row_words];
-        for symbol in minimizer
-            .keyword_constraints
-            .substituted_keywords
-            .terminals()
-        {
-            set(&mut keywords, symbol.index as usize);
-        }
+        let states = &minimizer.parse_table.states;
+        let state_terminals = terminal_rows(
+            row_words,
+            states
+                .iter()
+                .map(|state| state.terminal_entries.keys().copied()),
+        );
+        let reserved_rows = terminal_rows(
+            row_words,
+            states.iter().map(|state| state.reserved_words.terminals()),
+        );
+        let keywords = terminal_rows(
+            row_words,
+            [minimizer
+                .keyword_constraints
+                .substituted_keywords
+                .terminals()],
+        );
 
         let is_substituted = (0..n_terminals)
             .map(|index| {
@@ -282,20 +273,9 @@ impl ConflictBits {
             reserved_rows,
             keywords,
             word,
-            states_lexing_word: minimizer
-                .parse_table
-                .states
+            states_lexing_word: states
                 .iter()
-                .map(|state| {
-                    let constraints = minimizer.keyword_constraints;
-                    state.terminal_entries.keys().any(|&token| {
-                        Some(token) == minimizer.syntax_grammar.word_token
-                            || constraints.always_substituted.contains(token)
-                    }) || state
-                        .reserved_words
-                        .iter()
-                        .any(|token| constraints.substituted_keywords.contains(token))
-                })
+                .map(|state| minimizer.lexes_word(state))
                 .collect(),
             states_with_context_dependent_keywords: minimizer
                 .parse_table
@@ -888,6 +868,19 @@ struct Minimizer<'a> {
 }
 
 impl Minimizer<'_> {
+    /// Whether the state's lexer reads the word token, for the word token itself or for a
+    /// keyword that it replaces.
+    fn lexes_word(&self, state: &ParseState) -> bool {
+        let constraints = self.keyword_constraints;
+        state.terminal_entries.keys().any(|&token| {
+            Some(token) == self.syntax_grammar.word_token
+                || constraints.always_substituted.contains(token)
+        }) || state
+            .reserved_words
+            .iter()
+            .any(|token| constraints.substituted_keywords.contains(token))
+    }
+
     fn remove_unit_reductions(&mut self) {
         let mut aliased_symbols = FxHashSet::default();
         for i in 0..self.syntax_grammar.variables.len() {
@@ -1588,6 +1581,22 @@ impl Minimizer<'_> {
         self.parse_table
             .remap_terminal_references(|id| new_ids_by_old_id[id as usize]);
     }
+}
+
+/// One bitset of terminals for each list of symbols, flattened like [`ConflictBits`]'s.
+fn terminal_rows(
+    row_words: usize,
+    lists: impl IntoIterator<Item = impl Iterator<Item = Symbol>>,
+) -> Vec<u64> {
+    let mut rows = Vec::new();
+    for symbols in lists {
+        let base = rows.len();
+        rows.resize(base + row_words, 0);
+        for index in symbols.filter_map(Symbol::terminal_index) {
+            rows[base + index / 64] |= 1 << (index % 64);
+        }
+    }
+    rows
 }
 
 fn set_positions<V>(
