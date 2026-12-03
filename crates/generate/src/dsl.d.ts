@@ -259,7 +259,9 @@ export interface DSL {
     allowEmpty?: boolean;
     trailingSeparator?: boolean;
     branchName?: string;
-  }): Record<Name, () => Rule>;
+    /** Rule to name in conflicts involving this list. Defaults to the list name. */
+    conflictOwner?: string;
+  }): Record<Name, ($: GrammarSymbols<string>) => Rule>;
 
   RustRegex: new (pattern: string) => RustRegex;
 

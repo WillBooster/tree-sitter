@@ -265,11 +265,18 @@ pub(crate) fn parse_grammar(
         precedence_orderings.push(ordering);
     }
 
+    let mut conflict_owner_names = FxHashMap::default();
     let variables = grammar_json
         .rules
         .into_iter()
         .map(|(name, r)| {
             let name = pool.intern(&name);
+            if let Some(owner) = r.get("conflict_owner") {
+                conflict_owner_names.insert(
+                    name,
+                    pool.intern(&serde_json::from_value::<String>(owner.clone())?),
+                );
+            }
             Ok(Variable {
                 name,
                 root: pool.parse_rule(serde_json::from_value(r)?, false, diagnostics)?,
@@ -323,6 +330,7 @@ pub(crate) fn parse_grammar(
         reserved_sets,
         supertype_names,
         conflict_names,
+        conflict_owner_names,
         inline_names,
         mergeable_external_names,
         word_name,

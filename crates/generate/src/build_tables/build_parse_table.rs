@@ -1665,6 +1665,11 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
         symbols.extend(self.resolve_repetition_owners(repetitions));
+        for symbol in &mut symbols {
+            if let Some(owner) = self.syntax_grammar.conflict_owners.get(symbol) {
+                *symbol = *owner;
+            }
+        }
         symbols.sort_unstable();
         symbols.dedup();
         symbols

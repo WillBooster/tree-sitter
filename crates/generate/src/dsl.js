@@ -93,7 +93,10 @@ class ConditionalList {
         rules[this.symbol('branch', from, to).name] = () => choice(...openings);
       }
     }
-    return rules;
+    const owner = this.options.conflictOwner ?? this.name;
+    return Object.fromEntries(Object.entries(rules).map(([key, build]) => [
+      key, $ => ({ ...build(), conflict_owner: normalize($[owner]).name }),
+    ]));
   }
 
   // Intersect the legal next tokens across arms, including the identity
