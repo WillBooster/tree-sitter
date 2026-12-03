@@ -188,7 +188,7 @@ static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self) {
      self->current_position.bytes != self->included_ranges[self->current_included_range_index].start_byte);
 }
 
-// Instantiated per state record layout so that the loop reads fixed offsets.
+// Callers pass `wide` as a constant so that an inlined copy reads fixed record offsets.
 TS_ALWAYS_INLINE bool ts_lex_utf8_ascii_fast(
   Lexer *self,
   const TSLexTableView *v,
