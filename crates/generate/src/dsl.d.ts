@@ -268,7 +268,7 @@ export interface DSL {
     branchName?: string;
     /** Rule used for conflict declarations and rule-based precedence. Defaults to the list name. */
     conflictOwner?: string;
-  }): Record<Name, ($: GrammarSymbols<string>) => Rule>;
+  }): Record<Name, ($: Record<string, SymbolRule<string>>) => Rule>;
 
   RustRegex: new (pattern: string) => RustRegex;
 
