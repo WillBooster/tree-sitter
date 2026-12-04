@@ -195,6 +195,12 @@ pub fn build_tables(
             syntax_grammar.word_token.unwrap(),
         )
     });
+    let fallback_exclusions = fallback_exclusions.filter(|excluded| {
+        !syntax_grammar
+            .extra_symbols
+            .iter()
+            .any(|extra| excluded.contains(*extra))
+    });
     let keyword_constraints = KeywordMergeConstraints {
         fallback_exclusions: fallback_exclusions.as_ref(),
         always_substituted: always_substituted_keywords,
