@@ -72,7 +72,7 @@ export default grammar({
     call: $ => seq($.value_use, '(', repeat1($.value_argument), ')', ';'),
     _type_use: $ => seq(identifier($), optional($.suffix)),
     value_use: $ => seq(identifier($), optional($.suffix)),
-    suffix: () => seq('::', 'member'),
+    suffix: $ => seq('::', optional($.unknown_binding), 'member'),
     type_argument: () => choice('i', '!', prec.dynamic(10, 'j')),
     value_argument: $ => prec.dynamic(9, choice('i', 'j', '?', $._word)),
     branch_if: () => token(seq('#if ', /[^\n]+/)),

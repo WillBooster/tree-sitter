@@ -5,7 +5,7 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NameRoles {
-    identifiers: Vec<String>,
+    pub(crate) identifiers: Vec<String>,
     uses: BTreeMap<String, SymbolNames>,
     bindings: Vec<Binding>,
     #[serde(default)]

@@ -323,6 +323,22 @@ MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
+Subtree wb_ts_subtree_set_identifier_role(SubtreePool *pool, Subtree leaf, uint16_t role) {
+  MutableSubtree result = wb_ts_subtree_make_mut(pool, leaf);
+  if (ts_subtree_is_inline(leaf)) {
+    uint8_t flags = (ts_subtree_visible(leaf) ? SUBTREE_FLAG_VISIBLE : 0) |
+                    (ts_subtree_named(leaf) ? SUBTREE_FLAG_NAMED : 0) |
+                    (ts_subtree_has_external_tokens(leaf) ? SUBTREE_FLAG_HAS_EXTERNAL_TOKENS : 0);
+    result.ptr = wb_ts_subtree_pool_alloc_node(pool, 0);
+    *result.ptr = (SubtreeHeapData){
+      .symbol = ts_subtree_symbol(leaf), .padding = ts_subtree_padding(leaf), .size = ts_subtree_size(leaf),
+      .flags = flags, .ref_count = 1,
+    };
+  }
+  result.ptr->identifier_role = role;
+  return ts_subtree_from_mut(result);
+}
+
 static const TSFieldMapEntry *ts_subtree__next_child_field(
   const TSFieldMapEntry *entry, const TSFieldMapEntry *end, uint32_t child_index
 ) {

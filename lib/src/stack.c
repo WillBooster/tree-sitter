@@ -275,6 +275,7 @@ static bool stack__subtree_is_equivalent(Subtree left, Subtree right) {
     ts_subtree_child_count(left) == ts_subtree_child_count(right) &&
     ts_subtree_extra(left) == ts_subtree_extra(right) &&
     ts_subtree_trailing_extra(left) == ts_subtree_trailing_extra(right) &&
+    ts_subtree_identifier_role(left) == ts_subtree_identifier_role(right) &&
     ts_subtree_scanner_state_id(left) == ts_subtree_scanner_state_id(right)
   );
 }

@@ -171,9 +171,13 @@ Names followed by a shared suffix resolve at the same reduction
 type T; value V;
 T /* gap */ ::member(i);
 V::member(i);
+T::unknown T; member(i);
+T(i);
 ---
 (document
   (type_binding name: (name))
   (value_binding name: (name))
   (declaration (type_use (name) (comment) (suffix)) (type_argument))
-  (call (value_use (name) (suffix)) (value_argument)))
+  (call (value_use (name) (suffix)) (value_argument))
+  (declaration (type_use (name) (suffix (unknown_binding name: (name)))) (type_argument))
+  (call (value_use (name)) (value_argument)))

@@ -1683,6 +1683,12 @@ static void ts_parser__shift(
   if (TS_UNLIKELY(self->tree_pool.role_store) && !extra) {
     const uint16_t *op=name_role_ops(self->language,ts_subtree_symbol(subtree_to_push));
     uint32_t *id=wb_ts_stack_name_roles(self->stack,version);
+    if (*id && (self->language->name_roles[ts_subtree_symbol(subtree_to_push)] & 1) &&
+        !ts_subtree_child_count(subtree_to_push) && !wb_ts_stack_extra_context(self->stack, version)) {
+      Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(subtree_to_push));
+      uint16_t role = name_role_at_leaf(self, *id, subtree_to_push, start);
+      if (role) subtree_to_push = wb_ts_subtree_set_identifier_role(&self->tree_pool, subtree_to_push, role);
+    }
     if ((op || (*id & NAME_SCOPE_PENDING)) && !wb_ts_stack_extra_context(self->stack, version)) {
       ts_name_roles_shift(self, version, id, op);
     }

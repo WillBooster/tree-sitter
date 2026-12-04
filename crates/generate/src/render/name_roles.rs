@@ -70,9 +70,11 @@ impl Generator {
         entries: &[(u32, ActionListId)],
     ) -> RenderResult<()> {
         let mut words = self.name_role_words.clone();
+        let mut needs_snapshots = false;
         for &(offset, id) in entries {
             let mut roles_by_length = BTreeMap::new();
-            let has_conflict = self.parse_table.action_lists.get(id).iter().any(|action| {
+            let mut has_conflict = false;
+            for action in self.parse_table.action_lists.get(id) {
                 let ParseAction::Reduce {
                     symbol,
                     child_count,
@@ -80,19 +82,43 @@ impl Generator {
                     ..
                 } = action
                 else {
-                    return false;
+                    continue;
                 };
                 let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
-                *child_count > 0
+                if *child_count > 0
                     && role != 0
                     && roles_by_length
                         .insert(*child_count, role)
                         .is_some_and(|other| other != role)
-            });
+                {
+                    has_conflict = true;
+                    needs_snapshots |= *child_count > 1;
+                }
+            }
             if has_conflict {
                 words.push(u16::try_from(offset).map_err(|_| {
                     RenderError::NameRoles("name-role conflict offset exceeds 65535".into())
                 })?);
+            }
+        }
+        if needs_snapshots {
+            for word in &mut words[..self.token_count] {
+                if *word & 0x8000 != 0 {
+                    *word |= 1;
+                }
+            }
+            let profile = self.name_roles.as_ref().unwrap();
+            for step in &self.syntax_grammar.steps {
+                if let Some(alias) = step.alias()
+                    && profile
+                        .identifiers
+                        .iter()
+                        .any(|name| name == self.str_pool.resolve(alias.value))
+                    && let Some(&id) = self.symbol_order.get(&step.symbol())
+                    && id < self.token_count
+                {
+                    words[id] |= 1;
+                }
             }
         }
         let sites = u16::try_from(words.len() - self.name_role_words.len())
