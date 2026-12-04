@@ -1527,7 +1527,7 @@ impl Minimizer<'_> {
         state_usage_map[1] = true;
 
         for state in &self.parse_table.states {
-            for referenced_state in state.referenced_states(&self.parse_table.action_lists) {
+            for referenced_state in state.referenced_states(&self.parse_table.action_lists, true) {
                 state_usage_map[referenced_state as usize] = true;
             }
         }

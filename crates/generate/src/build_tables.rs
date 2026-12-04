@@ -287,11 +287,22 @@ fn validate_scope_owner_shifts(
     info: &ParseStateInfo,
     strings: &StrPool,
 ) -> BuildTableResult<()> {
+    let mut ordinary = vec![false; table.states.len()];
+    let mut pending = vec![1];
+    while let Some(index) = pending.pop() {
+        if !std::mem::replace(&mut ordinary[index], true) {
+            pending.extend(
+                table.states[index]
+                    .referenced_states(&table.action_lists, false)
+                    .map(|id| id as usize),
+            );
+        }
+    }
     for (names, requires_exclusive_shift) in profile.shift_contexts() {
         let rules_by_opener =
             scope_context_openers(grammar, strings, names, requires_exclusive_shift)?;
         for (token, rules) in rules_by_opener {
-            if let Some(other) = competing_opener_rule(table, info, &rules, token) {
+            if let Some(other) = competing_opener_rule(table, info, &ordinary, &rules, token) {
                 let name = grammar
                     .variables
                     .get(other as usize)
@@ -337,22 +348,29 @@ fn scope_context_openers(
 fn competing_opener_rule(
     table: &ParseTable,
     info: &ParseStateInfo,
+    ordinary: &[bool],
     owners: &BTreeSet<Symbol>,
     opener: Symbol,
 ) -> Option<u32> {
     table
         .states
         .iter()
-        .filter(|state| {
-            owners
-                .iter()
-                .any(|owner| state.nonterminal_entries.contains_key(owner))
+        .zip(ordinary)
+        .filter(|(state, reachable)| {
+            **reachable
+                && owners
+                    .iter()
+                    .any(|owner| state.nonterminal_entries.contains_key(owner))
         })
-        .flat_map(|state| state.terminal_entries.iter())
+        .flat_map(|(state, _)| state.terminal_entries.iter())
         .filter(|(token, _)| **token == opener)
         .flat_map(|(_, id)| table.action_lists.get(*id))
         .find_map(|action| {
-            let ParseAction::Shift { state, .. } = action else {
+            let ParseAction::Shift {
+                state,
+                starts_extra: false,
+            } = action
+            else {
                 return None;
             };
             let kernel = info.item_set(table.states[*state as usize].id);

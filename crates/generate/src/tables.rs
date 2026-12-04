@@ -447,12 +447,16 @@ impl ParseState {
     pub fn referenced_states<'a>(
         &'a self,
         pool: &'a ActionListPool,
+        include_extra_shifts: bool,
     ) -> impl Iterator<Item = ParseStateId> + 'a {
         self.terminal_entries
             .iter()
-            .flat_map(|(_, id)| {
-                pool.get(*id).iter().filter_map(|action| match action {
-                    ParseAction::Shift { state, .. } => Some(*state),
+            .flat_map(move |(_, id)| {
+                pool.get(*id).iter().filter_map(move |action| match action {
+                    ParseAction::Shift {
+                        state,
+                        starts_extra,
+                    } if include_extra_shifts || !starts_extra => Some(*state),
                     _ => None,
                 })
             })
