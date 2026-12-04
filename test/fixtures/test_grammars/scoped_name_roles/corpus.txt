@@ -151,3 +151,16 @@ type T; { value T; when when type T; otherwise_when pass; T(i); } T(i);
     (when_statement (when_statement (type_binding name: (name)) (block)))
     (call (value_use (name)) (value_argument)))
   (declaration (type_use (name)) (type_argument)))
+
+==============================
+Both conditional alternatives pass the shadowing parameter to the body
+==============================
+
+type T; fn(maybe int T otherwise int T end) { T(j); }
+
+---
+
+(document (type_binding (name))
+  (function
+    (parameters (conditional_parameter (named (name)) (named (name))))
+    (block (call (value_use (name)) (value_argument)))))
