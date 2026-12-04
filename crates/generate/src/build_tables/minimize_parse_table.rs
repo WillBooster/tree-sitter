@@ -226,7 +226,9 @@ impl ConflictBits {
         };
         let changes_word_mode = |raw: usize, keyword: usize| {
             let map = minimizer.token_conflict_map;
-            raw_word_mode_conflicts[raw]
+            (raw_word_mode_conflicts[raw]
+                || map.does_overlap(raw, keyword)
+                || map.does_overlap(keyword, raw))
                 && !map.does_match_same_string(raw, keyword)
                 && !map.does_match_same_string(keyword, raw)
                 && word.is_some_and(|word| !map.has_same_conflict_status(keyword, word, raw))
