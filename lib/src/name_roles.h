@@ -552,18 +552,22 @@ static uint16_t name_role_candidate(TSParser *self, StackVersion version, Mutabl
   return 0;
 }
 
-static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw, uint16_t known) {
+static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw, uint16_t known, uint16_t use) {
   const TableEntry *entry = conflict->entry;
   bool has_known_role = false;
+  bool has_other_identifier_role = false;
   for (uint32_t i = 0; i < entry->action_count; i++) {
     TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
-    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != conflict->child_count ||
-        (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
-    has_known_role = true;
+    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != conflict->child_count) continue;
+    uint16_t role = self->language->name_roles[action.reduce.symbol] & NameRoleValueMask;
+    if (!role || role == use) continue;
+    has_known_role |= role == known;
     TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
-    if (name_role_is_identifier(self->language, alias ? alias : raw)) return true;
+    if (!name_role_is_identifier(self->language, alias ? alias : raw)) continue;
+    if (role == known) return true;
+    has_other_identifier_role = true;
   }
-  return !has_known_role;
+  return !has_known_role && (conflict->child_count == 1 || has_other_identifier_role);
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
@@ -572,7 +576,7 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   TSSymbol raw;
   uint16_t known = name_role_candidate(self, version, parent, &raw, conflict->child_count > 1);
   if (!known || known == use) return;
-  if (conflict->entry->action_count > 1 && !name_role_mismatch_applies(self, conflict, raw, known)) return;
+  if (conflict->entry->action_count > 1 && !name_role_mismatch_applies(self, conflict, raw, known, use)) return;
   TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
   parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
 }
