@@ -170,39 +170,7 @@ pub fn build_tables(
     } else {
         TokenSet::new()
     };
-    let use_reserved_word_fallback = immediate_keywords.is_empty()
-        && syntax_grammar
-            .reserved_word_sets
-            .iter()
-            .all(|set| set.iter().all(|token| keywords.contains(token)))
-        && !lexical_grammar
-            .variables
-            .iter()
-            .any(|variable| variable.is_nonkeyword)
-        && syntax_grammar
-            .reserved_word_sets
-            .iter()
-            .any(|set| !set.is_empty())
-        && syntax_grammar.word_token.is_some_and(|word| {
-            parse_table.states.iter().all(|state| {
-                state.reserved_words.is_empty() || state.terminal_entries.contains_key(word)
-            })
-        });
-    let fallback_exclusions = use_reserved_word_fallback.then(|| {
-        fallback_exclusions(
-            lexical_grammar,
-            &keywords,
-            syntax_grammar.word_token.unwrap(),
-        )
-    });
-    let fallback_exclusions = fallback_exclusions.filter(|excluded| {
-        !syntax_grammar
-            .extra_symbols
-            .iter()
-            .any(|extra| excluded.contains(*extra))
-    });
     let keyword_constraints = KeywordMergeConstraints {
-        fallback_exclusions: fallback_exclusions.as_ref(),
         always_substituted: always_substituted_keywords,
         substituted_keywords: &keywords,
         context_dependent: unsafe_keyword_pairs
@@ -231,7 +199,6 @@ pub fn build_tables(
         &token_conflict_map,
         &unsafe_keyword_pairs,
         &immediate_keywords,
-        fallback_exclusions.as_ref(),
         str_pool,
     );
     populate_external_lex_states(&mut parse_table, syntax_grammar, lexical_grammar);
@@ -642,32 +609,6 @@ fn populate_external_lex_states(
         parse_table.states[i].external_lex_state_id = regular;
         parse_table.states[i].external_lex_state_id_after_extra = after_extra;
     }
-}
-
-fn fallback_exclusions(grammar: &LexicalGrammar, keywords: &TokenSet, word: Symbol) -> TokenSet {
-    let mut cursor = crate::nfa::NfaCursor::new(&grammar.nfa, Vec::new());
-    cursor.reset([grammar.variables[word.index as usize].start_state]);
-    let word_starts = cursor
-        .transition_chars()
-        .fold(crate::nfa::CharacterSet::empty(), |set, (chars, _)| {
-            set.add(chars)
-        });
-    grammar
-        .variables
-        .iter()
-        .enumerate()
-        .filter_map(|(index, variable)| {
-            let token = Symbol::terminal(index);
-            if token == word || keywords.contains(token) {
-                return None;
-            }
-            cursor.reset([variable.start_state]);
-            cursor
-                .transition_chars()
-                .any(|(chars, separator)| !separator && chars.does_intersect_chars(&word_starts))
-                .then_some(token)
-        })
-        .collect()
 }
 
 // code-gauge-allow functionCognitiveComplexity -- classifies candidate, immediate, shadowed, and conflict-deferred keywords together
