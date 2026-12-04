@@ -353,8 +353,7 @@ static bool stack_node__try_merge_link(
   if (!same_predecessor && (
     !stack_node__can_merge_predecessors(existing_link->node, link.node) ||
     (subtree_pool->role_store && link.subtree.ptr &&
-     ts_rank_tuple(subtree_pool->role_store, ts_subtree_dynamic_precedence(link.subtree)).cost !=
-     ts_rank_tuple(subtree_pool->role_store, ts_subtree_dynamic_precedence(existing_link->subtree)).cost)
+     ts_subtree_dynamic_precedence(link.subtree) != ts_subtree_dynamic_precedence(existing_link->subtree))
   )) {
     return false;
   }
