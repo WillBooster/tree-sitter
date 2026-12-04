@@ -1642,7 +1642,7 @@ TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank) {
 TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
   return 0x80000000u | scanner_state_table_intern(&store->ranks, (const char *)&tuple, sizeof(tuple));
 }
-TS_NOINLINE bool wb_ts_rank_better_tuple(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
+TS_NOINLINE bool wb_ts_rank_better_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   if (left.cost != right.cost) return left.cost < right.cost;
   int64_t balance = name_map_match_balance(&store->maps, left.observations, right.observations);

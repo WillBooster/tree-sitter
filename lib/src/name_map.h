@@ -105,22 +105,12 @@ typedef enum {
   NameMapAgreement,
   NameMapOverlay,
   NameMapLocalAlternatives,
+  NameMapMatchBalance,
 } NameMapMerge;
 
 static bool name_map_disjoint(const NameMapNode *a, const NameMapNode *b) {
   if (a->bit == b->bit) return a->prefix != b->prefix;
   return a->bit > b->bit ? !name_map_contains(a, b->prefix) : !name_map_contains(b, a->prefix);
-}
-
-// Patricia paths have at most one fork per bit of an occurrence key.
-static int64_t name_map_match_balance(const NameMapPool *pool, uint32_t a, uint32_t b) {
-  if (a == b || !a || !b) return 0;
-  NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
-  if (name_map_disjoint(&x, &y)) return 0;
-  if (x.bit > y.bit) return name_map_match_balance(pool, x.child[(y.prefix & x.bit) != 0], b);
-  if (y.bit > x.bit) return name_map_match_balance(pool, a, y.child[(x.prefix & y.bit) != 0]);
-  if (!x.bit) return (int64_t)x.child[0] - y.child[0];
-  return name_map_match_balance(pool, x.child[0], y.child[0]) + name_map_match_balance(pool, x.child[1], y.child[1]);
 }
 
 static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
@@ -192,6 +182,26 @@ static void name_map_memo_reserve(NameMapPool *pool) {
     if (entry->a) *name_map_memo_slot(pool, entry->a, entry->b, entry->mode) = *entry;
   }
   array_delete(&old);
+}
+
+// Patricia paths have at most one fork per bit of an occurrence key.
+static int64_t name_map_match_balance(NameMapPool *pool, uint32_t a, uint32_t b) {
+  if (a == b || !a || !b) return 0;
+  NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
+  if (name_map_disjoint(&x, &y)) return 0;
+  if (x.bit > y.bit) return name_map_match_balance(pool, x.child[(y.prefix & x.bit) != 0], b);
+  if (y.bit > x.bit) return name_map_match_balance(pool, a, y.child[(x.prefix & y.bit) != 0]);
+  if (!x.bit) return (int64_t)x.child[0] - y.child[0];
+  name_map_memo_reserve(pool);
+  NameMapMergeMemo *entry = name_map_memo_slot(pool, a, b, NameMapMatchBalance);
+  if (entry->a) return (int64_t)entry->result - INT32_MAX;
+  int64_t balance = name_map_match_balance(pool, x.child[0], y.child[0]) +
+                    name_map_match_balance(pool, x.child[1], y.child[1]);
+  name_map_memo_reserve(pool);
+  *name_map_memo_slot(pool, a, b, NameMapMatchBalance) =
+      (NameMapMergeMemo){a, b, NameMapMatchBalance, (uint32_t)(balance + INT32_MAX)};
+  pool->memo_count++;
+  return balance;
 }
 
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {

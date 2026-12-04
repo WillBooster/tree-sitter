@@ -22,10 +22,10 @@ static inline int32_t ts_grammar_score(const TSNameRoleStore *store, TSRoleRank 
 static inline TSRoleTuple ts_rank_tuple(const TSNameRoleStore *store, TSRoleRank rank) {
   return ts_rank_is_indirect(rank) ? wb_ts_rank_load(store, rank) : (TSRoleTuple){.score = (int32_t)rank};
 }
-bool wb_ts_rank_better_tuple(const TSNameRoleStore *, TSRoleRank, TSRoleRank);
+bool wb_ts_rank_better_tuple(TSNameRoleStore *, TSRoleRank, TSRoleRank);
 TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *, TSRoleRank, TSRoleRank);
 
-static inline bool ts_rank_better(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
+static inline bool ts_rank_better(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   if (!store || (!ts_rank_is_indirect(a) && !ts_rank_is_indirect(b))) {
     return (int32_t)a > (int32_t)b;
   }
