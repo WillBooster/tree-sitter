@@ -82,6 +82,7 @@ impl<T> StateLists<T> {
 }
 
 pub(super) struct KeywordMergeConstraints<'a> {
+    pub(super) fallback_exclusions: Option<&'a TokenSet>,
     pub(super) always_substituted: TokenSet,
     pub(super) substituted_keywords: &'a TokenSet,
     pub(super) context_dependent: TokenSet,
@@ -137,6 +138,7 @@ struct ConflictBits {
     /// Per state: whether its lexer reads the word token, for the word token itself or for
     /// a keyword that it replaces
     states_lexing_word: Vec<bool>,
+    states_with_fallback_exclusions: Vec<bool>,
     states_with_context_dependent_keywords: Vec<bool>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
@@ -188,16 +190,17 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        let has_contextual_word_modes = minimizer
-            .syntax_grammar
-            .reserved_word_sets
-            .iter()
-            .any(|set| !set.is_empty())
-            || minimizer
-                .lexical_grammar
-                .variables
+        let has_contextual_word_modes = minimizer.keyword_constraints.fallback_exclusions.is_none()
+            && (minimizer
+                .syntax_grammar
+                .reserved_word_sets
                 .iter()
-                .any(|variable| variable.is_nonkeyword);
+                .any(|set| !set.is_empty())
+                || minimizer
+                    .lexical_grammar
+                    .variables
+                    .iter()
+                    .any(|variable| variable.is_nonkeyword));
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
                 !is_substituted[raw]
@@ -276,6 +279,20 @@ impl ConflictBits {
             reserved_rows,
             keywords,
             word,
+            states_with_fallback_exclusions: states
+                .iter()
+                .map(|state| {
+                    minimizer
+                        .keyword_constraints
+                        .fallback_exclusions
+                        .is_some_and(|excluded| {
+                            state
+                                .terminal_entries
+                                .keys()
+                                .any(|token| excluded.contains(*token))
+                        })
+                })
+                .collect(),
             states_lexing_word: states
                 .iter()
                 .map(|state| minimizer.lexes_word(state))
@@ -1366,6 +1383,14 @@ impl Minimizer<'_> {
     ) -> Option<Conflict> {
         let (new_token, new_actions) = new_entry;
         let symbol = new_token.symbol(self.indexer);
+        if bits.states_with_fallback_exclusions[right_state.id as usize]
+            || self
+                .keyword_constraints
+                .fallback_exclusions
+                .is_some_and(|excluded| excluded.contains(symbol))
+        {
+            return Some(Conflict::KeywordLexMode);
+        }
         if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
             return Some(Conflict::EndOfNonTerminalExtra);
         }

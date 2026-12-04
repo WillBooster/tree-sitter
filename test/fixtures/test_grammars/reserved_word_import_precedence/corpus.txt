@@ -1,0 +1,14 @@
+==============================
+A raw prefix in another context cannot outrank the complete keyword
+==============================
+
+b()if
+a()@x
+b()/**/if
+
+---
+
+(source_file
+  (second (group) (keyword))
+  (first (group) (raw))
+  (second (group) (comment) (keyword)))
