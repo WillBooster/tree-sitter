@@ -1306,7 +1306,8 @@ static int stack__preferred_completed_role_path(const Stack *stack, const StackH
   if (a->link_count != 1 || b->link_count != 1) return 0;
   StackLink x = stack_node_links_const(a)[0], y = stack_node_links_const(b)[0];
   // A merge after shifting the lookahead sees the competing completed constituent one link down.
-  if (x.subtree.ptr && x.subtree.bits == y.subtree.bits && !ts_subtree_child_count(x.subtree)) {
+  if (x.subtree.ptr && y.subtree.ptr && !ts_subtree_child_count(x.subtree) &&
+      !ts_subtree_child_count(y.subtree) && stack__subtree_is_equivalent(x.subtree, y.subtree)) {
     a = x.node;
     b = y.node;
     if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return 0;

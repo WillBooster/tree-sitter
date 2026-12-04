@@ -102,8 +102,12 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool r
       array_push(&workspace->pair_results, UINT32_MAX);
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
-    bool different_handoff = x.locals != y.locals || x.joined_locals != y.joined_locals || x.pending != y.pending;
-    if (x.scope != y.scope || (require_same_scopes && (x.opening_byte != y.opening_byte || different_handoff))) {
+    bool different_handoff = require_same_scopes && (
+      !name_map_equal(&workspace->maps, x.locals, y.locals) ||
+      !name_map_equal(&workspace->maps, x.joined_locals, y.joined_locals) ||
+      !name_map_equal(&workspace->maps, x.pending, y.pending)
+    );
+    if (x.scope != y.scope || different_handoff || (require_same_scopes && x.opening_byte != y.opening_byte)) {
       parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
         .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
       });
