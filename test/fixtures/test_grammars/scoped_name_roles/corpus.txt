@@ -217,3 +217,15 @@ read U;
   (type_statement (type_use (name)))
   (value_statement (value_use (name)))
   (value_statement (value_use (name))))
+
+===================
+Only the selected directive interpretation masks a type
+===================
+type T;
+section unknown T; read T; keep
+section unknown T; read T; mask
+---
+(document
+  (type_binding name: (name))
+  (section (mention (name)) (type_statement (type_use (name))))
+  (section (unknown_binding name: (name)) (value_statement (value_use (name)))))

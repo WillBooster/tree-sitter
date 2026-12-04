@@ -76,6 +76,16 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
   return name_scope_save(self, joined);
 }
 
+static bool name_scope_same_bindings(NameMapPool *maps, const NameScope *x, const NameScope *y) {
+  return x->collect_locals == y->collect_locals && x->transparent == y->transparent &&
+    x->choice == y->choice && x->has_prior == y->has_prior && x->has_otherwise == y->has_otherwise &&
+    name_map_equal(maps, x->names, y->names) && name_map_equal(maps, x->invalidated, y->invalidated) &&
+    name_map_equal(maps, x->locals, y->locals) && name_map_equal(maps, x->pending, y->pending) &&
+    name_map_equal(maps, x->entry_names, y->entry_names) && name_map_equal(maps, x->entry_locals, y->entry_locals) &&
+    name_map_equal(maps, x->joined_names, y->joined_names) && name_map_equal(maps, x->joined_locals, y->joined_locals) &&
+    name_map_equal(maps, x->joined_invalidated, y->joined_invalidated);
+}
+
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
 static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackRoleJoinMode mode) {
@@ -107,12 +117,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
     bool different_handoff = require_same_scopes && (
       x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope
     );
-    bool different_bindings = mode == StackRoleJoinExact && (
-      !name_map_equal(&workspace->maps, x.names, y.names) ||
-      !name_map_equal(&workspace->maps, x.locals, y.locals) ||
-      !name_map_equal(&workspace->maps, x.joined_locals, y.joined_locals) ||
-      !name_map_equal(&workspace->maps, x.pending, y.pending)
-    );
+    bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
     if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
       parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
         .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
