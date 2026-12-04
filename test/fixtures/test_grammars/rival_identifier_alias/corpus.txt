@@ -1,5 +1,5 @@
 ==================
-A binding does not promote a literal interpretation
+Only configured identifier uses consult bindings
 ==================
 type T;
 T();
@@ -7,11 +7,13 @@ read T;
 type lower;
 check lower;
 lookup T::member;
+plain lower;
 ---
 (document
   (typedef name: (name))
-  (call (value_use (name)))
-  (call (value_use (name)))
+  (declaration (type_use (literal)))
+  (declaration (type_use (literal)))
   (typedef name: (name))
-  (invocation (other_use (name)))
-  (qualified_statement (qualified_type (name) (suffix))))
+  (untagged (plain_literal (literal)))
+  (qualified_statement (qualified_type (name) (suffix)))
+  (plain_read (plain_literal (literal))))

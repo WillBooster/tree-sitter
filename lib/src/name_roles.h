@@ -585,8 +585,7 @@ static Subtree ts_name_roles_shift_token(TSParser *self, StackVersion version, S
   const TSSymbol symbol = ts_subtree_symbol(token);
   uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
   const uint16_t snapshot_identifier = 1;
-  uint16_t flags = self->language->name_roles[symbol];
-  if (*id && ((snapshot && (flags & snapshot_identifier)) || (flags & NameRoleNonIdentifierUse)) && !ts_subtree_child_count(token)) {
+  if (snapshot && *id && (self->language->name_roles[symbol] & snapshot_identifier) && !ts_subtree_child_count(token)) {
     Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(token));
     uint16_t role = name_role_at_leaf(self, *id, token, start);
     if (role) token = wb_ts_subtree_set_identifier_role(&self->tree_pool, token, role);

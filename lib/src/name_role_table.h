@@ -2,7 +2,6 @@
 #define TREE_SITTER_NAME_ROLE_TABLE_H_
 
 enum {
-  NameRoleNonIdentifierUse = 2,
   NameRoleIdentifier = 0x8000,
   NameRoleRequireBinding = 0x8000,
   NameRoleRepeatField = 0x8000,

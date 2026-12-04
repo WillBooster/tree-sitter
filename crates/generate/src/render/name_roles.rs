@@ -86,7 +86,9 @@ impl Generator {
                 })?);
             }
         }
-        self.mark_name_role_tokens(&mut words[..self.token_count], !suffix_lengths.is_empty());
+        if !suffix_lengths.is_empty() {
+            self.mark_identifier_snapshots(&mut words[..self.token_count]);
+        }
         let sites = u16::try_from(words.len() - self.name_role_words.len())
             .map_err(|_| RenderError::NameRoles("name-role conflict count exceeds 65535".into()))?;
         words.push(sites);
@@ -164,36 +166,24 @@ impl Generator {
         lengths
     }
 
-    fn mark_name_role_tokens(&self, words: &mut [u16], snapshot_identifiers: bool) {
-        const IDENTIFIER_USE: u8 = 1;
-        const LITERAL_USE: u8 = 2;
-        let profile = self.name_roles.as_ref().unwrap();
-        let mut uses = vec![0; words.len()];
-        for step in &self.syntax_grammar.steps {
-            let Some(&raw) = self.symbol_order.get(&step.symbol()) else {
-                continue;
-            };
-            if raw >= words.len() {
-                continue;
+    fn mark_identifier_snapshots(&self, words: &mut [u16]) {
+        const SNAPSHOT_IDENTIFIER: u16 = 1;
+        for word in words.iter_mut() {
+            if *word & 0x8000 != 0 {
+                *word |= SNAPSHOT_IDENTIFIER;
             }
-            let identifier = step.alias().map_or(words[raw] & 0x8000 != 0, |alias| {
-                profile
+        }
+        let profile = self.name_roles.as_ref().unwrap();
+        for step in &self.syntax_grammar.steps {
+            if let Some(alias) = step.alias()
+                && profile
                     .identifiers
                     .iter()
                     .any(|name| name == self.str_pool.resolve(alias.value))
-            });
-            uses[raw] |= if identifier {
-                IDENTIFIER_USE
-            } else {
-                LITERAL_USE
-            };
-        }
-        for (word, usage) in words.iter_mut().zip(uses) {
-            if usage == IDENTIFIER_USE | LITERAL_USE {
-                *word |= u16::from(LITERAL_USE);
-            }
-            if snapshot_identifiers && usage & IDENTIFIER_USE != 0 {
-                *word |= u16::from(IDENTIFIER_USE);
+                && let Some(&id) = self.symbol_order.get(&step.symbol())
+                && id < self.token_count
+            {
+                words[id] |= SNAPSHOT_IDENTIFIER;
             }
         }
     }
