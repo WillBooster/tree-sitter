@@ -1624,7 +1624,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (abi_version == TS_NAME_ROLES_ABI &&
-      (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE))) {
+      (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS))) {
     goto invalid_language_memory;
   }
 
@@ -1694,7 +1694,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     .string_data_size = wasm_language.string_data_size,
     .keyword_capture_token = wasm_language.keyword_capture_token,
     .flags = TS_LANGUAGE_FLAG_WASM |
-      (wasm_language.flags & (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE)),
+      (wasm_language.flags & (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS)),
     .metadata = wasm_language.metadata,
     .parse_table = copy(
       &wasm_memory,
@@ -1940,7 +1940,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (language->abi_version == TS_NAME_ROLES_ABI) {
-    if (!wasm_language.name_role_word_count || wasm_language.name_role_word_count > 2*(wasm_language.symbol_count+wasm_language.alias_count)+4*UINT16_MAX+2) {
+    if (!wasm_language.name_role_word_count || wasm_language.name_role_word_count > 2 * (wasm_language.symbol_count + wasm_language.alias_count) + 2 * UINT16_MAX + 1) {
       goto invalid_language_memory;
     }
     language->name_role_word_count = wasm_language.name_role_word_count;

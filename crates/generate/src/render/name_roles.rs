@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
-use super::{ActionListId, FxHashMap, Generator, ParseAction, RenderError, RenderResult};
+use super::{ActionListId, Generator, ParseAction, RenderError, RenderResult};
 
 impl Generator {
     pub(super) fn compile_name_roles(&mut self) -> RenderResult<()> {
@@ -62,63 +62,41 @@ impl Generator {
             .collect()
     }
 
-    // code-gauge-allow functionNcss -- action-list offsets and their deduplicated role lists are emitted as one table
     pub(super) fn add_name_role_table(
         &mut self,
         entries: &[(u32, ActionListId)],
     ) -> RenderResult<()> {
-        let count = |n| {
-            u16::try_from(n)
-                .map_err(|_| RenderError::NameRoles("name-role action index exceeds 65535".into()))
-        };
-        let header = 2 * (self.parse_table.symbols.len() + self.unique_aliases.len());
-        let mut lists = Vec::new();
-        let mut offsets = FxHashMap::default();
-        let mut sites = Vec::new();
+        let mut words = self.name_role_words.clone();
         for &(offset, id) in entries {
-            let mut roles: Vec<_> = self
+            let mut roles = self
                 .parse_table
                 .action_lists
                 .get(id)
                 .iter()
-                .filter_map(|action| match action {
-                    ParseAction::Reduce {
+                .filter_map(|action| {
+                    let ParseAction::Reduce {
                         symbol,
                         child_count: 1,
                         is_extra: false,
                         ..
-                    } => Some(self.name_role_words[self.symbol_order[symbol]] & 0x7fff),
-                    _ => None,
-                })
-                .filter(|&role| role != 0)
-                .collect();
-            roles.sort_unstable();
-            roles.dedup();
-            if roles.len() < 2 {
-                continue;
+                    } = action
+                    else {
+                        return None;
+                    };
+                    let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
+                    (role != 0).then_some(role)
+                });
+            if let Some(first) = roles.next()
+                && roles.any(|role| role != first)
+            {
+                words.push(u16::try_from(offset).map_err(|_| {
+                    RenderError::NameRoles("name-role conflict offset exceeds 65535".into())
+                })?);
             }
-            let list = if let Some(&start) = offsets.get(&roles) {
-                start
-            } else {
-                let start = count(lists.len())?;
-                lists.push(count(roles.len())?);
-                lists.extend_from_slice(&roles);
-                offsets.insert(roles, start);
-                start
-            };
-            sites.extend([count(offset as usize)?, list]);
         }
-        let length = count(self.name_role_words.len() - header)?;
-        let site_count = count(sites.len() / 2)?;
-        count(lists.len())?;
-        let words = self
-            .name_role_words
-            .iter()
-            .chain(&lists)
-            .chain(&sites)
-            .copied()
-            .chain([length, site_count])
-            .collect::<Vec<_>>();
+        let sites = u16::try_from(words.len() - self.name_role_words.len())
+            .map_err(|_| RenderError::NameRoles("name-role conflict count exceeds 65535".into()))?;
+        words.push(sites);
         add_line!(self, "static const uint16_t ts_name_roles[] = {{");
         for row in words.chunks(16) {
             let values = row
@@ -146,7 +124,10 @@ impl Generator {
             } else {
                 ""
             };
-            add_line!(self, ".flags = {flags}{block},");
+            add_line!(
+                self,
+                ".flags = TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS | {flags}{block},"
+            );
             add_line!(self, ".name_roles = ts_name_roles,");
             add_line!(
                 self,

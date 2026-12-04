@@ -54,6 +54,7 @@ typedef struct {
 #define TS_LANGUAGE_FLAG_WIDE_ACTIONS 0x04u
 #define TS_LANGUAGE_FLAG_EXTRA_RETURNS 0x08u
 #define TS_LANGUAGE_FLAG_BLOCK_TABLE 0x10u
+#define TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS 0x20u
 
 typedef struct TSLexer TSLexer;
 

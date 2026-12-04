@@ -495,18 +495,18 @@ static bool name_role_site(const TSLanguage *language, TableEntry entry) {
   const uint16_t *table = language->name_roles;
   uint32_t length = language->name_role_word_count;
   uint32_t count = table[length - 1];
-  const uint16_t *sites = table + length - 2 - 2 * count;
+  const uint16_t *sites = table + length - 1 - count;
   uint16_t offset = (uint16_t)(entry.actions - language->parse_actions);
   uint32_t low = 0, high = count;
   while (low < high) {
     uint32_t middle = low + (high - low) / 2;
-    if (sites[2 * middle] < offset) {
+    if (sites[middle] < offset) {
       low = middle + 1;
     } else {
       high = middle;
     }
   }
-  return low < count && sites[2 * low] == offset;
+  return low < count && sites[low] == offset;
 }
 
 static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw) {

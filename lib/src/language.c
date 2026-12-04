@@ -506,57 +506,28 @@ static bool ts_name_roles_check_programs(const TSLanguage *language, const uint1
   return true;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- site validation checks ordering, list boundaries, and referenced role IDs together
-static bool ts_name_roles_check_sites(const uint16_t *lists, const uint16_t *sites, uint32_t count,
-                                      bool *starts) {
-  for (const uint16_t *at = lists; at < sites;) {
-    starts[at - lists] = true;
-    uint16_t length = *at++;
-    if (length < 2 || length > (size_t)(sites - at)) {
-      return false;
-    }
-    uint16_t previous = 0;
-    for (unsigned i = 0; i < length; i++) {
-      uint16_t role = *at++;
-      if (role <= previous || role > NameRoleValueMask) {
-        return false;
-      }
-      previous = role;
-    }
-  }
-  for (uint32_t i = 0; i < count; i++) {
-    uint16_t offset = sites[2 * i + 1];
-    if (offset >= (size_t)(sites - lists) || !starts[offset]) {
-      return false;
-    }
-    if (i && sites[2 * i] <= sites[2 * i - 2]) {
-      return false;
-    }
-  }
-  return true;
-}
-
 bool wb_ts_language_name_roles_valid(const TSLanguage *language) {
   if (language->abi_version != TS_NAME_ROLES_ABI) {
     return true;
   }
-  if (language->flags & ~(TS_LANGUAGE_FLAG_WASM | TS_LANGUAGE_FLAG_UNPARSEABLE |
-                          TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE)) return false;
+  if (!(language->flags & TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS) ||
+      (language->flags & ~(TS_LANGUAGE_FLAG_WASM | TS_LANGUAGE_FLAG_UNPARSEABLE | TS_LANGUAGE_FLAG_WIDE_ACTIONS |
+                           TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS))) return false;
   const uint16_t *words = language->name_roles;
   uint32_t length = language->name_role_word_count;
   uint32_t symbols = language->symbol_count + language->alias_count;
-  if (!words || length < 2 || symbols > (length - 2) / 2) {
-    return false;
+  if (!words || !length || symbols > (length - 1) / 2) return false;
+  uint32_t count = words[length - 1];
+  if (count > length - 1 - 2 * symbols) return false;
+  const uint16_t *sites = words + length - 1 - count;
+  for (uint32_t i = 1; i < count; i++) {
+    if (sites[i] <= sites[i - 1]) return false;
   }
-  uint32_t program_count = words[length - 2], site_count = words[length - 1];
-  if (site_count > (length - 2) / 2 || 2 * symbols + program_count > length - 2 - 2 * site_count) {
-    return false;
-  }
-  const uint16_t *programs = words + 2 * symbols, *lists = programs + program_count,
-                 *sites = words + length - 2 - 2 * site_count;
-  bool *starts = ts_calloc((size_t)(sites - programs) + 1, sizeof(*starts));
-  bool valid = ts_name_roles_check_programs(language, programs, program_count, starts) &&
-               ts_name_roles_check_sites(lists, sites, site_count, starts + program_count);
+  const uint16_t *programs = words + 2 * symbols;
+  uint32_t program_count = (uint32_t)(sites - programs);
+  if (program_count > UINT16_MAX) return false;
+  bool *starts = ts_calloc((size_t)program_count + 1, sizeof(*starts));
+  bool valid = ts_name_roles_check_programs(language, programs, program_count, starts);
   ts_free(starts);
   return valid;
 }
