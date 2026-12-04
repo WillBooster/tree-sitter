@@ -198,16 +198,18 @@ export class Parser {
     let address: number;
     if (!language) {
       address = 0;
-      this.language = null;
     } else if (language.constructor === Language) {
       address = language[0];
       assertSupportedLanguage(language);
-      this.language = language;
     } else {
       throw new Error('Argument must be a Language');
     }
 
-    C._wb_ts_parser_set_language(this[0], address);
+    if (!C._wb_ts_parser_set_language(this[0], address)) {
+      this.language = null;
+      throw new Error('Language cannot be used for parsing.');
+    }
+    this.language = language ?? null;
     return this;
   }
 

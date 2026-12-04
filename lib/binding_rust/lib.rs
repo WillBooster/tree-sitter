@@ -470,14 +470,12 @@ impl Parser {
             if !language.is_parseable() {
                 return Err(LanguageError::NotParseable);
             }
-            #[cfg_attr(
-                not(feature = "wasm"),
-                expect(unused_variables, reason = "only used when wasm feature is enabled")
-            )]
-            let success = unsafe { ffi::ts_parser_set_language(self.0.as_ptr(), language.0) };
-            #[cfg(feature = "wasm")]
-            if !success {
-                return Err(LanguageError::Wasm);
+            if !unsafe { ffi::ts_parser_set_language(self.0.as_ptr(), language.0) } {
+                #[cfg(feature = "wasm")]
+                if language.is_wasm() {
+                    return Err(LanguageError::Wasm);
+                }
+                return Err(LanguageError::NotParseable);
             }
             Ok(())
         } else {
