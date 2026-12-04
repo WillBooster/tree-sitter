@@ -2,7 +2,7 @@ export default grammar({
   name: 'scoped_name_roles',
   nameRoles: {
     identifiers: ['name'],
-    uses: {type: ['_type_use'], value: 'value_use'},
+    uses: {type: ['_type_use', 'quoted_name'], value: 'value_use'},
     bindings: [
       {rule: '_type_binding_item', role: 'type', field: 'name*'},
       {rule: '_value_binding', role: 'value', field: 'name'},
@@ -33,7 +33,7 @@ export default grammar({
   conflicts: $ => [[$._type_use, $.value_use], [$.when_statement], [$._parameter, $.unnamed], [$._function_prefix, $._alternate_prefix], [$._type_prefix, $._value_prefix]],
   rules: {
     document: $ => repeat($._item),
-    _item: $ => choice($.when_statement, $.export_directive, $.branch_if, $.branch_else, $.branch_end, $.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
+    _item: $ => choice($.quoted, $.when_statement, $.export_directive, $.branch_if, $.branch_else, $.branch_end, $.type_binding, alias($._value_binding, $.value_binding), $.unknown_binding, $.shadow_type,
                        $.block, alias($.object, $.block), $.private_group, $.branches, $.fenced_block, $.conditional, $.declaration, $.call, $.function, $.alternate, $.type_statement, $.value_statement),
     when_statement: $ => seq('when', $._item, optional(seq('otherwise_when', $._item))),
     branches: $ => seq($._then_arm, $._else_arm),
@@ -42,6 +42,8 @@ export default grammar({
     conditional: $ => seq('maybe', choice($._first_arm, repeat($._item)), optional($._last_arm), 'end'),
     _first_arm: $ => seq('arm', repeat($._item)),
     _last_arm: $ => seq('otherwise', repeat($._item)),
+    quoted: $ => seq('quote', $.quoted_name, ';'),
+    quoted_name: $ => alias($._word, $.literal),
     _type_prefix: () => 'read',
     _value_prefix: () => 'read',
     type_statement: $ => seq($._type_prefix, alias($._type_use, $.type_use), ';'),

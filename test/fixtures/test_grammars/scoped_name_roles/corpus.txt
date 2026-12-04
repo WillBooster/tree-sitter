@@ -204,12 +204,16 @@ A bare name selects between paths that split before the identifier
 ===================
 type T; value V;
 read T;
+quote T;
+read T;
 read V;
 read U;
 ---
 (document
   (type_binding name: (name))
   (value_binding name: (name))
+  (type_statement (type_use (name)))
+  (quoted (quoted_name (literal)))
   (type_statement (type_use (name)))
   (value_statement (value_use (name)))
   (value_statement (value_use (name))))
