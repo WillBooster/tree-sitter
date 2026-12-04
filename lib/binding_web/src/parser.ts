@@ -211,7 +211,7 @@ export class Parser {
       this.language = null;
       throw new Error('Language cannot be used for parsing.');
     }
-    this.language = language ?? null;
+    this.language = address ? language : null;
     return this;
   }
 
