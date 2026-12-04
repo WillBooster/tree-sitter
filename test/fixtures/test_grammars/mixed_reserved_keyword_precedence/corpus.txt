@@ -1,0 +1,9 @@
+==============================
+A complete keyword survives a higher-precedence prefix and a second keyword
+==============================
+
+a()if a() go
+
+---
+
+(source (group) (keyword) (group) (other))

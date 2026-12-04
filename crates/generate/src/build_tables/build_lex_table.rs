@@ -50,7 +50,7 @@ pub fn build_lex_table(
     token_conflict_map: &TokenConflictMap,
     unsafe_keyword_pairs: &[(Symbol, Symbol)],
     immediate_keywords: &TokenSet,
-    use_reserved_word_fallback: bool,
+    fallback_exclusions: Option<&TokenSet>,
     str_pool: &StrPool,
 ) -> LexTables {
     let keyword_lex_table = if syntax_grammar.word_token.is_some() {
@@ -237,8 +237,12 @@ pub fn build_lex_table(
                 &mut retained,
             );
         }
-        let has_word_competitor = use_reserved_word_fallback
-            && !accepts_word
+        let has_word_competitor = fallback_exclusions.is_some_and(|excluded| {
+            !state
+                .terminal_entries
+                .keys()
+                .any(|token| excluded.contains(*token))
+        }) && !accepts_word
             && state
                 .terminal_entries
                 .keys()
