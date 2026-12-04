@@ -531,9 +531,9 @@ static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion versio
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
-                                                     MutableSubtree parent, const TableEntry *entry) {
+                                                     MutableSubtree parent, const NameRoleConflict *conflict) {
+  const TableEntry *entry = conflict->entry;
   uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
-  if (!use) return;
   TSSymbol raw;
   uint32_t key = name_role_candidate_spelling(self, version, parent, &raw);
   if (!key) return;
@@ -542,7 +542,7 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
   for (uint32_t i = 0; i < entry->action_count; i++) {
     TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
-    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1 ||
+    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != conflict->child_count ||
         (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
     TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
     if (!name_role_is_identifier(self->language, alias ? alias : raw)) continue;

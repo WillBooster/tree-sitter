@@ -164,3 +164,16 @@ type T; fn(maybe int T otherwise int T end) { T(j); }
   (function
     (parameters (conditional_parameter (named (name)) (named (name))))
     (block (call (value_use (name)) (value_argument)))))
+
+===================
+Names followed by a shared suffix resolve at the same reduction
+===================
+type T; value V;
+T /* gap */ ::member(i);
+V::member(i);
+---
+(document
+  (type_binding name: (name))
+  (value_binding name: (name))
+  (declaration (type_use (name) (comment) (suffix)) (type_argument))
+  (call (value_use (name) (suffix)) (value_argument)))

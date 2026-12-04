@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, fmt::Write as _};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+};
 
 use super::{ActionListId, Generator, ParseAction, RenderError, RenderResult};
 
@@ -68,27 +71,25 @@ impl Generator {
     ) -> RenderResult<()> {
         let mut words = self.name_role_words.clone();
         for &(offset, id) in entries {
-            let mut roles = self
-                .parse_table
-                .action_lists
-                .get(id)
-                .iter()
-                .filter_map(|action| {
-                    let ParseAction::Reduce {
-                        symbol,
-                        child_count: 1,
-                        is_extra: false,
-                        ..
-                    } = action
-                    else {
-                        return None;
-                    };
-                    let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
-                    (role != 0).then_some(role)
-                });
-            if let Some(first) = roles.next()
-                && roles.any(|role| role != first)
-            {
+            let mut roles_by_length = BTreeMap::new();
+            let has_conflict = self.parse_table.action_lists.get(id).iter().any(|action| {
+                let ParseAction::Reduce {
+                    symbol,
+                    child_count,
+                    is_extra: false,
+                    ..
+                } = action
+                else {
+                    return false;
+                };
+                let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
+                *child_count > 0
+                    && role != 0
+                    && roles_by_length
+                        .insert(*child_count, role)
+                        .is_some_and(|other| other != role)
+            });
+            if has_conflict {
                 words.push(u16::try_from(offset).map_err(|_| {
                     RenderError::NameRoles("name-role conflict offset exceeds 65535".into())
                 })?);

@@ -1577,12 +1577,17 @@ static bool ts_parser__select_tree(TSParser *self, Subtree left, Subtree right) 
   }
 }
 
-static void ts_name_roles_rank_reduction(TSParser *, StackVersion, MutableSubtree, const TableEntry *);
+typedef struct {
+  const TableEntry *entry;
+  uint32_t child_count;
+} NameRoleConflict;
+
+static void ts_name_roles_rank_reduction(TSParser *, StackVersion, MutableSubtree, const NameRoleConflict *);
 
 static bool ts_parser__select_children(
   TSParser *self,
   Subtree left,
-  const SubtreeArray *children, StackVersion version, const TableEntry *role_conflict
+  const SubtreeArray *children, StackVersion version, const NameRoleConflict *role_conflict
 ) {
   array_assign(&self->scratch_trees, children);
 
@@ -1696,7 +1701,7 @@ static uint32_t ts_parser__discard_overflow_slices(
 );
 static MutableSubtree ts_parser__build_slice_parent(
   TSParser *self, const StackSliceArray *pop, uint32_t *index,
-  StackVersion slice_version, TSSymbol symbol, uint16_t production_id, const TableEntry *role_conflict
+  StackVersion slice_version, TSSymbol symbol, uint16_t production_id, const NameRoleConflict *role_conflict
 );
 static void ts_parser__push_reduced_node(
   TSParser *self,
@@ -1753,6 +1758,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
   ts_parser__log_version_limit(self, "reduce_paths", version, reduction_status.was_truncated);
   uint32_t removed_version_count = 0;
   uint64_t version_limit = (uint64_t)MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW + wb_ts_stack_halted_version_count(self->stack);
+  NameRoleConflict conflict = {role_conflict, count};
   for (uint32_t i = 0; i < pop.size; i++) {
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
@@ -1763,7 +1769,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     }
 
     MutableSubtree parent = ts_parser__build_slice_parent(
-      self, &pop, &i, slice_version, symbol, production_id, role_conflict
+      self, &pop, &i, slice_version, symbol, production_id, role_conflict ? &conflict : NULL
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, dynamic_precedence);
@@ -1810,7 +1816,7 @@ static MutableSubtree ts_parser__build_slice_parent(
   StackVersion slice_version,
   TSSymbol symbol,
   uint16_t production_id,
-  const TableEntry *role_conflict
+  const NameRoleConflict *role_conflict
 ) {
   StackSlice slice = *array_get(pop, *index);
   SubtreeArray children = slice.subtrees;
@@ -2758,7 +2764,7 @@ static bool ts_parser__advance(
           StackVersion reduction_version = ts_parser__reduce(
             self, version, action.reduce.symbol, action.reduce.child_count,
             action.reduce.dynamic_precedence, action.reduce.production_id, context, is_extra,
-            role_conflict && !is_extra && action.reduce.child_count == 1 &&
+            role_conflict && !is_extra && action.reduce.child_count > 0 &&
               (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) ? role_conflict : NULL);
           did_reduce = true;
           if (reduction_version != STACK_VERSION_NONE) {
