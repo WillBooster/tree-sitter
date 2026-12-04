@@ -105,6 +105,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool r
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
       x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
+      !name_map_equal(&workspace->maps, x.names, y.names) ||
       !name_map_equal(&workspace->maps, x.locals, y.locals) ||
       !name_map_equal(&workspace->maps, x.joined_locals, y.joined_locals) ||
       !name_map_equal(&workspace->maps, x.pending, y.pending)
@@ -222,8 +223,10 @@ static const uint16_t *name_role_next_op(const uint16_t *op) {
 
 static uint32_t name_scope_destination(TSParser *self, StackVersion version, const uint16_t *op,
                                        const uint16_t *contexts) {
-  if (!op[3] || (*contexts && !name_scope_has_owner(self, version, contexts))) return 0;
-  return op[3] | ((op[2] & 2) ? ((uint32_t)op[1] << 16) : 0);
+  if (!op[3]) return 0;
+  if (op[2] & 2) return ((uint32_t)op[1] << 16) | op[3];
+  if (*contexts && !name_scope_has_owner(self, version, contexts)) return 0;
+  return op[3];
 }
 
 static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
