@@ -554,6 +554,8 @@ static uint16_t name_role_candidate(TSParser *self, StackVersion version, Mutabl
 
 static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw, uint16_t known, uint16_t use) {
   const TableEntry *entry = conflict->entry;
+  bool unambiguous_leaf = conflict->child_count == 1 && !(self->language->name_roles[raw] & NameRoleNonIdentifierUse);
+  if (entry->action_count == 1) return unambiguous_leaf;
   bool has_known_role = false;
   bool has_other_identifier_role = false;
   for (uint32_t i = 0; i < entry->action_count; i++) {
@@ -567,7 +569,7 @@ static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *c
     if (role == known) return true;
     has_other_identifier_role = true;
   }
-  return has_other_identifier_role || (conflict->child_count == 1 && !has_known_role);
+  return has_other_identifier_role || (unambiguous_leaf && !has_known_role);
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
@@ -576,7 +578,7 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   TSSymbol raw;
   uint16_t known = name_role_candidate(self, version, parent, &raw, conflict->child_count > 1);
   if (!known || known == use) return;
-  if (conflict->entry->action_count > 1 && !name_role_mismatch_applies(self, conflict, raw, known, use)) return;
+  if (!name_role_mismatch_applies(self, conflict, raw, known, use)) return;
   TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
   parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
 }

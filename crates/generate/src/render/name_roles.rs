@@ -73,6 +73,7 @@ impl Generator {
             return Ok(BTreeSet::new());
         }
         let mut words = self.name_role_words.clone();
+        self.mark_non_identifier_uses(&mut words[..self.token_count]);
         let mut suffix_lengths = rustc_hash::FxHashMap::default();
         for &(offset, id) in entries {
             let mut lengths = self.name_role_conflict_lengths(id);
@@ -164,6 +165,44 @@ impl Generator {
             }
         }
         lengths
+    }
+
+    fn mark_non_identifier_uses(&self, tokens: &mut [u16]) {
+        const NON_IDENTIFIER_USE: u16 = 2;
+        let profile = self.name_roles.as_ref().unwrap();
+        for (id, symbol) in self
+            .parse_table
+            .symbols
+            .iter()
+            .enumerate()
+            .skip(self.token_count)
+        {
+            if self.name_role_words[id] & 0x7fff == 0 {
+                continue;
+            }
+            for production in self.syntax_grammar.variable_prod_ids(symbol.index as usize) {
+                let [step] = self.syntax_grammar.production(production).steps else {
+                    continue;
+                };
+                let Some(&raw) = self.symbol_order.get(&step.symbol()) else {
+                    continue;
+                };
+                if raw >= self.token_count {
+                    continue;
+                }
+                let identifier =
+                    step.alias()
+                        .map_or(self.name_role_words[raw] & 0x8000 != 0, |alias| {
+                            profile
+                                .identifiers
+                                .iter()
+                                .any(|name| name == self.str_pool.resolve(alias.value))
+                        });
+                if !identifier {
+                    tokens[raw] |= NON_IDENTIFIER_USE;
+                }
+            }
+        }
     }
 
     fn mark_identifier_snapshots(&self, words: &mut [u16]) {
