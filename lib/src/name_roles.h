@@ -78,7 +78,8 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
 
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
-static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool require_same_scopes) {
+static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackRoleJoinMode mode) {
+  bool require_same_scopes = mode != StackRoleJoinRecovery;
   uint32_t a = *left;
   TSParser *self = payload;
   array_clear(&self->name_roles->scope_join_path);
@@ -90,7 +91,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool r
       parent = a;
       break;
     }
-    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, require_same_scopes};
+    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, mode};
     uint32_t index =
       scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
     if (index < workspace->pair_results.size) {
@@ -104,13 +105,15 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool r
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
-      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
+      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope
+    );
+    bool different_bindings = mode == StackRoleJoinExact && (
       !name_map_equal(&workspace->maps, x.names, y.names) ||
       !name_map_equal(&workspace->maps, x.locals, y.locals) ||
       !name_map_equal(&workspace->maps, x.joined_locals, y.joined_locals) ||
       !name_map_equal(&workspace->maps, x.pending, y.pending)
     );
-    if (x.scope != y.scope || different_handoff || (require_same_scopes && x.opening_byte != y.opening_byte)) {
+    if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
       parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
         .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
       });
@@ -552,6 +555,7 @@ static uint16_t name_role_candidate(TSParser *self, StackVersion version, Mutabl
   return 0;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- The same-length action scan distinguishes matching identifier rivals from literal aliases.
 static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw, uint16_t known, uint16_t use) {
   const TableEntry *entry = conflict->entry;
   bool unambiguous_leaf = conflict->child_count == 1 && !(self->language->name_roles[raw] & NameRoleNonIdentifierUse);

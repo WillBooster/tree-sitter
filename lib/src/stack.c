@@ -1335,27 +1335,27 @@ typedef struct {
   int preferred;
 } StackMerge;
 
-static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge) {
+static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge, StackRoleJoinMode mode) {
   if (!stack__same_parse_state(head1, head2)) return false;
   *merge = (StackMerge){.role_context = head1->name_role_context_id};
   if (merge->role_context == head2->name_role_context_id) return true;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
   return merge->preferred || self->join_name_roles(
-    self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean
+    self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean ? mode : StackRoleJoinRecovery
   );
 }
 
 bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
   StackMerge merge;
-  return stack__prepare_merge(self, array_get(&self->heads, version1), array_get(&self->heads, version2), &merge);
+  return stack__prepare_merge(self, array_get(&self->heads, version1), array_get(&self->heads, version2), &merge, StackRoleJoinExact);
 }
 
-bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
+static bool stack__merge(Stack *self, StackVersion version1, StackVersion version2, StackRoleJoinMode mode) {
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
   StackMerge merge;
-  if (!stack__prepare_merge(self, head1, head2, &merge)) return false;
+  if (!stack__prepare_merge(self, head1, head2, &merge, mode)) return false;
   if (merge.preferred) {
     if (merge.preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
     wb_ts_stack_remove_version(self, version2);
@@ -1374,6 +1374,20 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   }
   wb_ts_stack_remove_version(self, version2);
   return true;
+}
+
+bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
+  return stack__merge(self, version1, version2, StackRoleJoinExact);
+}
+
+bool wb_ts_stack_merge_binding_alternatives(Stack *self) {
+  if (!self->subtree_pool->role_store) return false;
+  for (StackVersion i = wb_ts_stack_version_count(self); i-- > 1;) {
+    for (StackVersion j = 0; j < i; j++) {
+      if (stack__merge(self, j, i, StackRoleJoinAgreement)) return true;
+    }
+  }
+  return false;
 }
 
 void wb_ts_stack_halt(Stack *self, StackVersion version) {

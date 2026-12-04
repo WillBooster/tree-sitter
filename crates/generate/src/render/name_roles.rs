@@ -177,7 +177,8 @@ impl Generator {
             .enumerate()
             .skip(self.token_count)
         {
-            if self.name_role_words[id] & 0x7fff == 0 {
+            let role = self.name_role_words[id] & 0x7fff;
+            if role == 0 {
                 continue;
             }
             for production in self.syntax_grammar.variable_prod_ids(symbol.index as usize) {
