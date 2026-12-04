@@ -198,3 +198,18 @@ X(i);
   (function parameters: (parameters name: (name) name: (name))
     (block (call (value_use (name)) (value_argument))))
   (declaration (type_use (name)) (type_argument)))
+
+===================
+A bare name selects between paths that split before the identifier
+===================
+type T; value V;
+read T;
+read V;
+read U;
+---
+(document
+  (type_binding name: (name))
+  (value_binding name: (name))
+  (type_statement (type_use (name)))
+  (value_statement (value_use (name)))
+  (value_statement (value_use (name))))

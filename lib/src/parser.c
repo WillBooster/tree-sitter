@@ -2723,8 +2723,7 @@ static bool ts_parser__advance(
 
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
-    const TableEntry *role_conflict = self->tree_pool.role_store && table_entry.action_count > 1 &&
-      !wb_ts_stack_extra_context(self->stack, version) && name_role_site(self->language, table_entry) ? &table_entry : NULL;
+    bool rank_names = self->tree_pool.role_store && !wb_ts_stack_extra_context(self->stack, version);
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 
@@ -2762,8 +2761,7 @@ static bool ts_parser__advance(
           StackVersion reduction_version = ts_parser__reduce(
             self, version, action.reduce.symbol, action.reduce.child_count,
             action.reduce.dynamic_precedence, action.reduce.production_id, context, is_extra,
-            role_conflict && !is_extra && action.reduce.child_count > 0 &&
-              (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) ? role_conflict : NULL);
+            rank_names && !is_extra && name_role_reduction(self->language, table_entry, action) ? &table_entry : NULL);
           did_reduce = true;
           if (reduction_version != STACK_VERSION_NONE) {
             last_reduction_version = reduction_version;
@@ -3069,8 +3067,7 @@ static bool ts_parser_has_outstanding_parse(TSParser *self) {
 static void scanner_state_table_reset(ScannerStateTable *self);
 
 static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *language) {
-  if (language && language->abi_version == TS_NAME_ROLES_ABI &&
-      language->name_roles[language->name_role_word_count - 1]) {
+  if (language && language->abi_version == TS_NAME_ROLES_ABI) {
     if (!self->name_roles) {
       self->name_roles = ts_calloc(1, sizeof(NameRolesWorkspace));
       self->name_roles->ranks.seed = self->scanner_states.seed;
