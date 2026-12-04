@@ -4,7 +4,7 @@ Scoped binding and competing statement
 type T;
 @ directive T;
 T/*one*//*two*/(i);
-| do type U; | do value U; U(i); | U(i); | U(i);
+| do type U; | do value U; U(i); endfence U(i); | U(i);
 if value T; else { T(i); } endif { T(i); }
 { value T; object{} pass; T(i); } endblock
 T(i);
