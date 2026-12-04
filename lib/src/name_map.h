@@ -105,8 +105,6 @@ typedef enum {
   NameMapAgreement,
   NameMapOverlay,
   NameMapLocalAlternatives,
-  NameMapMatchBalance,
-  NameMapObservedUnion,
   NameMapEquality,
 } NameMapMerge;
 
@@ -123,11 +121,6 @@ static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
 static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   uint32_t left = x.child[0], right = y.child[0];
-  if (mode == NameMapObservedUnion) {
-    if ((left | right) == left) return a;
-    if ((left | right) == right) return b;
-    return name_map_leaf(pool, x.prefix, left | right);
-  }
   if (mode == NameMapOverlay && !(right & NAME_MAP_OPTIONAL)) return b;
   uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
   if (mode == NameMapAgreement && optional) return 0;
@@ -189,28 +182,6 @@ static void name_map_memo_reserve(NameMapPool *pool) {
     if (entry->a) *name_map_memo_slot(pool, entry->a, entry->b, entry->mode) = *entry;
   }
   array_delete(&old);
-}
-
-enum { NameUseMatch = 1, NameUseMismatch = 2, NameUseContested = NameUseMatch | NameUseMismatch };
-
-// Each unchanged pair of Patricia subtrees has the same contribution for every later rank.
-static int64_t name_map_match_balance(NameMapPool *pool, uint32_t a, uint32_t b) {
-  if (!a || !b) return 0;
-  NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
-  if (name_map_disjoint(&x, &y)) return 0;
-  if (x.bit > y.bit) return name_map_match_balance(pool, x.child[(y.prefix & x.bit) != 0], b);
-  if (y.bit > x.bit) return name_map_match_balance(pool, a, y.child[(x.prefix & y.bit) != 0]);
-  if (!x.bit) return y.child[0] == NameUseContested ? (x.child[0] == NameUseMatch ? 1 : -1) : 0;
-  name_map_memo_reserve(pool);
-  NameMapMergeMemo *entry = name_map_memo_slot(pool, a, b, NameMapMatchBalance);
-  if (entry->a) return (int64_t)entry->result - INT32_MAX;
-  int64_t balance = name_map_match_balance(pool, x.child[0], y.child[0]) +
-                    name_map_match_balance(pool, x.child[1], y.child[1]);
-  name_map_memo_reserve(pool);
-  *name_map_memo_slot(pool, a, b, NameMapMatchBalance) =
-      (NameMapMergeMemo){a, b, NameMapMatchBalance, (uint32_t)(balance + INT32_MAX)};
-  pool->memo_count++;
-  return balance;
 }
 
 static bool name_map_equal(NameMapPool *pool, uint32_t a, uint32_t b) {
