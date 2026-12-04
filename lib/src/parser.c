@@ -3086,7 +3086,8 @@ static void ts_parser__delete_name_roles(TSParser *self) {
     array_delete(&self->name_roles->scopes.bytes);
     array_delete(&self->name_roles->scopes.entries);
     array_delete(&self->name_roles->scopes.buckets);
-    array_delete(&self->name_roles->maps);
+    array_delete(&self->name_roles->maps.nodes);
+    array_delete(&self->name_roles->maps.memo);
     array_delete(&self->name_roles->name_bytes);
     array_delete(&self->name_roles->scope_pairs.bytes);
     array_delete(&self->name_roles->scope_pairs.entries);
@@ -3118,7 +3119,9 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     scanner_state_table_reset(&self->name_roles->scope_pairs);
     array_clear(&self->name_roles->pair_results);
     memset(self->name_roles->cached_scopes, 0, sizeof(self->name_roles->cached_scopes));
-    array_clear(&self->name_roles->maps);
+    array_clear(&self->name_roles->maps.nodes);
+    array_delete(&self->name_roles->maps.memo);
+    self->name_roles->maps.memo_count = 0;
     scanner_state_table_reset(&self->name_roles->ranks);
     memset(self->name_roles->name_keys, 0, sizeof(self->name_roles->name_keys));
   }

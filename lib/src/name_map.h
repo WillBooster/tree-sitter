@@ -8,15 +8,23 @@ typedef struct {
   uint32_t bit;
   uint32_t child[2];
 } NameMapNode;
+typedef struct {
+  uint32_t a, b, mode, result;
+} NameMapMergeMemo;
 // Handles survive array growth. A binding copies only the path from its spelling to the root.
-typedef Array(NameMapNode) NameMapPool;
+typedef struct {
+  Array(NameMapNode) nodes;
+  // Nested scopes merge the same persistent maps at each level, so recomputation would be quadratic.
+  Array(NameMapMergeMemo) memo;
+  uint32_t memo_count;
+} NameMapPool;
 
 // An optional subtree records writes made on only some paths without copying its leaves.
 #define NAME_MAP_OPTIONAL ((uint32_t)1 << 31)
 #define NAME_MAP_BOUND_WITHOUT_ROLE ((uint32_t)1 << 15)
 
 static NameMapNode name_map_node(const NameMapPool *pool, uint32_t id) {
-  NameMapNode node = *array_get(pool, (id & ~NAME_MAP_OPTIONAL) - 1);
+  NameMapNode node = *array_get(&pool->nodes, (id & ~NAME_MAP_OPTIONAL) - 1);
   if (id & NAME_MAP_OPTIONAL) {
     node.child[0] |= NAME_MAP_OPTIONAL;
     if (node.bit) node.child[1] |= NAME_MAP_OPTIONAL;
@@ -25,8 +33,8 @@ static NameMapNode name_map_node(const NameMapPool *pool, uint32_t id) {
 }
 
 static uint32_t name_map_save(NameMapPool *pool, NameMapNode node) {
-  array_push(pool, node);
-  return pool->size;
+  array_push(&pool->nodes, node);
+  return pool->nodes.size;
 }
 
 static bool name_map_contains(const NameMapNode *node, uint32_t key) {
@@ -49,7 +57,7 @@ static uint32_t name_map_leaf(NameMapPool *pool, uint32_t key, uint32_t role) {
 
 static uint32_t name_map_get(NameMapPool *pool, uint32_t map, uint32_t key) {
   while (map && !(map & NAME_MAP_OPTIONAL)) {
-    NameMapNode node = *array_get(pool, map - 1);
+    NameMapNode node = *array_get(&pool->nodes, map - 1);
     if (!node.bit) {
       return key == node.prefix ? node.child[0] : 0;
     }
@@ -141,6 +149,40 @@ static uint32_t name_map_merge_contained(NameMapPool *pool, uint32_t a, uint32_t
   return name_map_save(pool, wider);
 }
 
+static uint32_t name_map_merge_branches(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
+  NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
+  if (x.bit != y.bit) return name_map_merge_contained(pool, a, b, mode);
+  uint32_t left = name_map_merge(pool, x.child[0], y.child[0], mode);
+  uint32_t right = name_map_merge(pool, x.child[1], y.child[1], mode);
+  if (left == x.child[0] && right == x.child[1]) return a;
+  if (left == y.child[0] && right == y.child[1]) return b;
+  return name_map_fork(pool, x.prefix, x.bit, left, right);
+}
+
+static NameMapMergeMemo *name_map_memo_slot(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
+  uint32_t mask = pool->memo.size - 1;
+  uint32_t index = (a * 0x9E3779B1u ^ b * 0x85EBCA77u ^ (uint32_t)mode) & mask;
+  for (;;) {
+    NameMapMergeMemo *entry = array_get(&pool->memo, index);
+    if (!entry->a || (entry->a == a && entry->b == b && entry->mode == mode)) return entry;
+    index = (index + 1) & mask;
+  }
+}
+
+static void name_map_memo_reserve(NameMapPool *pool) {
+  if (2 * (pool->memo_count + 1) <= pool->memo.size) return;
+  Array(NameMapMergeMemo) old = {.contents = pool->memo.contents, .size = pool->memo.size};
+  uint32_t capacity = old.size ? 2 * old.size : 256;
+  pool->memo.contents = NULL;
+  pool->memo.size = pool->memo.capacity = 0;
+  array_grow_by(&pool->memo, capacity);
+  for (uint32_t i = 0; i < old.size; i++) {
+    NameMapMergeMemo *entry = array_get(&old, i);
+    if (entry->a) *name_map_memo_slot(pool, entry->a, entry->b, entry->mode) = *entry;
+  }
+  array_delete(&old);
+}
+
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   if (a == b) return a;
   if ((a ^ b) == NAME_MAP_OPTIONAL) return name_map_unmatched(a & b, mode);
@@ -151,13 +193,16 @@ static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMa
     if (mode == NameMapAgreement) return 0;
     return name_map_split(pool, name_map_unmatched(a, mode), name_map_unmatched(b, mode), x.prefix, y.prefix);
   }
-  if (x.bit != y.bit) return name_map_merge_contained(pool, a, b, mode);
-  if (!x.bit) return name_map_merge_leaf(pool, a, b, mode);
-  uint32_t left = name_map_merge(pool, x.child[0], y.child[0], mode);
-  uint32_t right = name_map_merge(pool, x.child[1], y.child[1], mode);
-  if (left == x.child[0] && right == x.child[1]) return a;
-  if (left == y.child[0] && right == y.child[1]) return b;
-  return name_map_fork(pool, x.prefix, x.bit, left, right);
+  if (!x.bit && !y.bit) return name_map_merge_leaf(pool, a, b, mode);
+  name_map_memo_reserve(pool);
+  NameMapMergeMemo *entry = name_map_memo_slot(pool, a, b, mode);
+  if (entry->a) return entry->result;
+  uint32_t result = name_map_merge_branches(pool, a, b, mode);
+  // The recursion may have grown the memo, so the slot is located again.
+  name_map_memo_reserve(pool);
+  *name_map_memo_slot(pool, a, b, mode) = (NameMapMergeMemo){a, b, mode, result};
+  pool->memo_count++;
+  return result;
 }
 
 #endif
