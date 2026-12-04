@@ -106,6 +106,7 @@ typedef enum {
   NameMapOverlay,
   NameMapLocalAlternatives,
   NameMapMatchBalance,
+  NameMapObservedUnion,
   NameMapEquality,
 } NameMapMerge;
 
@@ -122,6 +123,11 @@ static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
 static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   uint32_t left = x.child[0], right = y.child[0];
+  if (mode == NameMapObservedUnion) {
+    if ((left | right) == left) return a;
+    if ((left | right) == right) return b;
+    return name_map_leaf(pool, x.prefix, left | right);
+  }
   if (mode == NameMapOverlay && !(right & NAME_MAP_OPTIONAL)) return b;
   uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
   if (mode == NameMapAgreement && optional) return 0;

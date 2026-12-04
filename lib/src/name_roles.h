@@ -537,8 +537,6 @@ static uint32_t name_role_observe(TSParser *self, uint32_t byte, uint32_t key, u
   uint32_t occurrence = scanner_state_table_intern(&self->name_roles->occurrences, (const char *)identity, sizeof(identity));
   NameRolesWorkspace *workspace = self->name_roles;
   uint32_t observation = known == use ? NameUseMatch : NameUseMismatch;
-  uint32_t observed = name_map_get(&workspace->maps, workspace->observed_roles, occurrence);
-  workspace->observed_roles = name_map_put(&workspace->maps, workspace->observed_roles, occurrence, observed | observation);
   return name_map_leaf(&workspace->maps, occurrence, observation);
 }
 

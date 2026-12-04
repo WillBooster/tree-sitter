@@ -139,6 +139,7 @@ typedef struct NameRolesWorkspace {
   ScannerStateTable ranks;
   ScannerStateTable occurrences;
   uint32_t observed_roles;
+  SubtreeArray finalists;
   IdentifierBytes name_bytes;
   struct {
     uint32_t start, size, key;
@@ -1647,8 +1648,10 @@ TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
 TS_NOINLINE bool wb_ts_rank_better_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   if (left.cost != right.cost) return left.cost < right.cost;
-  int64_t balance = name_map_match_balance(&store->maps, left.observations, store->observed_roles) -
-                    name_map_match_balance(&store->maps, right.observations, store->observed_roles);
+  uint32_t contested = store->observed_roles;
+  if (!contested) contested = name_map_merge(&store->maps, left.observations, right.observations, NameMapObservedUnion);
+  int64_t balance = name_map_match_balance(&store->maps, left.observations, contested) -
+                    name_map_match_balance(&store->maps, right.observations, contested);
   return balance ? balance > 0 : left.score > right.score;
 }
 
@@ -1916,6 +1919,50 @@ static void ts_parser__accept(
 static bool ts_parser__check_accept_progress(void *, unsigned);
 static Subtree ts_parser__root_from_stack(TSParser *, SubtreeArray *);
 
+static void ts_parser__collect_root(TSParser *self, Subtree root) {
+  Subtree previous = self->finished_tree;
+  if (previous.ptr && self->tree_pool.role_store) {
+    uint32_t cost = ts_subtree_error_cost(root), prior_cost = ts_subtree_error_cost(previous);
+    TSRoleTuple rank = ts_rank_tuple(self->tree_pool.role_store, ts_subtree_dynamic_precedence(root));
+    TSRoleTuple prior = ts_rank_tuple(self->tree_pool.role_store, ts_subtree_dynamic_precedence(previous));
+    if (cost == prior_cost && rank.cost == prior.cost && rank.observations != prior.observations) {
+      array_push(&self->name_roles->finalists, root);
+      return;
+    }
+    if (cost < prior_cost || (cost == prior_cost && rank.cost < prior.cost)) {
+      wb_ts_subtree_array_clear(&self->tree_pool, &self->name_roles->finalists);
+    }
+  }
+  if (!previous.ptr || ts_parser__select_tree(self, previous, root)) {
+    if (previous.ptr) wb_ts_subtree_release(&self->tree_pool, previous);
+    self->finished_tree = root;
+  } else {
+    wb_ts_subtree_release(&self->tree_pool, root);
+  }
+}
+
+static void ts_parser__select_finalist(TSParser *self) {
+  NameRolesWorkspace *store = self->tree_pool.role_store;
+  if (!store || !store->finalists.size) return;
+  store->observed_roles = ts_rank_tuple(store, ts_subtree_dynamic_precedence(self->finished_tree)).observations;
+  for (uint32_t i = 0; i < store->finalists.size; i++) {
+    Subtree root = *array_get(&store->finalists, i);
+    TSRoleTuple rank = ts_rank_tuple(store, ts_subtree_dynamic_precedence(root));
+    store->observed_roles = name_map_merge(&store->maps, store->observed_roles, rank.observations, NameMapObservedUnion);
+  }
+  for (uint32_t i = 0; i < store->finalists.size; i++) {
+    Subtree root = *array_get(&store->finalists, i);
+    if (ts_parser__select_tree(self, self->finished_tree, root)) {
+      wb_ts_subtree_release(&self->tree_pool, self->finished_tree);
+      self->finished_tree = root;
+    } else {
+      wb_ts_subtree_release(&self->tree_pool, root);
+    }
+  }
+  array_clear(&store->finalists);
+  store->observed_roles = 0;
+}
+
 static bool ts_parser__finish_accept(TSParser *self) {
   if (!self->accept_collected && !wb_ts_stack_pop_all(
     self->stack, self->accept_version, &self->accept_slices,
@@ -1933,12 +1980,7 @@ static bool ts_parser__finish_accept(TSParser *self) {
     ts_assert(root.ptr);
     self->accept_count++;
 
-    if (!self->finished_tree.ptr || ts_parser__select_tree(self, self->finished_tree, root)) {
-      if (self->finished_tree.ptr) wb_ts_subtree_release(&self->tree_pool, self->finished_tree);
-      self->finished_tree = root;
-    } else {
-      wb_ts_subtree_release(&self->tree_pool, root);
-    }
+    ts_parser__collect_root(self, root);
     if (!ts_parser__check_accept_progress(self, trees.size)) return false;
   }
 
@@ -3094,6 +3136,7 @@ static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *la
 
 static void ts_parser__delete_name_roles(TSParser *self) {
   if (self->name_roles) {
+    array_delete(&self->name_roles->finalists);
     array_delete(&self->name_roles->occurrences.bytes);
     array_delete(&self->name_roles->occurrences.entries);
     array_delete(&self->name_roles->occurrences.buckets);
@@ -3321,6 +3364,7 @@ void wb_ts_parser_reset(TSParser *self) {
     wb_ts_subtree_release(&self->tree_pool, self->finished_tree);
     self->finished_tree = NULL_SUBTREE;
   }
+  if (self->name_roles) wb_ts_subtree_array_clear(&self->tree_pool, &self->name_roles->finalists);
   ts_parser__clear_name_subtrees(self);
   wb_ts_subtree_pool_clear(&self->tree_pool);
   scanner_state_table_reset(&self->scanner_states);
@@ -3445,6 +3489,7 @@ TSTree *wb_ts_parser_parse(
   } while (version_count != 0);
 
 balance:
+  ts_parser__select_finalist(self);
   ts_parser__clear_name_subtrees(self);
   ts_assert(self->finished_tree.ptr);
   if (!ts_parser__balance_subtree(self)) {
