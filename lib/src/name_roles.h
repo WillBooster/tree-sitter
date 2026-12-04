@@ -509,7 +509,7 @@ static bool name_role_site(const TSLanguage *language, TableEntry entry) {
   return low < count && sites[low] == offset;
 }
 
-static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw) {
+static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw, uint32_t *byte) {
   Length start = wb_ts_stack_position(self->stack, version);
   const Subtree *children = ts_subtree_children(parent);
   for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
@@ -520,7 +520,9 @@ static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion versio
     }
     *raw = ts_subtree_symbol(child);
     TSSymbol alias = ts_language_alias_at(self->language, parent.ptr->production_id, 0);
-    return name_role_leaf_spelling(self, child, alias, length_add(start, ts_subtree_padding(child)), false);
+    start = length_add(start, ts_subtree_padding(child));
+    *byte = start.bytes;
+    return name_role_leaf_spelling(self, child, alias, start, false);
   }
   return 0;
 }
@@ -530,15 +532,16 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
   if (!use) return;
   TSSymbol raw;
-  uint32_t key = name_role_candidate_spelling(self, version, parent, &raw);
+  uint32_t byte;
+  uint32_t key = name_role_candidate_spelling(self, version, parent, &raw, &byte);
   if (!key) return;
   NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
   uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
-  TSRoleTuple rank = {0};
-  if (known == use) {
-    rank.matches = 1;
-  } else {
+  uint32_t identity[] = {byte, key, known};
+  uint32_t occurrence = scanner_state_table_intern(&self->name_roles->occurrences, (const char *)identity, sizeof(identity));
+  TSRoleTuple rank = {.observations = name_map_leaf(&self->name_roles->maps, occurrence, known == use)};
+  if (known != use) {
     for (uint32_t i = 0; i < entry->action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
       if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1 ||
@@ -549,7 +552,6 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
         break;
       }
     }
-    if (!rank.cost) return;
   }
   parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence,
                                                wb_ts_rank_save(self->tree_pool.role_store, rank));

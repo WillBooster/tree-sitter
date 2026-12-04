@@ -8,9 +8,9 @@ typedef uint32_t TSRoleRank;
 typedef struct {
   uint32_t cost;
   int32_t score;
-  uint32_t matches;
+  uint32_t observations;
 } TSRoleTuple;
-typedef struct ScannerStateTable TSNameRoleStore;
+typedef struct NameRolesWorkspace TSNameRoleStore;
 TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank);
 TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple);
 static inline bool ts_rank_is_indirect(TSRoleRank rank) {

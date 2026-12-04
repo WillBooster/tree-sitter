@@ -132,11 +132,12 @@ typedef struct {
   uint32_t left, right, index;
 } ScopeJoinStep;
 
-typedef struct {
+typedef struct NameRolesWorkspace {
   ScannerStateTable scopes;
   uint32_t cached_scopes[16];
   NameMapPool maps;
   ScannerStateTable ranks;
+  ScannerStateTable occurrences;
   IdentifierBytes name_bytes;
   struct {
     uint32_t start, size, key;
@@ -1527,14 +1528,13 @@ static void ts_parser__log_tree_rank(TSParser *self, Subtree selected, Subtree a
              other_rank = ts_subtree_dynamic_precedence(alternative);
   if (store) {
     TSRoleTuple winner = ts_rank_tuple(store, selected_rank), other = ts_rank_tuple(store, other_rank);
-    if (winner.cost == other.cost && winner.matches != other.matches) {
-      LOG("select_more_role_matches symbol:%s, matches:%u, over_symbol:%s, other_matches:%u",
-          TREE_NAME(selected), winner.matches, TREE_NAME(alternative), other.matches);
-      return;
-    }
     if (winner.cost != other.cost) {
       LOG("select_fewer_role_mismatches symbol:%s, mismatches:%u, over_symbol:%s, other_mismatches:%u",
           TREE_NAME(selected), winner.cost, TREE_NAME(alternative), other.cost);
+      return;
+    }
+    if (name_map_match_balance(&store->maps, winner.observations, other.observations) > 0) {
+      LOG("select_matching_identifier symbol:%s, over_symbol:%s", TREE_NAME(selected), TREE_NAME(alternative));
       return;
     }
   }
@@ -1561,8 +1561,10 @@ static bool ts_parser__select_tree(TSParser *self, Subtree left, Subtree right) 
              right_rank = ts_subtree_dynamic_precedence(right);
   if (left_rank != right_rank) {
     bool prefer_right = ts_rank_better(self->tree_pool.role_store, right_rank, left_rank);
-    ts_parser__log_tree_rank(self, prefer_right ? right : left, prefer_right ? left : right);
-    return prefer_right;
+    if (prefer_right || ts_rank_better(self->tree_pool.role_store, left_rank, right_rank)) {
+      ts_parser__log_tree_rank(self, prefer_right ? right : left, prefer_right ? left : right);
+      return prefer_right;
+    }
   }
 
   if (ts_subtree_error_cost(left) > 0) return true;
@@ -1632,33 +1634,33 @@ static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
 TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank) {
   TSRoleTuple tuple;
   uint32_t size;
-  const char *data = scanner_state_table_get(store, rank & 0x3fffffffu, &size);
+  const char *data = scanner_state_table_get(&store->ranks, rank & 0x3fffffffu, &size);
   ts_assert(size == sizeof(tuple));
   memcpy(&tuple, data, sizeof(tuple));
   return tuple;
 }
 TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
-  return 0x80000000u | scanner_state_table_intern(store, (const char *)&tuple, sizeof(tuple));
+  return 0x80000000u | scanner_state_table_intern(&store->ranks, (const char *)&tuple, sizeof(tuple));
 }
 TS_NOINLINE bool wb_ts_rank_better_tuple(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   if (left.cost != right.cost) return left.cost < right.cost;
-  return left.matches == right.matches ? left.score > right.score : left.matches > right.matches;
+  int64_t balance = name_map_match_balance(&store->maps, left.observations, right.observations);
+  return balance ? balance > 0 : left.score > right.score;
 }
 
 TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   uint64_t cost = (uint64_t)left.cost + right.cost;
-  uint64_t matches = (uint64_t)left.matches + right.matches;
   int64_t score = (int64_t)left.score + right.score;
   TSRoleTuple sum = {
-    .matches = matches > UINT32_MAX ? UINT32_MAX : (uint32_t)matches,
+    .observations = name_map_merge(&store->maps, left.observations, right.observations, NameMapOverlay),
     .cost = cost > UINT32_MAX ? UINT32_MAX : (uint32_t)cost,
     .score = score > INT32_MAX   ? INT32_MAX
              : score < INT32_MIN ? INT32_MIN
                                  : (int32_t)score,
   };
-  if (!sum.cost && !sum.matches && !ts_rank_is_indirect((uint32_t)sum.score)) {
+  if (!sum.cost && !sum.observations && !ts_rank_is_indirect((uint32_t)sum.score)) {
     return (uint32_t)sum.score;
   }
   return wb_ts_rank_save(store, sum);
@@ -3078,16 +3080,20 @@ static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *la
     if (!self->name_roles) {
       self->name_roles = ts_calloc(1, sizeof(NameRolesWorkspace));
       self->name_roles->ranks.seed = self->scanner_states.seed;
+      self->name_roles->occurrences.seed = self->scanner_states.seed;
       self->name_roles->scopes.seed = self->scanner_states.seed;
       self->name_roles->scope_pairs.seed = self->scanner_states.seed;
       self->name_roles->subtree_keys.seed = self->scanner_states.seed;
     }
-    self->tree_pool.role_store = &self->name_roles->ranks;
+    self->tree_pool.role_store = self->name_roles;
   }
 }
 
 static void ts_parser__delete_name_roles(TSParser *self) {
   if (self->name_roles) {
+    array_delete(&self->name_roles->occurrences.bytes);
+    array_delete(&self->name_roles->occurrences.entries);
+    array_delete(&self->name_roles->occurrences.buckets);
     array_delete(&self->name_roles->ranks.bytes);
     array_delete(&self->name_roles->ranks.entries);
     array_delete(&self->name_roles->ranks.buckets);
@@ -3131,6 +3137,7 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     array_delete(&self->name_roles->maps.memo);
     self->name_roles->maps.memo_count = 0;
     scanner_state_table_reset(&self->name_roles->ranks);
+    scanner_state_table_reset(&self->name_roles->occurrences);
     memset(self->name_roles->name_keys, 0, sizeof(self->name_roles->name_keys));
   }
 }
