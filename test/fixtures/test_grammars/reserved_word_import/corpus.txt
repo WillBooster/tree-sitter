@@ -1,0 +1,14 @@
+==============================
+Adjacent tokens survive an imported keyword lookahead
+==============================
+
+a()qx
+b()if
+c ifx
+
+---
+
+(source
+  (raw_pair (group) (raw))
+  (conditional (group))
+  (label (identifier)))

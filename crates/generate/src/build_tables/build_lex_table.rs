@@ -92,6 +92,20 @@ pub fn build_lex_table(
         prec
     };
     let mut seen_keywords = FxHashSet::default();
+    let word_competitors = (0..lexical_grammar.variables.len())
+        .filter(|&raw| {
+            syntax_grammar
+                .word_token
+                .and_then(Symbol::terminal_index)
+                .is_some_and(|word| {
+                    raw != word
+                        && !keywords.contains(Symbol::terminal(raw))
+                        && (token_conflict_map.does_overlap(word, raw)
+                            || token_conflict_map.does_overlap(raw, word))
+                })
+        })
+        .map(Symbol::terminal)
+        .collect::<TokenSet>();
     let deferred_keywords: Vec<Symbol> = unsafe_keyword_pairs
         .iter()
         .map(|&(keyword, _)| keyword)
@@ -222,7 +236,6 @@ pub fn build_lex_table(
                 &mut retained,
             );
         }
-        let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         if !fallback_keywords.is_empty() {
             for keyword in keywords.iter().filter(|keyword| has_entry(*keyword)) {
                 if !retained.contains(&keyword) {
@@ -230,7 +243,23 @@ pub fn build_lex_table(
                 }
                 fallback_keywords.insert(keyword);
             }
+        } else if !accepts_word
+            && state
+                .terminal_entries
+                .keys()
+                .any(|token| word_competitors.contains(*token))
+        {
+            for &token in state.terminal_entries.keys() {
+                if keywords.contains(token)
+                    && !immediate_keywords.contains(token)
+                    && !retained.contains(&token)
+                {
+                    retained.push(token);
+                    fallback_keywords.insert(token);
+                }
+            }
         }
+        let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         let guard_keywords = immediate_keywords
             .iter()
             .filter(|keyword| {
