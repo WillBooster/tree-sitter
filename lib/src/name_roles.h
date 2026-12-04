@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The parser-private scope operations share the same name table and stack context.
 #ifndef TREE_SITTER_NAME_ROLES_H_
 #define TREE_SITTER_NAME_ROLES_H_
 
@@ -560,4 +561,18 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   }
 }
 
+static Subtree ts_name_roles_shift_token(TSParser *self, StackVersion version, Subtree token, bool snapshot) {
+  if (wb_ts_stack_extra_context(self->stack, version)) return token;
+  const TSSymbol symbol = ts_subtree_symbol(token);
+  uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
+  const uint16_t snapshot_identifier = 1;
+  if (snapshot && *id && (self->language->name_roles[symbol] & snapshot_identifier) && !ts_subtree_child_count(token)) {
+    Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(token));
+    uint16_t role = name_role_at_leaf(self, *id, token, start);
+    if (role) token = wb_ts_subtree_set_identifier_role(&self->tree_pool, token, role);
+  }
+  const uint16_t *op = name_role_ops(self->language, symbol);
+  if (op || (*id & NAME_SCOPE_PENDING)) ts_name_roles_shift(self, version, id, op);
+  return token;
+}
 #endif

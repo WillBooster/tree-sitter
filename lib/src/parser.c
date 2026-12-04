@@ -1666,13 +1666,14 @@ static void ts_parser__shift(
   StackVersion version,
   TSStateId state,
   Subtree lookahead,
-  bool extra
+  TSParseAction action
 ) {
   ts_assert(
     ts_subtree_child_count(lookahead) == 0 ||
     (ts_subtree_child_count(lookahead) == 1 &&
      ts_subtree_is_error(ts_subtree_children(lookahead)[0]))
   );
+  bool extra = action.shift.extra;
   Subtree subtree_to_push = lookahead;
   if (extra != ts_subtree_extra(lookahead)) {
     MutableSubtree result = wb_ts_subtree_make_mut(&self->tree_pool, lookahead);
@@ -1681,17 +1682,7 @@ static void ts_parser__shift(
   }
 
   if (TS_UNLIKELY(self->tree_pool.role_store) && !extra) {
-    const uint16_t *op=name_role_ops(self->language,ts_subtree_symbol(subtree_to_push));
-    uint32_t *id=wb_ts_stack_name_roles(self->stack,version);
-    if (*id && (self->language->name_roles[ts_subtree_symbol(subtree_to_push)] & 1) &&
-        !ts_subtree_child_count(subtree_to_push) && !wb_ts_stack_extra_context(self->stack, version)) {
-      Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(subtree_to_push));
-      uint16_t role = name_role_at_leaf(self, *id, subtree_to_push, start);
-      if (role) subtree_to_push = wb_ts_subtree_set_identifier_role(&self->tree_pool, subtree_to_push, role);
-    }
-    if ((op || (*id & NAME_SCOPE_PENDING)) && !wb_ts_stack_extra_context(self->stack, version)) {
-      ts_name_roles_shift(self, version, id, op);
-    }
+    subtree_to_push = ts_name_roles_shift_token(self, version, subtree_to_push, action.shift.snapshot_role);
   }
   wb_ts_stack_push(self->stack, version, subtree_to_push, state);
   if (ts_subtree_has_external_tokens(subtree_to_push)) {
@@ -2757,7 +2748,7 @@ static bool ts_parser__advance(
             wb_ts_subtree_retain(lookahead.subtree);
           }
           if (action.shift.starts_extra) ts_parser__enter_extra(self, shift_version, state);
-          ts_parser__shift(self, shift_version, next_state, lookahead.subtree, action.shift.extra);
+          ts_parser__shift(self, shift_version, next_state, lookahead.subtree, action);
           if (fork) break;
           return true;
         }

@@ -118,6 +118,7 @@ typedef union {
     TSStateId state;
     bool extra;
     bool starts_extra;
+    bool snapshot_role;
   } shift;
   struct {
     uint8_t type;
@@ -159,6 +160,7 @@ typedef struct {
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_EXTRA 0x8u
 #define TS_PARSE_ACTION_EXTRA_START 0x10u
+#define TS_PARSE_ACTION_ROLE_SNAPSHOT 0x20u
 #define TS_PARSE_ACTION_MASK 0xffffffu
 #define TS_PARSE_ACTION_COUNT_SHIFT 25
 #define TS_PARSE_TABLE_REUSABLE_FLAG 0x8000u

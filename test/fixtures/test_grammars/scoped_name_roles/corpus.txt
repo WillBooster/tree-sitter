@@ -170,7 +170,7 @@ Names followed by a shared suffix resolve at the same reduction
 ===================
 type T; value V;
 T /* gap */ ::member(i);
-V::member(i);
+V::member(j);
 T::unknown T; member(i);
 T(i);
 ---
