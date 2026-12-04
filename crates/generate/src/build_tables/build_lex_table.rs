@@ -236,6 +236,11 @@ pub fn build_lex_table(
                 &mut retained,
             );
         }
+        let has_word_competitor = !accepts_word
+            && state
+                .terminal_entries
+                .keys()
+                .any(|token| word_competitors.contains(*token));
         if !fallback_keywords.is_empty() {
             for keyword in keywords.iter().filter(|keyword| has_entry(*keyword)) {
                 if !retained.contains(&keyword) {
@@ -243,12 +248,7 @@ pub fn build_lex_table(
                 }
                 fallback_keywords.insert(keyword);
             }
-        } else if !accepts_word
-            && state
-                .terminal_entries
-                .keys()
-                .any(|token| word_competitors.contains(*token))
-        {
+        } else if has_word_competitor {
             for &token in state.terminal_entries.keys() {
                 if keywords.contains(token)
                     && !immediate_keywords.contains(token)
@@ -259,7 +259,6 @@ pub fn build_lex_table(
                 }
             }
         }
-        let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         let guard_keywords = immediate_keywords
             .iter()
             .filter(|keyword| {
@@ -269,6 +268,8 @@ pub fn build_lex_table(
             })
             .chain(fallback_keywords.iter())
             .collect::<TokenSet>();
+        let preserve_fallback = !accepts_word && !fallback_keywords.is_empty()
+            || has_word_competitor && !guard_keywords.is_empty();
         let accepts_word = accepts_word && !guard_keywords.is_empty();
         let tokens: TokenSet = state
             .terminal_entries
