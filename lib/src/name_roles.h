@@ -563,7 +563,7 @@ static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *c
     TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
     if (name_role_is_identifier(self->language, alias ? alias : raw)) return true;
   }
-  return !has_known_role && conflict->child_count == 1;
+  return !has_known_role;
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
