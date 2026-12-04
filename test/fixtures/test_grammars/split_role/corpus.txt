@@ -1,0 +1,19 @@
+==============================
+A value binding distinguishes interpretations that split before the name
+==============================
+
+value T; (T)
+
+---
+
+(source (binding (name)) (call (value_prefix) (value_use (name))))
+
+==============================
+An unknown name uses the declared precedence
+==============================
+
+value T; (U)
+
+---
+
+(source (binding (name)) (declaration (type_prefix) (type_use (name))))

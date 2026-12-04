@@ -1714,7 +1714,7 @@ typedef enum {
 } ReductionContext;
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
-                                       TSRoleRank rank) {
+                                       TSRoleRank rank, const TableEntry *role_conflict) {
   uint32_t child_count;
   SubtreeHeapData *data = wb_ts_stack_pop_count_in_place(
     self->stack, version, action.count, &child_count, &self->trailing_extras
@@ -1724,6 +1724,7 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
   ts_parser__confirm_incorporated_recovery(self, version, &children, true);
   MutableSubtree parent = wb_ts_subtree_finish_node(&self->tree_pool, data, action.symbol, child_count,
                                                     action.production_id, self->language);
+  if (role_conflict) ts_name_roles_rank_reduction(self, version, parent, role_conflict);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, rank);
   ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra, true);
@@ -1741,7 +1742,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     .production_id = production_id,
     .is_extra = is_extra,
   };
-  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence)) {
+  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence, role_conflict)) {
     return version;
   }
 
@@ -2719,8 +2720,9 @@ static bool ts_parser__advance(
 
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
-    const TableEntry *role_conflict = self->tree_pool.role_store && table_entry.action_count > 1 &&
-      !wb_ts_stack_extra_context(self->stack, version) && name_role_site(self->language, table_entry) ? &table_entry : NULL;
+    const TableEntry *role_conflict = self->tree_pool.role_store && !wb_ts_stack_extra_context(self->stack, version) &&
+      (wb_ts_stack_version_count(self->stack) > 1 ||
+       (table_entry.action_count > 1 && name_role_site(self->language, table_entry))) ? &table_entry : NULL;
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 
@@ -3065,8 +3067,7 @@ static bool ts_parser_has_outstanding_parse(TSParser *self) {
 static void scanner_state_table_reset(ScannerStateTable *self);
 
 static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *language) {
-  if (language && language->abi_version == TS_NAME_ROLES_ABI &&
-      language->name_roles[language->name_role_word_count - 1]) {
+  if (language && language->abi_version == TS_NAME_ROLES_ABI) {
     if (!self->name_roles) {
       self->name_roles = ts_calloc(1, sizeof(NameRolesWorkspace));
       self->name_roles->ranks.seed = self->scanner_states.seed;
