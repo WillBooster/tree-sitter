@@ -534,22 +534,25 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   if (!key) return;
   NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
   uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
-  if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
-  bool has_local_rival = false;
-  bool rival_is_identifier = false;
-  for (uint32_t i = 0; i < entry->action_count; i++) {
-    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
-    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1 ||
-        (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
-    has_local_rival = true;
-    TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
-    if (!name_role_is_identifier(self->language, alias ? alias : raw)) continue;
-    rival_is_identifier = true;
-    break;
+  if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
+  TSRoleTuple rank = {0};
+  if (known == use) {
+    rank.matches = 1;
+  } else {
+    for (uint32_t i = 0; i < entry->action_count; i++) {
+      TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
+      if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1 ||
+          (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
+      TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
+      if (name_role_is_identifier(self->language, alias ? alias : raw)) {
+        rank.cost = 1;
+        break;
+      }
+    }
+    if (!rank.cost) return;
   }
-  if (has_local_rival && !rival_is_identifier) return;
-  TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
-  parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
+  parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence,
+                                               wb_ts_rank_save(self->tree_pool.role_store, rank));
 }
 
 #endif

@@ -8,6 +8,7 @@ typedef uint32_t TSRoleRank;
 typedef struct {
   uint32_t cost;
   int32_t score;
+  uint32_t matches;
 } TSRoleTuple;
 typedef struct ScannerStateTable TSNameRoleStore;
 TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank);
@@ -19,7 +20,7 @@ static inline int32_t ts_grammar_score(const TSNameRoleStore *store, TSRoleRank 
   return store && ts_rank_is_indirect(rank) ? wb_ts_rank_load(store, rank).score : (int32_t)rank;
 }
 static inline TSRoleTuple ts_rank_tuple(const TSNameRoleStore *store, TSRoleRank rank) {
-  return ts_rank_is_indirect(rank) ? wb_ts_rank_load(store, rank) : (TSRoleTuple){0, (int32_t)rank};
+  return ts_rank_is_indirect(rank) ? wb_ts_rank_load(store, rank) : (TSRoleTuple){.score = (int32_t)rank};
 }
 bool wb_ts_rank_better_tuple(const TSNameRoleStore *, TSRoleRank, TSRoleRank);
 TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *, TSRoleRank, TSRoleRank);

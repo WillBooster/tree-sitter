@@ -1527,6 +1527,11 @@ static void ts_parser__log_tree_rank(TSParser *self, Subtree selected, Subtree a
              other_rank = ts_subtree_dynamic_precedence(alternative);
   if (store) {
     TSRoleTuple winner = ts_rank_tuple(store, selected_rank), other = ts_rank_tuple(store, other_rank);
+    if (winner.cost == other.cost && winner.matches != other.matches) {
+      LOG("select_more_role_matches symbol:%s, matches:%u, over_symbol:%s, other_matches:%u",
+          TREE_NAME(selected), winner.matches, TREE_NAME(alternative), other.matches);
+      return;
+    }
     if (winner.cost != other.cost) {
       LOG("select_fewer_role_mismatches symbol:%s, mismatches:%u, over_symbol:%s, other_mismatches:%u",
           TREE_NAME(selected), winner.cost, TREE_NAME(alternative), other.cost);
@@ -1637,20 +1642,23 @@ TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
 }
 TS_NOINLINE bool wb_ts_rank_better_tuple(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
-  return left.cost == right.cost ? left.score > right.score : left.cost < right.cost;
+  if (left.cost != right.cost) return left.cost < right.cost;
+  return left.matches == right.matches ? left.score > right.score : left.matches > right.matches;
 }
 
 TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   uint64_t cost = (uint64_t)left.cost + right.cost;
+  uint64_t matches = (uint64_t)left.matches + right.matches;
   int64_t score = (int64_t)left.score + right.score;
   TSRoleTuple sum = {
+    .matches = matches > UINT32_MAX ? UINT32_MAX : (uint32_t)matches,
     .cost = cost > UINT32_MAX ? UINT32_MAX : (uint32_t)cost,
     .score = score > INT32_MAX   ? INT32_MAX
              : score < INT32_MIN ? INT32_MIN
                                  : (int32_t)score,
   };
-  if (!sum.cost && !ts_rank_is_indirect((uint32_t)sum.score)) {
+  if (!sum.cost && !sum.matches && !ts_rank_is_indirect((uint32_t)sum.score)) {
     return (uint32_t)sum.score;
   }
   return wb_ts_rank_save(store, sum);
