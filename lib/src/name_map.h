@@ -106,6 +106,7 @@ typedef enum {
   NameMapOverlay,
   NameMapLocalAlternatives,
   NameMapMatchBalance,
+  NameMapEquality,
 } NameMapMerge;
 
 static bool name_map_disjoint(const NameMapNode *a, const NameMapNode *b) {
@@ -204,6 +205,22 @@ static int64_t name_map_match_balance(NameMapPool *pool, uint32_t a, uint32_t b)
       (NameMapMergeMemo){a, b, NameMapMatchBalance, (uint32_t)(balance + INT32_MAX)};
   pool->memo_count++;
   return balance;
+}
+
+static bool name_map_equal(NameMapPool *pool, uint32_t a, uint32_t b) {
+  if (a == b) return true;
+  if (!a || !b) return false;
+  NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
+  if (x.prefix != y.prefix || x.bit != y.bit) return false;
+  if (!x.bit) return x.child[0] == y.child[0];
+  name_map_memo_reserve(pool);
+  NameMapMergeMemo *entry = name_map_memo_slot(pool, a, b, NameMapEquality);
+  if (entry->a) return entry->result;
+  bool equal = name_map_equal(pool, x.child[0], y.child[0]) && name_map_equal(pool, x.child[1], y.child[1]);
+  name_map_memo_reserve(pool);
+  *name_map_memo_slot(pool, a, b, NameMapEquality) = (NameMapMergeMemo){a, b, NameMapEquality, equal};
+  pool->memo_count++;
+  return equal;
 }
 
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
