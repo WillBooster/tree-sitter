@@ -254,7 +254,7 @@ export interface DSL {
    * optional() to also accept physically empty input.
    * The opener and elif rules include their conditions and line terminators.
    */
-  conditionalList<Name extends string, Owner extends string = Name>(this: void, name: Name, options: {
+  conditionalList<Name extends string>(this: void, name: Name, options: {
     item: RuleOrLiteral;
     /** An item that must end the list in every arm where it appears. */
     finalItem?: RuleOrLiteral;
@@ -267,8 +267,8 @@ export interface DSL {
     trailingSeparator?: boolean;
     branchName?: string;
     /** Rule used for conflict declarations and rule-based precedence. Defaults to the list name. */
-    conflictOwner?: Owner;
-  }): Record<Name, ($: Record<Owner, SymbolRule<Owner>>) => Rule>;
+    conflictOwner?: string;
+  }): Record<Name, ($: Record<string, SymbolRule<string>>) => Rule>;
 
   RustRegex: new (pattern: string) => RustRegex;
 
