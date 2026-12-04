@@ -73,7 +73,6 @@ impl Generator {
             return Ok(BTreeSet::new());
         }
         let mut words = self.name_role_words.clone();
-        self.mark_non_identifier_uses(&mut words[..self.token_count]);
         let mut suffix_lengths = rustc_hash::FxHashMap::default();
         for &(offset, id) in entries {
             let mut lengths = self.name_role_conflict_lengths(id);
@@ -87,9 +86,7 @@ impl Generator {
                 })?);
             }
         }
-        if !suffix_lengths.is_empty() {
-            self.mark_identifier_snapshots(&mut words[..self.token_count]);
-        }
+        self.mark_name_role_tokens(&mut words[..self.token_count], !suffix_lengths.is_empty());
         let sites = u16::try_from(words.len() - self.name_role_words.len())
             .map_err(|_| RenderError::NameRoles("name-role conflict count exceeds 65535".into()))?;
         words.push(sites);
@@ -167,63 +164,36 @@ impl Generator {
         lengths
     }
 
-    fn mark_non_identifier_uses(&self, tokens: &mut [u16]) {
-        const NON_IDENTIFIER_USE: u16 = 2;
+    fn mark_name_role_tokens(&self, words: &mut [u16], snapshot_identifiers: bool) {
+        const IDENTIFIER_USE: u8 = 1;
+        const LITERAL_USE: u8 = 2;
         let profile = self.name_roles.as_ref().unwrap();
-        for (id, symbol) in self
-            .parse_table
-            .symbols
-            .iter()
-            .enumerate()
-            .skip(self.token_count)
-        {
-            let role = self.name_role_words[id] & 0x7fff;
-            if role == 0 {
+        let mut uses = vec![0; words.len()];
+        for step in &self.syntax_grammar.steps {
+            let Some(&raw) = self.symbol_order.get(&step.symbol()) else {
+                continue;
+            };
+            if raw >= words.len() {
                 continue;
             }
-            for production in self.syntax_grammar.variable_prod_ids(symbol.index as usize) {
-                let [step] = self.syntax_grammar.production(production).steps else {
-                    continue;
-                };
-                let Some(&raw) = self.symbol_order.get(&step.symbol()) else {
-                    continue;
-                };
-                if raw >= self.token_count {
-                    continue;
-                }
-                let identifier =
-                    step.alias()
-                        .map_or(self.name_role_words[raw] & 0x8000 != 0, |alias| {
-                            profile
-                                .identifiers
-                                .iter()
-                                .any(|name| name == self.str_pool.resolve(alias.value))
-                        });
-                if !identifier {
-                    tokens[raw] |= NON_IDENTIFIER_USE;
-                }
-            }
-        }
-    }
-
-    fn mark_identifier_snapshots(&self, words: &mut [u16]) {
-        const SNAPSHOT_IDENTIFIER: u16 = 1;
-        for word in words.iter_mut() {
-            if *word & 0x8000 != 0 {
-                *word |= SNAPSHOT_IDENTIFIER;
-            }
-        }
-        let profile = self.name_roles.as_ref().unwrap();
-        for step in &self.syntax_grammar.steps {
-            if let Some(alias) = step.alias()
-                && profile
+            let identifier = step.alias().map_or(words[raw] & 0x8000 != 0, |alias| {
+                profile
                     .identifiers
                     .iter()
                     .any(|name| name == self.str_pool.resolve(alias.value))
-                && let Some(&id) = self.symbol_order.get(&step.symbol())
-                && id < self.token_count
-            {
-                words[id] |= SNAPSHOT_IDENTIFIER;
+            });
+            uses[raw] |= if identifier {
+                IDENTIFIER_USE
+            } else {
+                LITERAL_USE
+            };
+        }
+        for (word, usage) in words.iter_mut().zip(uses) {
+            if usage == IDENTIFIER_USE | LITERAL_USE {
+                *word |= u16::from(LITERAL_USE);
+            }
+            if snapshot_identifiers && usage & IDENTIFIER_USE != 0 {
+                *word |= u16::from(IDENTIFIER_USE);
             }
         }
     }

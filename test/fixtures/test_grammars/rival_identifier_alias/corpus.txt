@@ -4,8 +4,12 @@ A binding does not promote a literal interpretation
 type T;
 T();
 read T;
+type lower;
+check lower;
 ---
 (document
   (typedef name: (name))
   (call (value_use (name)))
-  (call (value_use (name))))
+  (call (value_use (name)))
+  (typedef name: (name))
+  (invocation (other_use (name))))
