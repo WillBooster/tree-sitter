@@ -188,7 +188,7 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        // The lexer retains a raw reserved keyword only in states that do not accept the word token.
+        // The lexer calls retain_keywords_with_conflicting_word only when the state lacks a word entry.
         let has_contextual_word_modes = minimizer.syntax_grammar.word_token.is_some_and(|word| {
             states.iter().any(|state| {
                 !state.reserved_words.is_empty() && !state.terminal_entries.contains_key(word)
