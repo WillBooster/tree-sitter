@@ -1575,21 +1575,19 @@ static bool ts_parser__select_tree(TSParser *self, Subtree left, Subtree right) 
   }
 }
 
-// Determine if a given tree's children should be replaced by an alternative
-// array of children.
-static void ts_name_roles_rank_reduction(TSParser *,StackVersion,MutableSubtree,const uint16_t *);
+static void ts_name_roles_rank_reduction(TSParser *, StackVersion, MutableSubtree, const TableEntry *);
 
 static bool ts_parser__select_children(
   TSParser *self,
   Subtree left,
-  const SubtreeArray *children, StackVersion version, const uint16_t *roles
+  const SubtreeArray *children, StackVersion version, const TableEntry *role_conflict
 ) {
   array_assign(&self->scratch_trees, children);
 
-  uint16_t production_id = roles ? ts_subtree_production_id(left) : 0;
+  uint16_t production_id = role_conflict ? ts_subtree_production_id(left) : 0;
   MutableSubtree scratch_tree = wb_ts_subtree_init_scratch_node(&self->tree_pool, ts_subtree_symbol(left),
                                                                 &self->scratch_trees, production_id, self->language);
-  if (roles) ts_name_roles_rank_reduction(self, version, scratch_tree, roles);
+  if (role_conflict) ts_name_roles_rank_reduction(self, version, scratch_tree, role_conflict);
 
   return ts_parser__select_tree(
     self,
@@ -1696,7 +1694,7 @@ static uint32_t ts_parser__discard_overflow_slices(
 );
 static MutableSubtree ts_parser__build_slice_parent(
   TSParser *self, const StackSliceArray *pop, uint32_t *index,
-  StackVersion slice_version, TSSymbol symbol, uint16_t production_id,const uint16_t *roles
+  StackVersion slice_version, TSSymbol symbol, uint16_t production_id, const TableEntry *role_conflict
 );
 static void ts_parser__push_reduced_node(
   TSParser *self,
@@ -1733,7 +1731,7 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
 // code-gauge-allow functionParameterCount -- the parse loop passes every property of the reduction action
 static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSymbol symbol, uint32_t count,
                                       TSRoleRank dynamic_precedence, uint16_t production_id, ReductionContext context,
-                                      bool is_extra, const uint16_t *roles) {
+                                      bool is_extra, const TableEntry *role_conflict) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
   ReduceAction action = {
     .count = count,
@@ -1763,7 +1761,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     }
 
     MutableSubtree parent = ts_parser__build_slice_parent(
-      self, &pop, &i, slice_version, symbol, production_id,roles
+      self, &pop, &i, slice_version, symbol, production_id, role_conflict
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, dynamic_precedence);
@@ -1810,14 +1808,14 @@ static MutableSubtree ts_parser__build_slice_parent(
   StackVersion slice_version,
   TSSymbol symbol,
   uint16_t production_id,
-  const uint16_t *roles
+  const TableEntry *role_conflict
 ) {
   StackSlice slice = *array_get(pop, *index);
   SubtreeArray children = slice.subtrees;
   wb_ts_subtree_array_remove_trailing_extras(&children, &self->trailing_extras);
   ts_parser__confirm_incorporated_recovery(self, slice_version, &children, true);
   MutableSubtree parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &children, production_id, self->language);
-  if (roles) ts_name_roles_rank_reduction(self, slice_version, parent, roles);
+  if (role_conflict) ts_name_roles_rank_reduction(self, slice_version, parent, role_conflict);
 
   while (*index + 1 < pop->size) {
     StackSlice next_slice = *array_get(pop, *index + 1);
@@ -1826,12 +1824,12 @@ static MutableSubtree ts_parser__build_slice_parent(
 
     SubtreeArray next_slice_children = next_slice.subtrees;
     wb_ts_subtree_array_remove_trailing_extras(&next_slice_children, &self->trailing_extras2);
-    if (ts_parser__select_children(self, ts_subtree_from_mut(parent), &next_slice_children, slice_version, roles)) {
+    if (ts_parser__select_children(self, ts_subtree_from_mut(parent), &next_slice_children, slice_version, role_conflict)) {
       wb_ts_subtree_array_clear(&self->tree_pool, &self->trailing_extras);
       wb_ts_subtree_release(&self->tree_pool, ts_subtree_from_mut(parent));
       array_swap(&self->trailing_extras, &self->trailing_extras2);
       parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &next_slice_children, production_id, self->language);
-      if (roles) ts_name_roles_rank_reduction(self, slice_version, parent, roles);
+      if (role_conflict) ts_name_roles_rank_reduction(self, slice_version, parent, role_conflict);
     } else {
       array_clear(&self->trailing_extras2);
       wb_ts_subtree_array_delete(&self->tree_pool, &next_slice.subtrees);
@@ -2719,8 +2717,8 @@ static bool ts_parser__advance(
 
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
-    const uint16_t *roles=self->tree_pool.role_store && table_entry.action_count>1 ? name_role_site(self->language,table_entry) : NULL;
-    if (roles && wb_ts_stack_extra_context(self->stack, version)) roles = NULL;
+    const TableEntry *role_conflict = self->tree_pool.role_store && table_entry.action_count > 1 &&
+      !wb_ts_stack_extra_context(self->stack, version) && name_role_site(self->language, table_entry) ? &table_entry : NULL;
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 
@@ -2758,7 +2756,8 @@ static bool ts_parser__advance(
           StackVersion reduction_version = ts_parser__reduce(
             self, version, action.reduce.symbol, action.reduce.child_count,
             action.reduce.dynamic_precedence, action.reduce.production_id, context, is_extra,
-            !is_extra && action.reduce.child_count==1 ? roles : NULL);
+            role_conflict && !is_extra && action.reduce.child_count == 1 &&
+              (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) ? role_conflict : NULL);
           did_reduce = true;
           if (reduction_version != STACK_VERSION_NONE) {
             last_reduction_version = reduction_version;

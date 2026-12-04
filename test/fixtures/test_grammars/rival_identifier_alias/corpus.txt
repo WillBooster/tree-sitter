@@ -1,0 +1,9 @@
+==================
+A binding does not promote a literal interpretation
+==================
+type T;
+T();
+---
+(document
+  (typedef name: (name))
+  (call (value_use (name))))

@@ -298,11 +298,15 @@ typedef struct {
   bool only_when_bound;
 } NameBinding;
 
+static bool name_role_is_identifier(const TSLanguage *language, TSSymbol symbol) {
+  symbol = wb_ts_language_public_symbol(language, symbol);
+  return symbol < language->symbol_count + language->alias_count &&
+         (language->name_roles[symbol] & NameRoleIdentifier);
+}
+
 static uint32_t name_role_leaf_spelling(TSParser *self, Subtree child, TSSymbol alias, Length start, bool create) {
   if (ts_subtree_child_count(child) || ts_subtree_error_cost(child)) return 0;
-  TSSymbol symbol = wb_ts_language_public_symbol(self->language, alias ? alias : ts_subtree_symbol(child));
-  if (symbol >= self->language->symbol_count + self->language->alias_count ||
-      !(self->language->name_roles[symbol] & NameRoleIdentifier)) return 0;
+  if (!name_role_is_identifier(self->language, alias ? alias : ts_subtree_symbol(child))) return 0;
   Length size = ts_subtree_size(child);
   return size.extent.row ? 0 : name_role_key(self, start, size.bytes, create);
 }
@@ -487,7 +491,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
   }
 }
 
-static const uint16_t *name_role_site(const TSLanguage *language, TableEntry entry) {
+static bool name_role_site(const TSLanguage *language, TableEntry entry) {
   const uint16_t *table = language->name_roles;
   uint32_t length = language->name_role_word_count;
   uint32_t count = table[length - 1];
@@ -502,14 +506,10 @@ static const uint16_t *name_role_site(const TSLanguage *language, TableEntry ent
       high = middle;
     }
   }
-  if (low == count || sites[2 * low] != offset) {
-    return NULL;
-  }
-  return table + 2 * (language->symbol_count + language->alias_count) + table[length - 2] +
-         sites[2 * low + 1];
+  return low < count && sites[2 * low] == offset;
 }
 
-static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion version, MutableSubtree parent) {
+static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw) {
   Length start = wb_ts_stack_position(self->stack, version);
   const Subtree *children = ts_subtree_children(parent);
   for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
@@ -518,6 +518,7 @@ static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion versio
       start = length_add(start, ts_subtree_total_size(child));
       continue;
     }
+    *raw = ts_subtree_symbol(child);
     TSSymbol alias = ts_language_alias_at(self->language, parent.ptr->production_id, 0);
     return name_role_leaf_spelling(self, child, alias, length_add(start, ts_subtree_padding(child)), false);
   }
@@ -525,16 +526,21 @@ static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion versio
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
-                                                     MutableSubtree parent, const uint16_t *roles) {
+                                                     MutableSubtree parent, const TableEntry *entry) {
   uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
   if (!use) return;
-  uint32_t key = name_role_candidate_spelling(self, version, parent);
+  TSSymbol raw;
+  uint32_t key = name_role_candidate_spelling(self, version, parent, &raw);
   if (!key) return;
   NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
   uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
-  for (uint16_t i = 0; i < roles[0]; i++) {
-    if (roles[i + 1] != known) continue;
+  for (uint32_t i = 0; i < entry->action_count; i++) {
+    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
+    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1 ||
+        (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
+    TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
+    if (!name_role_is_identifier(self->language, alias ? alias : raw)) continue;
     TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
     parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
     break;
