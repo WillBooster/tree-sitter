@@ -323,6 +323,37 @@ MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
+Subtree wb_ts_subtree_set_identifier_role(SubtreePool *pool, Subtree leaf, uint16_t role) {
+  MutableSubtree result = wb_ts_subtree_make_mut(pool, leaf);
+  if (ts_subtree_is_inline(leaf)) {
+    uint8_t flags = (ts_subtree_visible(leaf) ? SUBTREE_FLAG_VISIBLE : 0) |
+                    (ts_subtree_named(leaf) ? SUBTREE_FLAG_NAMED : 0) |
+                    (ts_subtree_has_external_tokens(leaf) ? SUBTREE_FLAG_HAS_EXTERNAL_TOKENS : 0);
+    result.ptr = wb_ts_subtree_pool_alloc_node(pool, 0);
+    *result.ptr = (SubtreeHeapData){
+      .symbol = ts_subtree_symbol(leaf), .padding = ts_subtree_padding(leaf), .size = ts_subtree_size(leaf),
+      .flags = flags, .ref_count = 1, .promoted_identifier = true,
+    };
+  }
+  result.ptr->identifier_role = role;
+  return ts_subtree_from_mut(result);
+}
+
+void wb_ts_subtree_compact_identifiers(SubtreePool *pool, MutableSubtree parent) {
+  Subtree *children = ts_subtree_children(parent);
+  for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
+    Subtree child = children[i];
+    if (ts_subtree_is_inline(child) || child.ptr->child_count || !child.ptr->promoted_identifier ||
+        child.ptr->symbol > TS_MAX_INLINE_TREE_SYMBOL) continue;
+    TSSymbolMetadata metadata = {.visible = ts_subtree_visible(child), .named = ts_subtree_named(child)};
+    uint64_t flags = (ts_subtree_extra(child) ? SUBTREE_INLINE_EXTRA : 0) |
+                     (ts_subtree_missing(child) ? SUBTREE_INLINE_MISSING : 0) |
+                     (ts_subtree_has_external_tokens(child) ? SUBTREE_INLINE_EXTERNAL : 0);
+    children[i] = ts_subtree_pack_inline(child.ptr->symbol, child.ptr->padding, child.ptr->size, metadata, flags);
+    wb_ts_subtree_release(pool, child);
+  }
+}
+
 static const TSFieldMapEntry *ts_subtree__next_child_field(
   const TSFieldMapEntry *entry, const TSFieldMapEntry *end, uint32_t child_index
 ) {
@@ -683,7 +714,11 @@ MutableSubtree wb_ts_subtree_new_node(
     memcpy(dest, children->contents, (size_t)child_count * sizeof(Subtree));
   }
   array_delete(children);
-  return wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
+  MutableSubtree result = wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
+  if (pool->role_store && (symbol == ts_builtin_sym_error || symbol == ts_builtin_sym_error_repeat)) {
+    wb_ts_subtree_compact_identifiers(pool, result);
+  }
+  return result;
 }
 
 MutableSubtree wb_ts_subtree_init_scratch_node(SubtreePool *pool, TSSymbol symbol,
@@ -787,6 +822,7 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
     for (uint32_t i = ts_subtree_child_count(left); i > 0; i--) {
       Subtree left_child = ts_subtree_children(left)[i - 1];
       Subtree right_child = ts_subtree_children(right)[i - 1];
+      if (left_child.bits == right_child.bits) continue;
       array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left_child));
       array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right_child));
     }
