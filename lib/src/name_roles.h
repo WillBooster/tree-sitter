@@ -24,7 +24,7 @@ static NameScope name_scope_load(const TSParser *self, uint32_t id) {
 }
 
 static uint32_t name_scope_save(TSParser *self, NameScope scope) {
-  if (!scope.names && !scope.parent && !scope.scope && !scope.pending_scope && !scope.invalidated) {
+  if (!scope.names && !scope.parent && !scope.scope && !scope.pending_scope && !scope.invalidated && !scope.captures) {
     return 0;
   }
   NameRolesWorkspace *workspace = self->name_roles;
@@ -66,6 +66,7 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .joined_names = name_map_merge(maps, x.joined_names, y.joined_names, NameMapAgreement),
     .joined_invalidated =
       name_map_merge(maps, x.joined_invalidated, y.joined_invalidated, NameMapOverlay),
+    .captures = x.captures,
   };
   if (x.pending_scope == y.pending_scope && x.pending_scope) {
     joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapLocalAlternatives);
@@ -115,7 +116,8 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
-      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope
+      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
+      !name_map_equal(&workspace->maps, x.captures, y.captures)
     );
     bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
     if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
@@ -197,6 +199,7 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
   if (scope->scope != kind) return;
   NameMapPool *maps = &self->name_roles->maps;
   NameScope outer = name_scope_load(self, scope->parent);
+  outer.captures = scope->captures;
   uint32_t locals = scope->locals;
   if (scope->choice) {
     outer.names = name_scope_end_choice(maps, scope, scope->joined_names, scope->names, scope->entry_names, NameMapAgreement);
@@ -268,6 +271,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .entry_names = choice ? names : 0,
     .entry_locals = choice && (destination || share_locals) ? locals : 0,
     .invalidated = scope->invalidated,
+    .captures = scope->captures,
   };
 }
 
@@ -376,14 +380,15 @@ static uint32_t name_subtree_index(TSParser *self, TSNode node, uint64_t selecto
                                    (const char *)key, sizeof(key));
 }
 
-static void name_subtree_store(TSParser *self, TSNode node, uint64_t selector, uint32_t value) {
+static uint32_t name_subtree_store(TSParser *self, TSNode node, uint64_t selector, uint32_t value) {
   NameRolesWorkspace *workspace = self->name_roles;
   uint32_t id = name_subtree_index(self, node, selector, true);
-  if (id <= workspace->subtree_values.size) return;
+  if (id <= workspace->subtree_values.size) return id;
   Subtree tree = *(const Subtree *)node.id;
   // Keep cache keys unique when the subtree pool recycles discarded alternatives.
   wb_ts_subtree_retain(tree);
   array_push(&workspace->subtree_values, ((NameSubtreeValue){tree, value}));
+  return id;
 }
 
 static void name_spine_save(TSParser *self, uint64_t selector, uint32_t value) {
@@ -456,7 +461,8 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
   uint64_t source = name_scope_attachment(NameRoleCaptureScope, op[1]);
   if (*op == NameRoleCaptureScope) {
     if (scope->pending_scope == (((uint32_t)op[1] << 16) | op[2])) {
-      name_subtree_store(self, node, source, scope->pending);
+      uint32_t id = name_subtree_store(self, node, source, scope->pending);
+      scope->captures = name_map_put(&self->name_roles->maps, scope->captures, id, 1);
       scope->pending = 0;
       scope->pending_scope = 0;
     }
@@ -472,6 +478,7 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
     if (!source_id) return;
   }
   uint32_t captured = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
+  scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, source_id);
   scope->pending = scope->pending_scope == op[2]
     ? name_map_merge(&self->name_roles->maps, captured, scope->pending, NameMapOverlay)
     : captured;

@@ -101,6 +101,18 @@ static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint
   return name_map_save(pool, node);
 }
 
+static uint32_t name_map_remove(NameMapPool *pool, uint32_t map, uint32_t key) {
+  if (!map) return 0;
+  NameMapNode node = name_map_node(pool, map);
+  if (!node.bit) return node.prefix == key ? 0 : map;
+  if (!name_map_contains(&node, key)) return map;
+  unsigned side = (key & node.bit) != 0;
+  uint32_t child = name_map_remove(pool, node.child[side], key);
+  if (child == node.child[side]) return map;
+  node.child[side] = child;
+  return name_map_fork(pool, node.prefix, node.bit, node.child[0], node.child[1]);
+}
+
 typedef enum {
   NameMapAgreement,
   NameMapOverlay,

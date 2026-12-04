@@ -118,6 +118,7 @@ typedef struct {
   uint32_t closing_destination;
   uint32_t joined_names;
   uint32_t joined_invalidated;
+  uint32_t captures;
   uint16_t scope;
   uint16_t collect_locals;
   bool transparent;
@@ -126,7 +127,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 60, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 64, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
