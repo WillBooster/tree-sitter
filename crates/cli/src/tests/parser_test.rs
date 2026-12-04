@@ -5396,26 +5396,32 @@ fn test_empty_included_ranges_preserve_disjoint_statement_boundaries() {
     };
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
-    let ranges = [range(0, 3), range(4, 9)];
+    let ranges = [range(0, 3), range(6, 11)];
     parser.set_included_ranges(&ranges).unwrap();
-    let expected = parser.parse("foo (bar)").unwrap();
+    let expected = parser.parse("foo   (bar)   ").unwrap();
     assert_eq!(
         expected.root_node().to_sexp(),
         "(program (expression_statement (identifier)) (expression_statement (parenthesized_expression (identifier))))"
     );
     for ranges in [
-        vec![range(0, 3), range(4, 4), range(4, 9)],
+        vec![range(0, 3), range(4, 4), range(6, 11)],
         vec![
             range(0, 0),
             range(0, 3),
             range(3, 3),
             range(4, 4),
-            range(4, 9),
+            range(5, 5),
+            range(6, 11),
+            range(13, 13),
         ],
     ] {
         parser.set_included_ranges(&ranges).unwrap();
-        let tree = parser.parse("foo (bar)").unwrap();
+        let tree = parser.parse("foo   (bar)   ").unwrap();
         assert_eq!(tree.root_node().to_sexp(), expected.root_node().to_sexp());
+        let root = tree.root_node();
+        assert_eq!(root.named_child(0).unwrap().byte_range(), 0..3);
+        let expression = root.named_child(1).unwrap().named_child(0).unwrap();
+        assert_eq!(expression.byte_range(), 6..11);
         assert_eq!(tree.included_ranges(), ranges);
     }
 }
