@@ -80,6 +80,7 @@ typedef struct {
       int32_t lookahead_char;
       uint32_t scanner_state_id;
       uint16_t identifier_role;
+      bool promoted_identifier;
     };
   };
 } SubtreeHeapData;
@@ -190,6 +191,7 @@ Subtree wb_ts_subtree_new_missing_leaf(
   Length padding,
   const TSLanguage *language
 );
+void wb_ts_subtree_compact_identifiers(SubtreePool *, MutableSubtree);
 Subtree wb_ts_subtree_set_identifier_role(SubtreePool *, Subtree, uint16_t);
 MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);

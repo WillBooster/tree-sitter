@@ -1859,6 +1859,7 @@ static void ts_parser__push_reduced_node(
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   } else if (TS_UNLIKELY(self->tree_pool.role_store)) {
+    wb_ts_subtree_compact_identifiers(&self->tree_pool, parent);
     const uint16_t *op = name_role_ops(self->language, symbol);
     if (op && !wb_ts_stack_extra_context(self->stack, slice_version)) {
       ts_name_roles_reduce(self, slice_version, parent, op, has_lookahead);
