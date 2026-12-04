@@ -235,9 +235,11 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   uint32_t entering = pending.scope == kind ? pending.names : 0;
   uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
   uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
+  // Every later fork inherits an opener shifted with only one stack head.
+  uint32_t opening_byte = wb_ts_stack_version_count(self->stack) > 1 ? wb_ts_stack_position(self->stack, version).bytes : 0;
   *scope = (NameScope){
     .parent = name_scope_save(self, *scope),
-    .opening_byte = wb_ts_stack_position(self->stack, version).bytes,
+    .opening_byte = opening_byte,
     .scope = kind,
     .choice = choice,
     .transparent = expose,
