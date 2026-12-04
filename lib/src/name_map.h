@@ -13,6 +13,7 @@ typedef Array(NameMapNode) NameMapPool;
 
 // An optional subtree records writes made on only some paths without copying its leaves.
 #define NAME_MAP_OPTIONAL ((uint32_t)1 << 31)
+#define NAME_MAP_BOUND_WITHOUT_ROLE ((uint32_t)1 << 15)
 
 static NameMapNode name_map_node(const NameMapPool *pool, uint32_t id) {
   NameMapNode node = *array_get(pool, (id & ~NAME_MAP_OPTIONAL) - 1);
@@ -111,11 +112,14 @@ static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
 static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   uint32_t left = x.child[0], right = y.child[0];
-  if (mode == NameMapAgreement) return left == right ? b : 0;
   if (mode == NameMapOverlay && !(right & NAME_MAP_OPTIONAL)) return b;
-  if ((left & ~NAME_MAP_OPTIONAL) != (right & ~NAME_MAP_OPTIONAL)) return name_map_leaf(pool, x.prefix, 0);
-  if (mode == NameMapOverlay) return a;
-  return left & NAME_MAP_OPTIONAL ? a : b;
+  uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
+  if (mode == NameMapAgreement && optional) return 0;
+  uint32_t role = left & ~NAME_MAP_OPTIONAL;
+  if (role != (right & ~NAME_MAP_OPTIONAL)) role = NAME_MAP_BOUND_WITHOUT_ROLE;
+  if ((role | optional) == left) return a;
+  if ((role | optional) == right) return b;
+  return name_map_leaf(pool, x.prefix, role) | optional;
 }
 
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode);

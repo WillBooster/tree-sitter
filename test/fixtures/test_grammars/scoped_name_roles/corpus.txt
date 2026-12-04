@@ -49,7 +49,8 @@ type T;
 T(i);
 maybe arm value T; otherwise T(i); end
 T(i);
-type T, U; fn(maybe T end) { retype T; T(i); U(i); } T(i);
+type T, U; fn(maybe T end) { T(i); retype T; T(i); U(i); } T(i);
+fn(maybe V end) { retype V; V(i); }
 ---
 (document
   (branch_if)
@@ -62,9 +63,13 @@ type T, U; fn(maybe T end) { retype T; T(i); U(i); } T(i);
   (call (value_use (name)) (value_argument))
   (type_binding name: (name) name: (name))
   (function parameters: (parameters (conditional_parameter name: (name)))
-    (block (shadow_type name: (name)) (call (value_use (name)) (value_argument))
+    (block (call (value_use (name)) (value_argument))
+           (shadow_type name: (name))
+           (declaration (type_use (name)) (type_argument))
            (declaration (type_use (name)) (type_argument))))
-  (declaration (type_use (name)) (type_argument)))
+  (declaration (type_use (name)) (type_argument))
+  (function parameters: (parameters (conditional_parameter name: (name)))
+    (block (shadow_type name: (name)) (call (value_use (name)) (value_argument)))))
 
 ===================
 Early declaration shadows an existing binding

@@ -530,7 +530,7 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   if (!key) return;
   NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
   uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
-  if (!known || known == use || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
+  if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
   for (uint16_t i = 0; i < roles[0]; i++) {
     if (roles[i + 1] != known) continue;
     TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
