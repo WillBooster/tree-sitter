@@ -114,17 +114,19 @@ typedef struct {
   uint32_t joined_locals;
   uint32_t pending;
   uint32_t invalidated;
-  uint16_t scope;
-  uint16_t collect_locals;
   uint32_t pending_scope;
   uint32_t closing_destination;
-  uint32_t transparent;
-  uint32_t choice;
   uint32_t joined_names;
   uint32_t joined_invalidated;
-  uint32_t has_prior;
-  uint32_t has_otherwise;
+  uint16_t scope;
+  uint16_t collect_locals;
+  bool transparent;
+  bool choice;
+  bool has_prior;
+  bool has_otherwise;
 } NameScope;
+
+_Static_assert(sizeof(NameScope) == 60, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
