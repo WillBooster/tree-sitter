@@ -355,6 +355,21 @@ static inline int ts_lex_step_unicode_chunk(
     ? -1 : 0;
 }
 
+static bool ts_lex_has_long_lookahead(const Lexer *self, uint32_t anchor, uint32_t cursor, uint32_t threshold) {
+  uint32_t included = 0;
+  uint32_t i = self->current_included_range_index;
+  if (i < self->included_range_count) i++;
+  while (i > 0) {
+    const TSRange *range = &self->included_ranges[--i];
+    if (range->end_byte <= anchor) break;
+    uint32_t start = range->start_byte > anchor ? range->start_byte : anchor;
+    uint32_t end = range->end_byte < cursor ? range->end_byte : cursor;
+    if (end > start) included += end - start;
+    if (included > threshold) return true;
+  }
+  return false;
+}
+
 static inline void ts_lex_maybe_record_dead_ends(
   Lexer *self,
   const TSLexTableView *v,
@@ -363,8 +378,11 @@ static inline void ts_lex_maybe_record_dead_ends(
   bool has_result
 ) {
   uint32_t anchor = has_result ? self->token_end_position.bytes : self->token_start_position.bytes;
-  if (TS_UNLIKELY(!self->aborted && !self->logger.log && self->current_position.bytes > anchor &&
-                  self->current_position.bytes - anchor > 256u)) {
+  uint32_t cursor = self->current_position.bytes;
+  const uint32_t threshold = 256;
+  if (TS_LIKELY(cursor <= anchor || cursor - anchor <= threshold) || self->aborted || self->logger.log) return;
+
+  if (ts_lex_has_long_lookahead(self, anchor, cursor, threshold)) {
     wb_ts_lex_record_dead_ends(self, v, initial_state, initial_pos);
   }
 }

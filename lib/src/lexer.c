@@ -630,15 +630,32 @@ static void ts_lexer__get_mark_end_checkpoint(const TSLexer *_self, TSLexerCheck
   *checkpoint = (TSLexerCheckpoint) {{((const Lexer *)_self)->token_end_position.bytes, ((const Lexer *)_self)->token_end_position.extent.row, ((const Lexer *)_self)->token_end_position.extent.column}};
 }
 
+static const TSRange *ts_lexer__previous_nonempty_range(const Lexer *self) {
+  for (uint32_t i = self->current_included_range_index; i > 0; i--) {
+    const TSRange *range = &self->included_ranges[i - 1];
+    if (range->start_byte < range->end_byte) return range;
+  }
+  return NULL;
+}
+
 static void ts_lexer__mark_end(TSLexer *_self) {
   Lexer *self = (Lexer *)_self;
-  if (self->current_included_range_index > 0 && !ts_lexer__eof(&self->data)) {
-    const TSRange *current_included_range = &self->included_ranges[self->current_included_range_index];
-    if (self->current_position.bytes == current_included_range->start_byte) {
-      const TSRange *prev = current_included_range - 1;
-      self->token_end_position = (Length) {prev->end_byte, prev->end_point};
-      return;
+  uint32_t index = self->current_included_range_index;
+  const TSRange *previous = NULL;
+  if (index < self->included_range_count) {
+    if (self->current_position.bytes == self->included_ranges[index].start_byte) {
+      previous = ts_lexer__previous_nonempty_range(self);
     }
+  } else if (self->token_start_position.bytes < self->current_position.bytes) {
+    const TSRange *last = &self->included_ranges[index - 1];
+    if (last->start_byte == last->end_byte && self->current_position.bytes == last->end_byte) {
+      previous = ts_lexer__previous_nonempty_range(self);
+      if (previous && self->token_start_position.bytes >= previous->end_byte) previous = NULL;
+    }
+  }
+  if (previous) {
+    self->token_end_position = (Length) {previous->end_byte, previous->end_point};
+    return;
   }
   self->token_end_position = self->current_position;
   if (self->track_columns) {
@@ -723,12 +740,8 @@ static bool ts_lexer__is_at_included_range_start(const TSLexer *_self) {
   const TSRange *current_range = &self->included_ranges[self->current_included_range_index];
   if (self->current_position.bytes != current_range->start_byte) return false;
 
-  uint32_t previous = self->current_included_range_index;
-  while (previous > 0 &&
-         self->included_ranges[previous - 1].start_byte == self->included_ranges[previous - 1].end_byte) {
-    previous--;
-  }
-  return previous == 0 || self->included_ranges[previous - 1].end_byte < current_range->start_byte;
+  const TSRange *previous = ts_lexer__previous_nonempty_range(self);
+  return !previous || previous->end_byte < current_range->start_byte;
 }
 
 static void ts_lexer__log(const TSLexer *_self, const char *fmt, ...) {
