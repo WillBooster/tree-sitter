@@ -714,7 +714,11 @@ MutableSubtree wb_ts_subtree_new_node(
     memcpy(dest, children->contents, (size_t)child_count * sizeof(Subtree));
   }
   array_delete(children);
-  return wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
+  MutableSubtree result = wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
+  if (pool->role_store && (symbol == ts_builtin_sym_error || symbol == ts_builtin_sym_error_repeat)) {
+    wb_ts_subtree_compact_identifiers(pool, result);
+  }
+  return result;
 }
 
 MutableSubtree wb_ts_subtree_init_scratch_node(SubtreePool *pool, TSSymbol symbol,
