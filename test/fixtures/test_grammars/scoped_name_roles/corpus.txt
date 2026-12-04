@@ -181,3 +181,20 @@ T(i);
   (call (value_use (name) (suffix)) (value_argument))
   (declaration (type_use (name) (suffix (unknown_binding name: (name)))) (type_argument))
   (call (value_use (name)) (value_argument)))
+
+===================
+A shared prefix keeps parameters only for a definition
+===================
+type X;
+signature (X,Y) other
+X(i);
+signature (X,Y) { X(i); }
+X(i);
+---
+(document
+  (type_binding name: (name))
+  (alternate name: (name) name: (name))
+  (declaration (type_use (name)) (type_argument))
+  (function parameters: (parameters name: (name) name: (name))
+    (block (call (value_use (name)) (value_argument))))
+  (declaration (type_use (name)) (type_argument)))

@@ -104,6 +104,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool r
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
+      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
       !name_map_equal(&workspace->maps, x.locals, y.locals) ||
       !name_map_equal(&workspace->maps, x.joined_locals, y.joined_locals) ||
       !name_map_equal(&workspace->maps, x.pending, y.pending)
