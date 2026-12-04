@@ -1,0 +1,153 @@
+===================
+Scoped binding and competing statement
+===================
+type T;
+@ directive T;
+T/*one*//*two*/(i);
+| do type U; | do value U; U(i); | U(i); | U(i);
+if value T; else { T(i); } endif { T(i); }
+{ value T; object{} pass; T(i); } endblock
+T(i);
+---
+(document
+  (type_binding name: (name))
+  (directive name: (name))
+  (declaration (type_use (name)) (comment) (comment) (type_argument))
+  (fenced_block (type_binding name: (name))
+    (fenced_block (value_binding name: (name)) (call (value_use (name)) (value_argument)))
+    (declaration (type_use (name)) (type_argument)))
+  (call (value_use (name)) (value_argument))
+  (branches (value_binding name: (name)) (block (declaration (type_use (name)) (type_argument))))
+  (block (declaration (type_use (name)) (type_argument)))
+  (block (value_binding name: (name)) (block) (block) (call (value_use (name)) (value_argument)))
+  (declaration (type_use (name)) (type_argument)))
+
+===================
+Unknown binding and unique syntax
+===================
+type T;
+T(?);
+unknown T;
+T(i);
+T(!);
+---
+(document
+  (type_binding name: (name))
+  (call (value_use (name)) (value_argument))
+  (unknown_binding name: (name))
+  (call (value_use (name)) (value_argument))
+  (declaration (type_use (name)) (type_argument)))
+
+===================
+Agreement across conditional alternatives
+===================
+#if CONFIG
+type T;
+#else
+type T;
+#endif
+T(i);
+maybe arm value T; otherwise T(i); end
+T(i);
+type T, U; fn(maybe T end) { T(i); retype T; T(i); U(i); } T(i);
+fn(maybe V end) { retype V; V(i); }
+---
+(document
+  (branch_if)
+  (type_binding name: (name))
+  (branch_else)
+  (type_binding name: (name))
+  (branch_end)
+  (declaration (type_use (name)) (type_argument))
+  (conditional (value_binding name: (name)) (declaration (type_use (name)) (type_argument)))
+  (call (value_use (name)) (value_argument))
+  (type_binding name: (name) name: (name))
+  (function parameters: (parameters (conditional_parameter name: (name)))
+    (block (call (value_use (name)) (value_argument))
+           (shadow_type name: (name))
+           (declaration (type_use (name)) (type_argument))
+           (declaration (type_use (name)) (type_argument))))
+  (declaration (type_use (name)) (type_argument))
+  (function parameters: (parameters (conditional_parameter name: (name)))
+    (block (shadow_type name: (name)) (call (value_use (name)) (value_argument)))))
+
+===================
+Early declaration shadows an existing binding
+===================
+value T; retype T; T(i);
+retype U; U(i);
+---
+(document
+  (value_binding name: (name))
+  (shadow_type name: (name))
+  (declaration (type_use (name)) (type_argument))
+  (shadow_type name: (name))
+  (call (value_use (name)) (value_argument)))
+
+===================
+Repeated fields establish independent names
+===================
+type T, U;
+local <T> /* note */ @ directive U; { T(i); U(i); } @ export U; { T(i); U(i); } T(i); U(i);
+---
+(document
+  (type_binding name: (name) name: (name))
+  (private_group (parameter_group name: (name)))
+  (comment)
+  (directive name: (name))
+  (block (call (value_use (name)) (value_argument)) (declaration (type_use (name)) (type_argument)))
+  (export_directive name: (name))
+  (block (declaration (type_use (name)) (type_argument)) (call (value_use (name)) (value_argument)))
+  (declaration (type_use (name)) (type_argument))
+  (declaration (type_use (name)) (type_argument)))
+
+
+===================
+Parameters reach only the following definition body
+===================
+type T, U;
+fn(T,<U,<T>>)[ann] { T(i); U(i); }
+fn(T) @ export U; { T(i); U(i); }
+fn(T,U); { T(i); U(i); }
+fn[(T)] { T(i); }
+fn[(T)](U) attr { T(i); U(i); }
+{ fn T(U) attr { T(i); U(i); } }
+T(i);
+---
+(document
+  (type_binding name: (name) name: (name))
+  (function parameters: (parameters name: (name)
+    (parameter_group name: (name) (parameter_group name: (name))))
+    (annotation)
+    (block (call (value_use (name)) (value_argument))
+           (call (value_use (name)) (value_argument))))
+  (function parameters: (parameters name: (name)) (export_directive name: (name))
+    (block (call (value_use (name)) (value_argument)) (call (value_use (name)) (value_argument))))
+  (function parameters: (parameters name: (name) name: (name)))
+  (block (declaration (type_use (name)) (type_argument))
+         (declaration (type_use (name)) (type_argument)))
+  (function declarator: (group parameters: (parameters name: (name)))
+    (block (call (value_use (name)) (value_argument))))
+  (function
+    declarator: (group parameters: (parameters name: (name)))
+    parameters: (parameters name: (name))
+    (block (call (value_use (name)) (value_argument))
+           (declaration (type_use (name)) (type_argument))))
+  (block
+    (function function_name: (name) parameters: (parameters name: (name))
+      (block (call (value_use (name)) (value_argument))
+             (call (value_use (name)) (value_argument)))))
+  (declaration (type_use (name)) (type_argument)))
+
+
+===================
+Dangling else preserves the enclosing scope
+===================
+type T; { value T; when when type T; otherwise_when pass; T(i); } T(i);
+---
+(document
+  (type_binding name: (name))
+  (block (value_binding name: (name))
+    (when_statement (when_statement (type_binding name: (name)) (block)))
+    (call (value_use (name)) (value_argument)))
+  (declaration (type_use (name)) (type_argument)))

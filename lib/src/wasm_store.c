@@ -169,6 +169,8 @@ typedef struct {
   int32_t supertype_map_slices;
   int32_t supertype_map_entries;
   TSLanguageMetadata metadata;
+  uint32_t name_role_word_count;
+  int32_t name_roles;
 } LanguageInWasmMemory;
 
 // LexerInWasmMemory - The memory layout of a `TSLexer` when compiled to wasm32.
@@ -576,7 +578,13 @@ static bool wasm_memory__read(const WasmMemory *memory, int32_t address, void *r
 
 static bool wasm_memory__language(const WasmMemory *memory, int32_t address, LanguageInWasmMemory *result) {
   memset(result, 0, sizeof(*result));
-  return wasm_memory__read(memory, address, result, sizeof(*result));
+  uint32_t abi;
+  if (!wasm_memory__read(memory, address, &abi, sizeof(abi))) {
+    return false;
+  }
+  size_t size =
+    abi == TS_NAME_ROLES_ABI ? sizeof(*result) : offsetof(LanguageInWasmMemory, name_role_word_count);
+  return wasm_memory__read(memory, address, result, size);
 }
 
 static bool wasm_memory__string_length(const WasmMemory *memory, int32_t address, size_t *length) {
@@ -710,6 +718,7 @@ static void free_copied_language_tables(const TSLanguage *language) {
   ts_free((void *)language->parse_actions);
   ts_free((void *)language->parse_table);
   ts_free((void *)language->public_symbol_map);
+  ts_free((void *)language->name_roles);
   ts_free((void *)language->reserved_words);
   ts_free((void *)language->small_parse_table);
   ts_free((void *)language->small_parse_table_map);
@@ -1614,6 +1623,11 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     goto invalid_language_memory;
   }
 
+  if (abi_version == TS_NAME_ROLES_ABI &&
+      (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS))) {
+    goto invalid_language_memory;
+  }
+
   if (wasm_language.state_count > UINT16_MAX + 1u ||
       wasm_language.symbol_count == 0 ||
       wasm_language.symbol_count > UINT16_MAX ||
@@ -1679,7 +1693,8 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     .max_reserved_word_set_size = wasm_language.max_reserved_word_set_size,
     .string_data_size = wasm_language.string_data_size,
     .keyword_capture_token = wasm_language.keyword_capture_token,
-    .flags = TS_LANGUAGE_FLAG_WASM,
+    .flags = TS_LANGUAGE_FLAG_WASM |
+      (wasm_language.flags & (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS)),
     .metadata = wasm_language.metadata,
     .parse_table = copy(
       &wasm_memory,
@@ -1877,9 +1892,9 @@ const TSLanguage *wb_ts_wasm_store_load_language(
       &valid_wasm_memory
     );
     if (!valid_wasm_memory || !language->small_parse_table) goto invalid_language_memory;
-    if (language->abi_version >= TS_BLOCK_TABLE_ABI && !valid_block_tables(language, bytes, action_bytes)) goto invalid_language_memory;
+    if (ts_language_uses_block_table(language) && !valid_block_tables(language, bytes, action_bytes)) goto invalid_language_memory;
   }
-  if (language->abi_version < TS_BLOCK_TABLE_ABI && language->state_count > language->large_state_count) {
+  if (!ts_language_uses_block_table(language) && language->state_count > language->large_state_count) {
     uint32_t small_state_count = wasm_language.state_count - wasm_language.large_state_count;
     language->small_parse_table_map = copy(
       &wasm_memory,
@@ -1922,6 +1937,19 @@ const TSLanguage *wb_ts_wasm_store_load_language(
         &valid_wasm_memory
     );
     if (!valid_wasm_memory) goto invalid_language_memory;
+  }
+
+  if (language->abi_version == TS_NAME_ROLES_ABI) {
+    if (!wasm_language.name_role_word_count || wasm_language.name_role_word_count > 2 * (wasm_language.symbol_count + wasm_language.alias_count) + 2 * UINT16_MAX + 1) {
+      goto invalid_language_memory;
+    }
+    language->name_role_word_count = wasm_language.name_role_word_count;
+    language->name_roles =
+      copy(&wasm_memory, wasm_language.name_roles, (size_t)language->name_role_word_count * sizeof(uint16_t),
+           &valid_wasm_memory);
+    if (!valid_wasm_memory || !wb_ts_language_name_roles_valid(language)) {
+      goto invalid_language_memory;
+    }
   }
 
   if (language->external_token_count > 0) {

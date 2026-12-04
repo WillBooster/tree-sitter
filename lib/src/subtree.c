@@ -363,12 +363,8 @@ static bool ts_subtree__can_rotate_last_edge(
   return ts_subtree__compatible_repeat_edges(language, child_production, grandchild.ptr->production_id, structural_index);
 }
 
-unsigned wb_ts_subtree_compress(
-  MutableSubtree self,
-  unsigned count,
-  const TSLanguage *language,
-  MutableSubtreeArray *stack
-) {
+unsigned wb_ts_subtree_compress(SubtreePool *pool, MutableSubtree self, unsigned count,
+                                const TSLanguage *language, MutableSubtreeArray *stack) {
   unsigned initial_stack_size = stack->size;
 
   MutableSubtree tree = self;
@@ -408,9 +404,9 @@ unsigned wb_ts_subtree_compress(
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(
       ts_subtree_children(child)[child.ptr->child_count - 1]
     );
-    wb_ts_subtree_summarize_children(grandchild, language);
-    wb_ts_subtree_summarize_children(child, language);
-    wb_ts_subtree_summarize_children(tree, language);
+    wb_ts_subtree_summarize_children(pool, grandchild, language);
+    wb_ts_subtree_summarize_children(pool, child, language);
+    wb_ts_subtree_summarize_children(pool, tree, language);
   }
   return rotations;
 }
@@ -421,6 +417,7 @@ typedef struct {
   uint32_t structural_index;
   bool charges_error_extent;
   bool is_extra_group;
+  TSNameRoleStore *store;
 } ChildSummary;
 
 static inline void ts_subtree__summarize_extent(
@@ -522,7 +519,8 @@ static void ts_subtree__summarize_heap_child(
 
   uint32_t grandchild_count = data->child_count;
   if (!summary->is_extra_group) {
-    node->dynamic_precedence += ts_subtree_dynamic_precedence(child);
+    node->dynamic_precedence =
+      ts_rank_add(summary->store, node->dynamic_precedence, ts_subtree_dynamic_precedence(child));
   }
   node->visible_descendant_count += ts_subtree_visible_descendant_count(child);
   bool extra = ts_subtree_heap_flag(data, SUBTREE_FLAG_EXTRA);
@@ -591,10 +589,7 @@ static void ts_subtree__reset_child_summary_fields(SubtreeHeapData *node) {
   );
 }
 
-void wb_ts_subtree_summarize_children(
-  MutableSubtree self,
-  const TSLanguage *language
-) {
+void wb_ts_subtree_summarize_children(SubtreePool *pool, MutableSubtree self, const TSLanguage *language) {
   ts_assert(!ts_mutable_subtree_is_inline(self));
   ts_subtree__reset_child_summary_fields(self.ptr);
 
@@ -603,7 +598,9 @@ void wb_ts_subtree_summarize_children(
     (self.ptr->symbol == ts_builtin_sym_error_repeat && !ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_EXTRA));
   ChildSummary summary = {
     .language = language,
-    .alias_sequence = ts_language_alias_sequence(language, ts_subtree_production_id(ts_subtree_from_mut(self))),
+    .store = pool->role_store,
+    .alias_sequence =
+      ts_language_alias_sequence(language, ts_subtree_production_id(ts_subtree_from_mut(self))),
     .structural_index = 0,
     .charges_error_extent = charges_error_extent,
     .is_extra_group = is_extra_group,
@@ -649,17 +646,13 @@ Subtree wb_ts_subtree_new_extra_group(
     .stack_link_count = ts_subtree_stack_link_count(left) + ts_subtree_stack_link_count(right),
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
-  wb_ts_subtree_summarize_children(result, language);
+  wb_ts_subtree_summarize_children(pool, result, language);
   return ts_subtree_from_mut(result);
 }
 
-MutableSubtree wb_ts_subtree_finish_node(
-  SubtreeHeapData *data,
-  TSSymbol symbol,
-  uint32_t child_count,
-  unsigned production_id,
-  const TSLanguage *language
-) {
+MutableSubtree wb_ts_subtree_finish_node(SubtreePool *pool, SubtreeHeapData *data, TSSymbol symbol,
+                                         uint32_t child_count, unsigned production_id,
+                                         const TSLanguage *language) {
   TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(language, symbol);
   uint8_t flags =
     (metadata.visible ? SUBTREE_FLAG_VISIBLE : 0u) |
@@ -672,7 +665,7 @@ MutableSubtree wb_ts_subtree_finish_node(
     .flags = flags,
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
-  wb_ts_subtree_summarize_children(result, language);
+  wb_ts_subtree_summarize_children(pool, result, language);
   return result;
 }
 
@@ -690,22 +683,19 @@ MutableSubtree wb_ts_subtree_new_node(
     memcpy(dest, children->contents, (size_t)child_count * sizeof(Subtree));
   }
   array_delete(children);
-  return wb_ts_subtree_finish_node(data, symbol, child_count, production_id, language);
+  return wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
 }
 
-MutableSubtree wb_ts_subtree_init_scratch_node(
-  TSSymbol symbol,
-  SubtreeArray *scratch_trees,
-  unsigned production_id,
-  const TSLanguage *language
-) {
+MutableSubtree wb_ts_subtree_init_scratch_node(SubtreePool *pool, TSSymbol symbol,
+                                               SubtreeArray *scratch_trees, unsigned production_id,
+                                               const TSLanguage *language) {
   size_t new_byte_size = ts_subtree_alloc_size(scratch_trees->size);
   if (scratch_trees->capacity * sizeof(Subtree) < new_byte_size) {
     scratch_trees->contents = ts_realloc(scratch_trees->contents, new_byte_size);
     scratch_trees->capacity = (uint32_t)(new_byte_size / sizeof(Subtree));
   }
   SubtreeHeapData *data = (SubtreeHeapData *)&scratch_trees->contents[scratch_trees->size];
-  return wb_ts_subtree_finish_node(data, symbol, scratch_trees->size, production_id, language);
+  return wb_ts_subtree_finish_node(pool, data, symbol, scratch_trees->size, production_id, language);
 }
 
 Subtree wb_ts_subtree_new_error_node(

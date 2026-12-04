@@ -33,6 +33,7 @@ TSTree *wb_ts_tree_new(
   unsigned included_range_count,
   TreeArenaSlab *arena
 );
+TSNode wb_ts_node_unique_direct_field(TSNode node, TSFieldId field);
 TSNode wb_ts_node_new(const TSTree *tree, const Subtree *subtree, Length position, TSSymbol alias);
 char *wb_ts_node_string_pretty(TSNode self, size_t initial_indent_level);
 

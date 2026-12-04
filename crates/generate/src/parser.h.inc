@@ -51,6 +51,10 @@ typedef struct {
 
 #define TS_LANGUAGE_FLAG_WASM 0x01u
 #define TS_LANGUAGE_FLAG_UNPARSEABLE 0x02u
+#define TS_LANGUAGE_FLAG_WIDE_ACTIONS 0x04u
+#define TS_LANGUAGE_FLAG_EXTRA_RETURNS 0x08u
+#define TS_LANGUAGE_FLAG_BLOCK_TABLE 0x10u
+#define TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS 0x20u
 
 typedef struct TSLexer TSLexer;
 
@@ -148,6 +152,7 @@ typedef struct {
 // ABI 0x5742000f uses the full terminal cell as a list offset, bit 24 of the first
 // action for reuse, and bits 4-23 of a reduction for its record offset.
 #define TS_WIDE_ACTION_ABI 0x5742000fu
+#define TS_NAME_ROLES_ABI 0x57420014u
 #define TS_EXTRA_RETURN_ABI 0x57420010u
 #define TS_BLOCK_TABLE_ABI 0x57420011u
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
@@ -216,6 +221,8 @@ struct TSLanguage {
   const TSMapSlice *supertype_map_slices;
   const TSSymbol *supertype_map_entries;
   TSLanguageMetadata metadata;
+  uint32_t name_role_word_count;
+  const uint16_t *name_roles;
 };
 
 static inline bool set_contains(const TSCharacterRange *ranges, uint32_t len, int32_t lookahead) {

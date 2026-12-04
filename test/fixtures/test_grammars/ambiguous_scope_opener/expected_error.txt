@@ -1,0 +1,1 @@
+The opening token of scope context `block` can also advance `record` in the same parse state. Choose an opening token that distinguishes the construct, or scope all occurrences of the delimiter.

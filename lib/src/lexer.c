@@ -338,6 +338,51 @@ static bool ts_lexer__seek_included_range(Lexer *self, unsigned first_range) {
   return false;
 }
 
+static bool ts_lexer__includes_span(const Lexer *self, uint32_t start, uint32_t size) {
+  unsigned index = ts_lexer__first_included_range(self, start);
+  if (index >= self->included_range_count || size > UINT32_MAX - start) return false;
+  const TSRange *range = &self->included_ranges[index];
+  if (start < range->start_byte) return false;
+  while (start + size > range->end_byte) {
+    if (++index == self->included_range_count || self->included_ranges[index].start_byte != range->end_byte) {
+      return false;
+    }
+    range = &self->included_ranges[index];
+  }
+  return true;
+}
+
+const char *wb_ts_lexer_identifier_bytes(Lexer *self, Length start, uint32_t size, IdentifierBytes *buffer) {
+  if (!size || !ts_lexer__includes_span(self, start.bytes, size)) return NULL;
+  if (self->chunk && start.bytes >= self->chunk_start) {
+    uint32_t offset = start.bytes - self->chunk_start;
+    if (offset <= self->chunk_size && size <= self->chunk_size - offset) {
+      return self->chunk + offset;
+    }
+  }
+  // A caller may refill a single buffer on every read, invalidating the lexer's cached chunk.
+  ts_lexer__clear_chunk(self);
+  array_clear(buffer);
+  while (buffer->size < size) {
+    uint32_t available;
+    const char *chunk = self->input.read(self->input.payload, start.bytes, start.extent, &available);
+    if (!chunk || !available) {
+      return NULL;
+    }
+    uint32_t count = size - buffer->size;
+    if (count > available) {
+      count = available;
+    }
+    if (!buffer->size && count == size) {
+      return chunk;
+    }
+    array_extend(buffer, count, chunk);
+    start.bytes += count;
+    start.extent.column += count;
+  }
+  return buffer->contents;
+}
+
 static void ts_lexer_goto(Lexer *self, Length position) {
   if (self->track_columns && position.bytes != self->current_position.bytes) {
     ts_lexer__invalidate_column_data(self);

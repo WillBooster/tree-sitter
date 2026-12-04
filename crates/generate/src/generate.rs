@@ -21,6 +21,7 @@ mod build_tables;
 mod dedup;
 mod grammars;
 mod lex_table_pack;
+mod name_roles;
 mod nfa;
 mod node_types;
 pub mod parse_grammar;
@@ -62,7 +63,7 @@ struct GeneratedParser {
     node_types_json: String,
 }
 
-const LANGUAGE_VERSION: usize = 0x5742_0013;
+const LANGUAGE_VERSION: usize = 0x5742_0014;
 
 pub const ALLOC_HEADER: &str = include_str!("templates/alloc.h");
 pub const ARRAY_HEADER: &str = include_str!("templates/array.h");
@@ -550,6 +551,8 @@ fn generate_parser_for_grammar_with_opts(
     diagnostics: &mut Vec<Diagnostic>,
     profile: Option<&GenerationProfile>,
 ) -> GenerateResult<GeneratedParser> {
+    let mut input_grammar = input_grammar;
+    let name_roles = input_grammar.name_roles.take();
     let grammar_name = input_grammar.name;
     let PreparedOutput {
         syntax_grammar,
@@ -568,6 +571,7 @@ fn generate_parser_for_grammar_with_opts(
         &variable_info,
         &inlines,
         &str_pool,
+        name_roles.as_ref(),
         report_symbol_name,
         optimizations,
         diagnostics,
@@ -584,6 +588,7 @@ fn generate_parser_for_grammar_with_opts(
     )?;
     let c_code = render_c_code(
         grammar_name,
+        name_roles,
         tables,
         syntax_grammar,
         lexical_grammar,

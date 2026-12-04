@@ -1,0 +1,550 @@
+#ifndef TREE_SITTER_NAME_ROLES_H_
+#define TREE_SITTER_NAME_ROLES_H_
+
+#include "./name_role_table.h"
+
+#define NAME_SCOPE_PENDING ((uint32_t)1 << 31)
+// A pending scope always has a nonzero table index in its remaining bits.
+#define NAME_SCOPE_INCOMPATIBLE NAME_SCOPE_PENDING
+
+static uint32_t name_role_intern(TSParser *self, const void *data, uint32_t size) {
+  return scanner_state_table_intern(&self->scanner_states, data, size);
+}
+
+static NameScope name_scope_load(const TSParser *self, uint32_t id) {
+  id &= ~NAME_SCOPE_PENDING;
+  if (!id) {
+    return (NameScope){0};
+  }
+  // This table interns only fixed-size NameScope values, so an id also locates its bytes.
+  NameScope scope;
+  memcpy(&scope, self->name_roles->scopes.bytes.contents + (size_t)(id - 1) * sizeof(scope), sizeof(scope));
+  return scope;
+}
+
+static uint32_t name_scope_save(TSParser *self, NameScope scope) {
+  if (!scope.names && !scope.parent && !scope.scope && !scope.pending_scope && !scope.invalidated) {
+    return 0;
+  }
+  NameRolesWorkspace *workspace = self->name_roles;
+  uint32_t slot = (scope.parent ^ scope.names ^ scope.pending ^ scope.invalidated ^ scope.scope) & 15;
+  uint32_t id = workspace->cached_scopes[slot];
+  NameScope cached = name_scope_load(self, id);
+  if (!id || memcmp(&cached, &scope, sizeof(scope))) {
+    id = scanner_state_table_intern(&workspace->scopes, (const char *)&scope, sizeof(scope));
+    workspace->cached_scopes[slot] = id;
+  }
+  return id | (scope.pending_scope ? NAME_SCOPE_PENDING : 0);
+}
+
+typedef struct {
+  uint32_t scope;
+  uint32_t names;
+} NameHandoff;
+
+static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_t parent) {
+  if (parent == NAME_SCOPE_INCOMPATIBLE) return parent;
+  NameScope x = name_scope_load(self, pair.left), y = name_scope_load(self, pair.right);
+  NameMapPool *maps = &self->name_roles->maps;
+  NameScope joined = {
+    .opening_byte = x.opening_byte == y.opening_byte ? x.opening_byte : 0,
+    .parent = parent,
+    .scope = x.scope,
+    .closing_destination = x.closing_destination == y.closing_destination ? x.closing_destination : 0,
+    .names = name_map_merge(maps, x.names, y.names, NameMapAgreement),
+    .collect_locals = x.collect_locals && y.collect_locals,
+    .locals = name_map_merge(maps, x.locals, y.locals, NameMapLocalAlternatives),
+    .entry_names = name_map_merge(maps, x.entry_names, y.entry_names, NameMapAgreement),
+    .entry_locals = name_map_merge(maps, x.entry_locals, y.entry_locals, NameMapLocalAlternatives),
+    .joined_locals = name_map_merge(maps, x.joined_locals, y.joined_locals, NameMapLocalAlternatives),
+    .invalidated = name_map_merge(maps, x.invalidated, y.invalidated, NameMapOverlay),
+    .transparent = x.transparent && y.transparent,
+    .choice = x.choice && y.choice,
+    .has_prior = x.has_prior || y.has_prior,
+    .has_otherwise = x.has_otherwise && y.has_otherwise,
+    .joined_names = name_map_merge(maps, x.joined_names, y.joined_names, NameMapAgreement),
+    .joined_invalidated =
+      name_map_merge(maps, x.joined_invalidated, y.joined_invalidated, NameMapOverlay),
+  };
+  if (x.pending_scope == y.pending_scope && x.pending_scope) {
+    joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapLocalAlternatives);
+    joined.pending_scope = x.pending_scope;
+  }
+  if (!memcmp(&joined, &x, sizeof(x))) return pair.left;
+  if (!memcmp(&joined, &y, sizeof(y))) return pair.right;
+  return name_scope_save(self, joined);
+}
+
+// code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
+// code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
+static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool require_same_scopes) {
+  uint32_t a = *left;
+  TSParser *self = payload;
+  array_clear(&self->name_roles->scope_join_path);
+  uint32_t parent;
+  NameRolesWorkspace *workspace = self->name_roles;
+  // Recovery can repeatedly join the same unequal ancestor pair while moving through unmatched delimiters.
+  for (;;) {
+    if (a == b) {
+      parent = a;
+      break;
+    }
+    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, require_same_scopes};
+    uint32_t index =
+      scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
+    if (index < workspace->pair_results.size) {
+      uint32_t cached = *array_get(&workspace->pair_results, index);
+      if (cached != UINT32_MAX) {
+        parent = cached;
+        break;
+      }
+    } else {
+      array_push(&workspace->pair_results, UINT32_MAX);
+    }
+    NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
+    if (x.scope != y.scope || (require_same_scopes && x.opening_byte != y.opening_byte)) {
+      parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
+        .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
+      });
+      *array_get(&workspace->pair_results, index) = parent;
+      break;
+    }
+    array_push(&workspace->scope_join_path, ((ScopeJoinStep){a, b, index}));
+    a = x.parent;
+    b = y.parent;
+  }
+  while (workspace->scope_join_path.size) {
+    ScopeJoinStep pair = array_pop(&workspace->scope_join_path);
+    parent = name_scope_agreement(self, pair, parent);
+    *array_get(&workspace->pair_results, pair.index) = parent;
+  }
+  if (parent == NAME_SCOPE_INCOMPATIBLE) return false;
+  *left = parent;
+  return true;
+}
+
+static uint32_t name_role_key(TSParser *self, Length start, uint32_t size, bool create) {
+  if (!size) {
+    return 0;
+  }
+  uint32_t slot = start.bytes % 16;
+  if (self->name_roles->name_keys[slot].start == start.bytes &&
+      self->name_roles->name_keys[slot].size == size) {
+    return self->name_roles->name_keys[slot].key;
+  }
+  const char *text = wb_ts_lexer_identifier_bytes(&self->lexer, start, size, &self->name_roles->name_bytes);
+  if (!text) {
+    return 0;
+  }
+  uint32_t key = 0;
+  if (create) {
+    key = name_role_intern(self, text, size);
+  } else if (self->scanner_states.buckets.size) {
+    uint64_t hash = scanner_state_hash(self->scanner_states.seed, text, size);
+    uint32_t bucket = (uint32_t)hash & (self->scanner_states.buckets.size - 1);
+    key = scanner_state_bucket_find(&self->scanner_states, bucket, hash, text, size);
+  }
+  if (key) {
+    self->name_roles->name_keys[slot].start = start.bytes;
+    self->name_roles->name_keys[slot].size = size;
+    self->name_roles->name_keys[slot].key = key;
+  }
+  return key;
+}
+
+static const uint16_t *name_role_ops(const TSLanguage *language, TSSymbol sym) {
+  uint32_t count = language->symbol_count + language->alias_count;
+  if (sym >= count) {
+    return NULL;
+  }
+  uint16_t offset = language->name_roles[count + sym];
+  return offset ? language->name_roles + 2 * count + offset - 1 : NULL;
+}
+
+static bool name_scope_has_owner(TSParser *self, StackVersion version, const uint16_t *owners) {
+  TSStateId state = wb_ts_stack_state(self->stack, version);
+  for (uint16_t i = 0; i < owners[0]; i++) {
+    if (ts_table_cache_next_state(self->table_cache, self->language, state, owners[i + 1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static uint32_t name_scope_end_choice(NameMapPool *pool, const NameScope *scope, uint32_t joined,
+                                      uint32_t current, uint32_t entry, NameMapMerge mode) {
+  uint32_t result = scope->has_prior ? name_map_merge(pool, joined, current, mode) : current;
+  return scope->has_otherwise ? result : name_map_merge(pool, result, entry, mode);
+}
+
+static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
+  if (scope->scope != kind) return;
+  NameMapPool *maps = &self->name_roles->maps;
+  NameScope outer = name_scope_load(self, scope->parent);
+  uint32_t locals = scope->locals;
+  if (scope->choice) {
+    outer.names = name_scope_end_choice(maps, scope, scope->joined_names, scope->names, scope->entry_names, NameMapAgreement);
+    locals = name_scope_end_choice(maps, scope, scope->joined_locals, locals, scope->entry_locals, NameMapLocalAlternatives);
+    outer.invalidated = name_map_merge(maps, scope->joined_invalidated, scope->invalidated, NameMapOverlay);
+  } else {
+    if (scope->transparent) outer.names = scope->names;
+    outer.invalidated = scope->invalidated;
+  }
+  if (outer.collect_locals && (scope->choice || scope->transparent)) {
+    outer.locals = scope->closing_destination ? name_map_merge(maps, outer.locals, locals, NameMapOverlay) : locals;
+  }
+  if (scope->closing_destination) {
+    outer.pending = locals;
+    outer.pending_scope = scope->closing_destination;
+  }
+  *scope = outer;
+}
+
+static const uint16_t *name_role_next_op(const uint16_t *op) {
+  if (*op == NameRoleBind) return op + 4;
+  if (*op == NameRoleCaptureScope) return op + 3;
+  if (*op == NameRolePublishScope) return op + 5;
+  if (*op != NameRoleOpen) {
+    return op + 2;
+  }
+  const uint16_t *owners = op + 4;
+  const uint16_t *transparent = owners + 1 + *owners;
+  const uint16_t *transfer = transparent + 1 + *transparent;
+  return transfer + 1 + *transfer;
+}
+
+static uint32_t name_scope_destination(TSParser *self, StackVersion version, const uint16_t *op,
+                                       const uint16_t *contexts) {
+  if (!op[3] || (*contexts && !name_scope_has_owner(self, version, contexts))) return 0;
+  return op[3] | ((op[2] & 2) ? ((uint32_t)op[1] << 16) : 0);
+}
+
+static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
+                            NameHandoff pending) {
+  const uint16_t *owners = op + 4;
+  if (*owners && !name_scope_has_owner(self, version, owners)) {
+    return;
+  }
+  const uint16_t *transparent = owners + 1 + *owners;
+  const uint16_t *transfer = transparent + 1 + *transparent;
+  uint16_t kind = op[1];
+  bool choice = (op[2] & 1) != 0;
+  bool expose = name_scope_has_owner(self, version, transparent);
+  uint32_t destination = name_scope_destination(self, version, op, transfer);
+  bool share_locals = scope->collect_locals && (choice || expose) && !destination;
+  uint32_t entering = pending.scope == kind ? pending.names : 0;
+  uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
+  uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
+  // Every later fork inherits an opener shifted with only one stack head.
+  uint32_t opening_byte = wb_ts_stack_version_count(self->stack) > 1 ? wb_ts_stack_position(self->stack, version).bytes : 0;
+  *scope = (NameScope){
+    .parent = name_scope_save(self, *scope),
+    .opening_byte = opening_byte,
+    .scope = kind,
+    .choice = choice,
+    .transparent = expose,
+    .closing_destination = destination,
+    .collect_locals = destination || share_locals,
+    .names = names,
+    .locals = destination || share_locals ? locals : 0,
+    .entry_names = choice ? names : 0,
+    .entry_locals = choice && (destination || share_locals) ? locals : 0,
+    .invalidated = scope->invalidated,
+  };
+}
+
+static void name_scope_branch(TSParser *self, NameScope *scope, bool otherwise) {
+  NameMapPool *pool = &self->name_roles->maps;
+  scope->joined_names =
+    scope->has_prior ? name_map_merge(pool, scope->joined_names, scope->names, NameMapAgreement) : scope->names;
+  scope->joined_locals =
+    scope->has_prior ? name_map_merge(pool, scope->joined_locals, scope->locals, NameMapLocalAlternatives) : scope->locals;
+  scope->joined_invalidated = name_map_merge(pool, scope->joined_invalidated, scope->invalidated, NameMapOverlay);
+  scope->has_prior = true;
+  scope->has_otherwise |= otherwise;
+  NameScope original = name_scope_load(self, scope->parent);
+  scope->names = scope->entry_names;
+  scope->locals = scope->entry_locals;
+  scope->invalidated = original.invalidated;
+}
+
+static TS_NOINLINE void ts_name_roles_shift(TSParser *self, StackVersion version, uint32_t *id,
+                                            const uint16_t *op) {
+  NameScope scope = name_scope_load(self, *id);
+  NameHandoff pending = {scope.pending_scope, scope.pending};
+  scope.pending_scope = 0;
+  scope.pending = 0;
+  if (op) {
+    switch (*op) {
+      case NameRoleOpen:
+        name_scope_open(self, version, &scope, op, pending);
+        break;
+      case NameRoleClose:
+        name_scope_close(self, &scope, op[1]);
+        break;
+      case NameRoleReset:
+      case NameRoleOtherwise:
+        if (op[1] == scope.scope) name_scope_branch(self, &scope, *op == NameRoleOtherwise);
+        break;
+    }
+  }
+  *id = name_scope_save(self, scope);
+}
+
+typedef struct {
+  NameScope scope;
+  uint16_t role;
+  uint16_t next;
+  bool only_when_bound;
+} NameBinding;
+
+static bool name_role_is_identifier(const TSLanguage *language, TSSymbol symbol) {
+  symbol = wb_ts_language_public_symbol(language, symbol);
+  return symbol < language->symbol_count + language->alias_count &&
+         (language->name_roles[symbol] & NameRoleIdentifier);
+}
+
+static uint32_t name_role_leaf_spelling(TSParser *self, Subtree child, TSSymbol alias, Length start, bool create) {
+  if (ts_subtree_child_count(child) || ts_subtree_error_cost(child)) return 0;
+  if (!name_role_is_identifier(self->language, alias ? alias : ts_subtree_symbol(child))) return 0;
+  Length size = ts_subtree_size(child);
+  return size.extent.row ? 0 : name_role_key(self, start, size.bytes, create);
+}
+
+static uint32_t name_role_identifier(TSParser *self, TSNode node, bool create) {
+  Length start = {wb_ts_node_start_byte(node), wb_ts_node_start_point(node)};
+  return name_role_leaf_spelling(self, *(const Subtree *)node.id, (TSSymbol)node.context[3], start, create);
+}
+
+static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
+  if (!key) {
+    return;
+  }
+  if (binding->only_when_bound && (!name_map_get(&self->name_roles->maps, binding->scope.names, key) ||
+                                   name_map_get(&self->name_roles->maps, binding->scope.invalidated, key))) {
+    return;
+  }
+  if (!binding->role) {
+    binding->scope.invalidated = name_map_put(&self->name_roles->maps, binding->scope.invalidated, key, 1);
+  } else if (binding->next) {
+    if (binding->scope.pending_scope != binding->next) {
+      binding->scope.pending = 0;
+    }
+    binding->scope.pending_scope = binding->next;
+    binding->scope.pending =
+      name_map_put(&self->name_roles->maps, binding->scope.pending, key, binding->role);
+  } else {
+    NameMapPool *maps = &self->name_roles->maps;
+    uint32_t before = binding->scope.names;
+    binding->scope.names = name_map_put(maps, before, key, binding->role);
+    if (binding->scope.collect_locals) {
+      binding->scope.locals = before == binding->scope.locals
+                                ? binding->scope.names
+                                : name_map_put(maps, binding->scope.locals, key, binding->role);
+    }
+  }
+}
+
+enum { NameSpineThreshold = 32 };
+
+static uint32_t name_subtree_index(TSParser *self, TSNode node, uint64_t selector, bool save) {
+  Subtree tree = *(const Subtree *)node.id;
+  uint64_t key[] = {tree.bits, ((uint64_t)node.context[3] << 32) | wb_ts_node_start_byte(node), selector};
+  ScannerStateTable *table = &self->name_roles->subtree_keys;
+  if (save) return scanner_state_table_intern(table, (const char *)key, sizeof(key));
+  if (!table->buckets.size) return 0;
+  uint64_t hash = scanner_state_hash(table->seed, (const char *)key, sizeof(key));
+  return scanner_state_bucket_find(table, (uint32_t)hash & (table->buckets.size - 1), hash,
+                                   (const char *)key, sizeof(key));
+}
+
+static void name_subtree_store(TSParser *self, TSNode node, uint64_t selector, uint32_t value) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  uint32_t id = name_subtree_index(self, node, selector, true);
+  if (id <= workspace->subtree_values.size) return;
+  Subtree tree = *(const Subtree *)node.id;
+  // Keep cache keys unique when the subtree pool recycles discarded alternatives.
+  wb_ts_subtree_retain(tree);
+  array_push(&workspace->subtree_values, ((NameSubtreeValue){tree, value}));
+}
+
+static void name_spine_save(TSParser *self, uint64_t selector, uint32_t value) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  for (uint32_t i = 0; i < workspace->spine_nodes.size; i++) {
+    name_subtree_store(self, *array_get(&workspace->spine_nodes, i), selector, value);
+  }
+}
+
+static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field, bool create) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  array_clear(&workspace->spine_nodes);
+  uint32_t spelling = 0;
+  bool cached = false;
+  for (;;) {
+    Subtree tree = *(const Subtree *)node.id;
+    if (!ts_subtree_child_count(tree)) {
+      spelling = name_role_identifier(self, node, create || workspace->spine_nodes.size);
+      break;
+    }
+    if (ts_subtree_size(tree).bytes >= NameSpineThreshold) {
+      uint32_t id = name_subtree_index(self, node, field, false);
+      if (id) {
+        spelling = array_get(&workspace->subtree_values, id - 1)->value;
+        cached = true;
+        break;
+      }
+      array_push(&workspace->spine_nodes, node);
+    }
+    node = wb_ts_node_unique_direct_field(node, field);
+    if (!node.id) break;
+  }
+  if (cached || workspace->spine_nodes.size >= NameSpineThreshold) {
+    name_spine_save(self, field, spelling);
+  }
+  return spelling;
+}
+
+static uint32_t name_role_selected_spelling(TSParser *self, TSNode node, uint16_t selector, bool create) {
+  TSFieldId field = selector & NameRoleValueMask;
+  if (selector & NameRoleRepeatField) return name_spine_spelling(self, node, field, create);
+  TSNode child = wb_ts_node_unique_direct_field(node, field);
+  return child.id ? name_role_identifier(self, child, create) : 0;
+}
+
+static uint64_t name_scope_attachment(uint16_t instruction, uint16_t kind) {
+  return ((uint64_t)instruction << 32) | kind;
+}
+
+static uint32_t name_inner_scope(TSParser *self, TSNode node, TSFieldId field, uint64_t selector) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  array_clear(&workspace->spine_nodes);
+  uint32_t result = 0;
+  while ((node = wb_ts_node_unique_direct_field(node, field)).id) {
+    node.context[3] = 0;
+    uint32_t id = name_subtree_index(self, node, selector, false);
+    if (id) {
+      result = array_get(&workspace->subtree_values, id - 1)->value;
+      break;
+    }
+    if (ts_subtree_size(*(const Subtree *)node.id).bytes >= NameSpineThreshold) {
+      array_push(&workspace->spine_nodes, node);
+    }
+  }
+  if (workspace->spine_nodes.size >= NameSpineThreshold) name_spine_save(self, selector, result);
+  return result;
+}
+
+static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, const uint16_t *op) {
+  uint64_t source = name_scope_attachment(NameRoleCaptureScope, op[1]);
+  if (*op == NameRoleCaptureScope) {
+    if (scope->pending_scope == (((uint32_t)op[1] << 16) | op[2])) {
+      name_subtree_store(self, node, source, scope->pending);
+      scope->pending = 0;
+      scope->pending_scope = 0;
+    }
+    return;
+  }
+  uint64_t owner = name_scope_attachment(NameRolePublishScope, op[1]);
+  uint32_t source_id = name_inner_scope(self, node, op[4], owner);
+  if (!source_id) {
+    TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
+    if (!child.id) return;
+    child.context[3] = 0;
+    source_id = name_subtree_index(self, child, source, false);
+    if (!source_id) return;
+  }
+  uint32_t captured = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
+  scope->pending = scope->pending_scope == op[2]
+    ? name_map_merge(&self->name_roles->maps, captured, scope->pending, NameMapOverlay)
+    : captured;
+  scope->pending_scope = op[2];
+  name_subtree_store(self, node, owner, source_id);
+}
+
+static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
+                                             const uint16_t *op, bool has_lookahead) {
+  uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
+  NameScope original = name_scope_load(self, *id);
+  NameBinding binding = {.scope = original};
+  TSTree tree = {.language = self->language, .root = ts_subtree_from_mut(parent)};
+  Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(tree.root));
+  TSNode node = wb_ts_node_new(&tree, &tree.root, start, 0);
+  uint16_t initial = binding.scope.scope;
+  for (; *op; op = name_role_next_op(op)) {
+    if (*op == NameRoleClose && op[1] == initial) {
+      name_scope_close(self, &binding.scope, initial);
+    }
+    if (!has_lookahead || ts_subtree_error_cost(tree.root)) continue;
+    if (*op == NameRoleCaptureScope || *op == NameRolePublishScope) {
+      name_transfer_scope(self, node, &binding.scope, op);
+      continue;
+    }
+    if (*op != NameRoleBind) continue;
+    binding.role = op[1] & NameRoleValueMask;
+    binding.only_when_bound = (op[1] & NameRoleRequireBinding) != 0;
+    binding.next = op[2];
+    uint32_t key = name_role_selected_spelling(self, node, op[3], !binding.only_when_bound);
+    name_role_bind(self, key, &binding);
+  }
+  if (memcmp(&original, &binding.scope, sizeof(original))) {
+    *id = name_scope_save(self, binding.scope);
+  }
+}
+
+static bool name_role_site(const TSLanguage *language, TableEntry entry) {
+  const uint16_t *table = language->name_roles;
+  uint32_t length = language->name_role_word_count;
+  uint32_t count = table[length - 1];
+  const uint16_t *sites = table + length - 1 - count;
+  uint16_t offset = (uint16_t)(entry.actions - language->parse_actions);
+  uint32_t low = 0, high = count;
+  while (low < high) {
+    uint32_t middle = low + (high - low) / 2;
+    if (sites[middle] < offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low < count && sites[low] == offset;
+}
+
+static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw) {
+  Length start = wb_ts_stack_position(self->stack, version);
+  const Subtree *children = ts_subtree_children(parent);
+  for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
+    Subtree child = children[i];
+    if (ts_subtree_extra(child)) {
+      start = length_add(start, ts_subtree_total_size(child));
+      continue;
+    }
+    *raw = ts_subtree_symbol(child);
+    TSSymbol alias = ts_language_alias_at(self->language, parent.ptr->production_id, 0);
+    return name_role_leaf_spelling(self, child, alias, length_add(start, ts_subtree_padding(child)), false);
+  }
+  return 0;
+}
+
+static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
+                                                     MutableSubtree parent, const TableEntry *entry) {
+  uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
+  if (!use) return;
+  TSSymbol raw;
+  uint32_t key = name_role_candidate_spelling(self, version, parent, &raw);
+  if (!key) return;
+  NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
+  uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
+  if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
+  for (uint32_t i = 0; i < entry->action_count; i++) {
+    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
+    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != 1 ||
+        (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
+    TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
+    if (!name_role_is_identifier(self->language, alias ? alias : raw)) continue;
+    TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
+    parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
+    break;
+  }
+}
+
+#endif

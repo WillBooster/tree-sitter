@@ -160,6 +160,13 @@ export interface Grammar<
    */
   inline?: ($: GrammarSymbols<RuleName | BaseGrammarRuleName>, previous: SymbolRule<string>[]) => SymbolRule<string>[];
 
+  nameRoles?: {
+    identifiers: string[];
+    uses: Record<string, string | string[]>;
+    bindings: ({rule: string; field: string; onlyWhenBound?: boolean} & ({role: string; nextScope?: string} | {role?: never; nextScope?: never}))[];
+    scopes?: ({open: string | string[]; reset?: string[]; otherwise?: string[]; transparentIn?: string[]; nextScope?: string; nextScopeIn?: string[]; nextScopeAt?: {rule: string | string[]; scopeField: string; innerField: string}} & ({close: string; owner?: never} | {owner: string; close?: never}))[];
+  };
+
   /**
    * External tokens that the scanner returns only where no other token of the
    * grammar can start, such as reserved words that the scanner reads, and

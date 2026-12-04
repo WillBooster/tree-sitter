@@ -34,6 +34,7 @@ pub enum PrecedenceEntry {
 /// The parsed grammar.
 #[derive(Default)]
 pub struct InputGrammar {
+    pub(crate) name_roles: Option<crate::name_roles::NameRoles>,
     pub pool: RulePool,
     pub case_insensitive_keywords: bool,
     pub name: StrId,

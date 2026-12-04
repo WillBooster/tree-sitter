@@ -32,7 +32,7 @@ struct StackNode {
   uint32_t ref_count;
   unsigned error_cost;
   unsigned node_count;
-  int dynamic_precedence;
+  TSRoleRank dynamic_precedence;
   TSStateId state;
   uint8_t link_count;
   bool after_extra;
@@ -60,8 +60,8 @@ typedef struct {
   SubtreeArray subtrees;
   uint32_t subtree_count;
   uint32_t remaining_steps;
-  int precedence;
-  int total_precedence;
+  TSRoleRank precedence;
+  TSRoleRank total_precedence;
   uint32_t trimmed_count;
   uint32_t error_cost;
   uint32_t total_error_cost;
@@ -90,11 +90,12 @@ typedef struct {
   unsigned node_count_at_last_error;
   uint32_t scanner_state_id;
   uint32_t extra_context_id;
-  StackStatus status;
+  uint32_t name_role_context_id;
   LookaheadToken lookahead_when_paused;
   uint64_t unconfirmed_recovery;
   unsigned node_count_at_recovery;
   bool has_unconfirmed_missing_token;
+  uint8_t status;
 } StackHead;
 
 // Every parse step reads a stack head, and growing it past 64 bytes measurably slowed parsing.
@@ -109,14 +110,14 @@ typedef struct {
   StackNode *node;
   uint32_t first;
   uint32_t last;
-  int priority;
+  TSRoleRank priority;
   uint32_t error_cost;
   bool selected;
 } ReductionChoice;
 typedef struct {
   uint32_t path;
   uint32_t length;
-  int precedence;
+  TSRoleRank precedence;
   uint32_t error_cost;
   uint32_t next;
 } ReductionCandidate;
@@ -137,6 +138,8 @@ struct Stack {
   SubtreePool *subtree_pool;
   uint64_t recovery_generation;
   Array(ExtraChain) extra_chains;
+  void *name_role_payload;
+  StackNameRoleJoin join_name_roles;
 };
 
 typedef unsigned StackAction;
@@ -218,12 +221,8 @@ static uint32_t stack__subtree_node_count(Subtree subtree) {
   return count;
 }
 
-static StackNode *stack_node_new(
-  StackNode *previous_node,
-  Subtree subtree,
-  TSStateId state,
-  StackNodePool *pool
-) {
+static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state,
+                                 StackNodePool *pool, TSNameRoleStore *store) {
   StackNode *node = pool->head;
   if (node) {
     pool->head = node->next_free;
@@ -256,7 +255,8 @@ static StackNode *stack_node_new(
     node->error_cost += ts_subtree_error_cost(subtree);
     node->position = length_add(node->position, size);
     node->node_count += stack__subtree_node_count(subtree);
-    node->dynamic_precedence += ts_subtree_dynamic_precedence(subtree);
+    node->dynamic_precedence =
+      ts_rank_add(store, node->dynamic_precedence, ts_subtree_dynamic_precedence(subtree));
   }
   return node;
 }
@@ -316,7 +316,7 @@ static void stack_node_add_link(
 
   stack_node_retain(link.node);
   unsigned node_count = link.node->node_count;
-  int dynamic_precedence = link.node->dynamic_precedence;
+  TSRoleRank dynamic_precedence = link.node->dynamic_precedence;
   stack__invalidate_extra_chains(stack, self);
   if (self->link_count == 1) {
     StackLink *overflow = ts_malloc(MAX_LINK_COUNT * sizeof(StackLink));
@@ -330,11 +330,14 @@ static void stack_node_add_link(
   if (link.subtree.ptr) {
     wb_ts_subtree_retain(link.subtree);
     node_count += stack__subtree_node_count(link.subtree);
-    dynamic_precedence += ts_subtree_dynamic_precedence(link.subtree);
+    dynamic_precedence =
+      ts_rank_add(subtree_pool->role_store, dynamic_precedence, ts_subtree_dynamic_precedence(link.subtree));
   }
 
   if (node_count > self->node_count) self->node_count = node_count;
-  if (dynamic_precedence > self->dynamic_precedence) self->dynamic_precedence = dynamic_precedence;
+  if (ts_rank_better(subtree_pool->role_store, dynamic_precedence, self->dynamic_precedence)) {
+    self->dynamic_precedence = dynamic_precedence;
+  }
 }
 
 static bool stack_node__try_merge_link(
@@ -350,9 +353,9 @@ static bool stack_node__try_merge_link(
     return false;
   }
 
-  bool subtree_changed = link.subtree.ptr &&
-    ts_subtree_dynamic_precedence(link.subtree) >
-    ts_subtree_dynamic_precedence(existing_link->subtree);
+  bool subtree_changed =
+    link.subtree.ptr && ts_rank_better(subtree_pool->role_store, ts_subtree_dynamic_precedence(link.subtree),
+                                       ts_subtree_dynamic_precedence(existing_link->subtree));
   if (subtree_changed) {
     wb_ts_subtree_retain(link.subtree);
     wb_ts_subtree_release(subtree_pool, existing_link->subtree);
@@ -367,9 +370,10 @@ static bool stack_node__try_merge_link(
     }
   }
   if (subtree_changed || !same_predecessor) stack_node_update_node_count(self);
-  int32_t dynamic_precedence = existing_link->node->dynamic_precedence +
-    (existing_link->subtree.ptr ? ts_subtree_dynamic_precedence(existing_link->subtree) : 0);
-  if (dynamic_precedence > self->dynamic_precedence) {
+  TSRoleRank dynamic_precedence =
+    ts_rank_add(subtree_pool->role_store, existing_link->node->dynamic_precedence,
+                existing_link->subtree.ptr ? ts_subtree_dynamic_precedence(existing_link->subtree) : 0);
+  if (ts_rank_better(subtree_pool->role_store, dynamic_precedence, self->dynamic_precedence)) {
     self->dynamic_precedence = dynamic_precedence;
   }
   return true;
@@ -421,6 +425,7 @@ static StackVersion ts_stack__add_version(
     .node_count_at_last_error = original->node_count_at_last_error,
     .scanner_state_id = original->scanner_state_id,
     .extra_context_id = original->extra_context_id,
+    .name_role_context_id = original->name_role_context_id,
     .status = StackStatusActive,
     .lookahead_when_paused = NULL_LOOKAHEAD,
     .has_unconfirmed_missing_token = original->has_unconfirmed_missing_token,
@@ -487,13 +492,10 @@ static StackNode *stack__skip_extra_chains(Stack *self, StackNode *node) {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- open-addressed hash table resize and candidate grouping stay inline on the hot pop path
-static void stack__record_reduction(
-  ReductionChoices *groups,
-  ReductionCandidates *candidates,
-  const StackIterator *iterator,
-  ReductionSlots *slots
-) {
-  int priority = iterator->node->dynamic_precedence + iterator->total_precedence;
+static void stack__record_reduction(TSNameRoleStore *store, ReductionChoices *groups,
+                                    ReductionCandidates *candidates, const StackIterator *iterator,
+                                    ReductionSlots *slots) {
+  TSRoleRank priority = ts_rank_add(store, iterator->node->dynamic_precedence, iterator->total_precedence);
   uint32_t error_cost = iterator->node->error_cost + iterator->total_error_cost;
   uint32_t candidate = candidates->size;
   array_push(candidates, ((ReductionCandidate) {
@@ -518,7 +520,7 @@ static void stack__record_reduction(
       if (error_cost < group->error_cost) {
         group->error_cost = error_cost;
         group->priority = priority;
-      } else if (error_cost == group->error_cost && priority > group->priority) {
+      } else if (error_cost == group->error_cost && ts_rank_better(store, priority, group->priority)) {
         group->priority = priority;
       }
       return;
@@ -618,7 +620,7 @@ static StackSliceArray stack__iter(
 
       if (should_pop) pop_count++;
       if (should_pop && compact) {
-        stack__record_reduction(&winners, &candidates, iterator, &slots);
+        stack__record_reduction(self->subtree_pool->role_store, &winners, &candidates, iterator, &slots);
       } else if (should_pop) {
         SubtreeArray subtrees = iterator->subtrees;
         if (!should_stop) {
@@ -662,11 +664,15 @@ static StackSliceArray stack__iter(
         if (link.subtree.ptr) {
           if (include_subtrees) {
             if (compact) {
-              next_iterator->total_precedence += ts_subtree_dynamic_precedence(link.subtree);
+              next_iterator->total_precedence =
+                ts_rank_add(self->subtree_pool->role_store, next_iterator->total_precedence,
+                            ts_subtree_dynamic_precedence(link.subtree));
               next_iterator->total_error_cost += ts_subtree_error_cost(link.subtree);
             }
             if (compact && (next_iterator->subtree_count > 0 || !ts_subtree_extra(link.subtree))) {
-              next_iterator->precedence += ts_subtree_dynamic_precedence(link.subtree);
+              next_iterator->precedence =
+                ts_rank_add(self->subtree_pool->role_store, next_iterator->precedence,
+                            ts_subtree_dynamic_precedence(link.subtree));
               uint32_t error_cost = ts_subtree_error_cost(link.subtree);
               if (ts_subtree_symbol(link.subtree) == ts_builtin_sym_error_repeat && !ts_subtree_extra(link.subtree)) {
                 uint32_t extent_cost = ts_subtree__error_extent_cost(ts_subtree_size(link.subtree));
@@ -710,10 +716,11 @@ static StackSliceArray stack__iter(
       uint32_t best = UINT32_MAX;
       for (uint32_t i = 0; i < winners.size; i++) {
         ReductionChoice *group = array_get(&winners, i);
-        if (!group->selected && (best == UINT32_MAX ||
-            group->error_cost < array_get(&winners, best)->error_cost ||
-            (group->error_cost == array_get(&winners, best)->error_cost &&
-             group->priority > array_get(&winners, best)->priority))) {
+        if (!group->selected &&
+            (best == UINT32_MAX || group->error_cost < array_get(&winners, best)->error_cost ||
+             (group->error_cost == array_get(&winners, best)->error_cost &&
+              ts_rank_better(self->subtree_pool->role_store, group->priority,
+                             array_get(&winners, best)->priority)))) {
           best = i;
         }
       }
@@ -766,7 +773,7 @@ static SubtreeArray stack__materialize_reduction(
     if (candidate.error_cost != winner.error_cost) {
       replace = candidate.error_cost < winner.error_cost;
     } else if (candidate.precedence != winner.precedence) {
-      replace = candidate.precedence > winner.precedence;
+      replace = ts_rank_better(self->subtree_pool->role_store, candidate.precedence, winner.precedence);
     } else if (candidate.error_cost > 0) {
       replace = true;
     } else if (candidate.length != winner.length) {
@@ -810,12 +817,14 @@ static void stack__clear_pop_all(Stack *self) {
   self->pop_all_started = false;
 }
 
-Stack *wb_ts_stack_new(SubtreePool *subtree_pool) {
+Stack *wb_ts_stack_new(SubtreePool *subtree_pool,void *payload,StackNameRoleJoin join_name_roles) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
   self->subtree_pool = subtree_pool;
-  self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, &self->node_pool);
+  self->name_role_payload=payload;
+  self->join_name_roles=join_name_roles;
+  self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, &self->node_pool, NULL);
   wb_ts_stack_clear(self);
 
   return self;
@@ -869,6 +878,10 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
 
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->after_extra;
+}
+
+uint32_t *wb_ts_stack_name_roles(Stack *stack, StackVersion version) {
+  return &array_get(&stack->heads, version)->name_role_context_id;
 }
 
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version) {
@@ -969,7 +982,8 @@ void wb_ts_stack_push(
   TSStateId state
 ) {
   StackHead *head = array_get(&self->heads, version);
-  StackNode *new_node = stack_node_new(head->node, subtree, state, &self->node_pool);
+  StackNode *new_node =
+    stack_node_new(head->node, subtree, state, &self->node_pool, self->subtree_pool->role_store);
   if (!subtree.ptr) head->node_count_at_last_error = new_node->node_count;
   head->node = new_node;
 }
@@ -1208,7 +1222,7 @@ StackSummary *wb_ts_stack_get_summary(Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->summary;
 }
 
-int wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version) {
+TSRoleRank wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->dynamic_precedence;
 }
 
@@ -1273,10 +1287,79 @@ StackVersion wb_ts_stack_copy_version(Stack *self, StackVersion version) {
   return self->heads.size - 1;
 }
 
+static int stack__compare_completed_links(const SubtreePool *pool, StackLink left, StackLink right) {
+  Subtree a = left.subtree, b = right.subtree;
+  if (left.node != right.node || !a.ptr || !b.ptr || !ts_subtree_child_count(a) || !ts_subtree_child_count(b)) return 0;
+  if (ts_subtree_error_cost(a) || ts_subtree_error_cost(b) || ts_subtree_extra(a) || ts_subtree_extra(b)) return 0;
+  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || ts_subtree_padding(a).bytes != ts_subtree_padding(b).bytes ||
+      ts_subtree_size(a).bytes != ts_subtree_size(b).bytes) return 0;
+  TSRoleRank left_rank = ts_subtree_dynamic_precedence(a), right_rank = ts_subtree_dynamic_precedence(b);
+  if (left_rank == right_rank) return 0;
+  if (ts_rank_better(pool->role_store, right_rank, left_rank)) return 1;
+  return ts_rank_better(pool->role_store, left_rank, right_rank) ? -1 : 0;
+}
+
+static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+  const StackNode *a = left->node, *b = right->node;
+  if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
+      left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
+  if (a->link_count != 1 || b->link_count != 1) return 0;
+  StackLink x = stack_node_links_const(a)[0], y = stack_node_links_const(b)[0];
+  // A merge after shifting the lookahead sees the competing completed constituent one link down.
+  if (x.subtree.ptr && x.subtree.bits == y.subtree.bits && !ts_subtree_child_count(x.subtree)) {
+    a = x.node;
+    b = y.node;
+    if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return 0;
+    x = stack_node_links_const(a)[0];
+    y = stack_node_links_const(b)[0];
+  }
+  return stack__compare_completed_links(stack->subtree_pool, x, y);
+}
+
+static bool stack__same_parse_state(const StackHead *head1, const StackHead *head2) {
+  return
+    head1->status == StackStatusActive &&
+    head2->status == StackStatusActive &&
+    head1->node->state == head2->node->state &&
+    head1->node->after_extra == head2->node->after_extra &&
+    head1->node->position.bytes == head2->node->position.bytes &&
+    head1->node->error_cost == head2->node->error_cost &&
+    head1->scanner_state_id == head2->scanner_state_id &&
+    head1->extra_context_id == head2->extra_context_id;
+}
+
+typedef struct {
+  uint32_t role_context;
+  int preferred;
+} StackMerge;
+
+static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge) {
+  if (!stack__same_parse_state(head1, head2)) return false;
+  *merge = (StackMerge){.role_context = head1->name_role_context_id};
+  if (merge->role_context == head2->name_role_context_id) return true;
+  merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
+  bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
+  return merge->preferred || self->join_name_roles(
+    self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean
+  );
+}
+
+bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
+  StackMerge merge;
+  return stack__prepare_merge(self, array_get(&self->heads, version1), array_get(&self->heads, version2), &merge);
+}
+
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
-  if (!wb_ts_stack_can_merge(self, version1, version2)) return false;
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
+  StackMerge merge;
+  if (!stack__prepare_merge(self, head1, head2, &merge)) return false;
+  if (merge.preferred) {
+    if (merge.preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
+    wb_ts_stack_remove_version(self, version2);
+    return true;
+  }
+  head1->name_role_context_id = merge.role_context;
   stack_node_expand_extra_groups(self, head1->node);
   stack_node_expand_extra_groups(self, head2->node);
   if (!head2->unconfirmed_recovery) head1->unconfirmed_recovery = 0;
@@ -1289,20 +1372,6 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   }
   wb_ts_stack_remove_version(self, version2);
   return true;
-}
-
-bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
-  StackHead *head1 = array_get(&self->heads, version1);
-  StackHead *head2 = array_get(&self->heads, version2);
-  return
-    head1->status == StackStatusActive &&
-    head2->status == StackStatusActive &&
-    head1->node->state == head2->node->state &&
-    head1->node->after_extra == head2->node->after_extra &&
-    head1->node->position.bytes == head2->node->position.bytes &&
-    head1->node->error_cost == head2->node->error_cost &&
-    head1->scanner_state_id == head2->scanner_state_id &&
-    head1->extra_context_id == head2->extra_context_id;
 }
 
 void wb_ts_stack_halt(Stack *self, StackVersion version) {
@@ -1433,15 +1502,9 @@ bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *
         fprintf(f, "label=\"%d\"", node->state);
       }
 
-      fprintf(
-        f,
-        " tooltip=\"position: %u,%u\nnode_count:%u\nerror_cost: %u\ndynamic_precedence: %d\"];\n",
-        node->position.extent.row + 1,
-        node->position.extent.column,
-        node->node_count,
-        node->error_cost,
-        node->dynamic_precedence
-      );
+      fprintf(f, " tooltip=\"position: %u,%u\nnode_count:%u\nerror_cost: %u\ndynamic_precedence: %d\"];\n",
+              node->position.extent.row + 1, node->position.extent.column, node->node_count, node->error_cost,
+              ts_grammar_score(self->subtree_pool->role_store, node->dynamic_precedence));
 
       for (unsigned j = 0; j < node->link_count; j++) {
         StackLink link = links[j];
@@ -1458,11 +1521,9 @@ bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *
           if (quoted) fprintf(f, "'");
           fprintf(f, "\"");
           fprintf(
-            f,
-            "labeltooltip=\"error_cost: %u\ndynamic_precedence: %" PRId32 "\"",
+            f, "labeltooltip=\"error_cost: %u\ndynamic_precedence: %" PRId32 "\"",
             ts_subtree_error_cost(link.subtree),
-            ts_subtree_dynamic_precedence(link.subtree)
-          );
+            ts_grammar_score(self->subtree_pool->role_store, ts_subtree_dynamic_precedence(link.subtree)));
         }
 
         fprintf(f, "];\n");
@@ -1501,7 +1562,8 @@ static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
       const Subtree *children = ts_subtree_children(group);
       wb_ts_subtree_retain(children[0]);
       wb_ts_subtree_retain(children[1]);
-      link->node = stack_node_new(link->node, children[0], node->state, &stack->node_pool);
+      link->node = stack_node_new(link->node, children[0], node->state, &stack->node_pool,
+                                  stack->subtree_pool->role_store);
       link->subtree = children[1];
       wb_ts_subtree_release(stack->subtree_pool, group);
     }

@@ -732,6 +732,30 @@ TSNode wb_ts_node_named_child(TSNode self, uint32_t child_index) {
   return ts_node__child(self, child_index, false);
 }
 
+static int ts_node__direct_field_index(TSNode node, TSFieldId field) {
+  const TSFieldMapEntry *start, *end;
+  ts_language_field_map(node.tree->language, ts_subtree_production_id(ts_node__subtree(node)), &start, &end);
+  int index = -1;
+  for (const TSFieldMapEntry *entry = start; entry != end; entry++) {
+    if (entry->field_id != field || entry->inherited) continue;
+    if (index >= 0 && index != entry->child_index) return -1;
+    index = entry->child_index;
+  }
+  return index;
+}
+
+TSNode wb_ts_node_unique_direct_field(TSNode node, TSFieldId field) {
+  int index = ts_node__direct_field_index(node, field);
+  if (index < 0) return ts_node__null();
+  NodeChildIterator iterator = ts_node_iterate_children(&node);
+  TSNode child;
+  while (ts_node_child_iterator_next(&iterator, &child)) {
+    if (wb_ts_node_is_extra(child) || iterator.structural_child_index - 1 != (uint32_t)index) continue;
+    return child;
+  }
+  return ts_node__null();
+}
+
 TSNode wb_ts_node_child_by_field_id(TSNode self, TSFieldId field_id) {
   typedef struct {
     TSNode parent;

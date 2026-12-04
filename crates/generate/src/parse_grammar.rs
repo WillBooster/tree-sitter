@@ -95,6 +95,8 @@ enum PrecedenceValueJSON {
 
 #[derive(Deserialize)]
 pub struct GrammarJSON {
+    #[serde(default)]
+    name_roles: Option<crate::name_roles::NameRoles>,
     pub name: String,
     #[serde(default)]
     case_insensitive_keywords: bool,
@@ -322,6 +324,7 @@ pub(crate) fn parse_grammar(
 
     let grammar = InputGrammar {
         case_insensitive_keywords: grammar_json.case_insensitive_keywords,
+        name_roles: grammar_json.name_roles,
         pool,
         name,
         variables,

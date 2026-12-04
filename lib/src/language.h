@@ -38,17 +38,30 @@ typedef struct {
 typedef struct {
   uint16_t list_mask;
   uint8_t record_shift;
+  bool extra_returns;
 } ActionLayout;
 
+static inline bool ts_language_uses_block_table(const TSLanguage *language) {
+  return language->abi_version == TS_NAME_ROLES_ABI
+    ? (language->flags & TS_LANGUAGE_FLAG_BLOCK_TABLE) != 0
+    : language->abi_version >= TS_BLOCK_TABLE_ABI;
+}
+
 static inline uint32_t ts_language_action_abi(const TSLanguage *language) {
-  return language->abi_version >= TS_BLOCK_TABLE_ABI ? language->abi_version - 3 : language->abi_version;
+  if (language->abi_version == TS_NAME_ROLES_ABI) {
+    if (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) return TS_EXTRA_RETURN_ABI;
+    return language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS ? TS_WIDE_ACTION_ABI : TS_WIDE_ACTION_ABI-1;
+  }
+  return ts_language_uses_block_table(language) ? language->abi_version-3 : language->abi_version;
 }
 
 static inline ActionLayout ts_language_action_layout(const TSLanguage *language) {
-  bool wide = ts_language_action_abi(language) >= TS_WIDE_ACTION_ABI;
+  uint32_t action_abi = ts_language_action_abi(language);
+  bool wide = action_abi >= TS_WIDE_ACTION_ABI;
   return (ActionLayout){
     .list_mask = wide ? UINT16_MAX : TS_PARSE_TABLE_ACTION_MASK,
     .record_shift = wide ? 4 : 8,
+    .extra_returns = action_abi >= TS_EXTRA_RETURN_ABI,
   };
 }
 
@@ -67,12 +80,12 @@ static inline void ts_language_decode_entry(
   entry->cell = cell;
 }
 
-// Only token reuse reads this, so decoding it on every lookup would cost more than the ABI check here. An entry for
+// Only token reuse reads this, so keep it packed until a cached token asks for it. An entry for
 // a symbol without terminal actions, such as `ts_builtin_sym_error`, has no action list.
-static inline bool ts_table_entry_is_reusable(const TSLanguage *language, const TableEntry *entry) {
-  return ts_language_action_abi(language) >= TS_WIDE_ACTION_ABI
-    ? entry->actions && (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
-    : (entry->cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
+static inline bool ts_table_entry_is_reusable(ActionLayout layout, const TableEntry *entry) {
+  return layout.record_shift == 4
+           ? entry->actions && (*entry->actions & TS_PARSE_ACTION_REUSABLE) != 0
+           : (entry->cell & TS_PARSE_TABLE_REUSABLE_FLAG) != 0;
 }
 
 typedef enum {
@@ -164,6 +177,7 @@ TS_SPEED_INLINE uint16_t ts_language_lookup_small_row(const TSLanguage *self, ui
 }
 
 void wb_ts_language_table_entry(const TSLanguage *self, TSStateId state, TSSymbol symbol, TableEntry *result);
+bool wb_ts_language_name_roles_valid(const TSLanguage *language);
 TSLexerMode wb_ts_language_lex_mode_for_state(const TSLanguage *self, TSStateId state);
 bool wb_ts_language_is_reserved_word(const TSLanguage *self, TSStateId state, TSSymbol symbol);
 TSSymbolMetadata wb_ts_language_symbol_metadata(const TSLanguage *self, TSSymbol symbol);
@@ -258,7 +272,7 @@ static inline uint16_t ts_language_lookup(
 ) {
   if (symbol >= self->token_count) return 0;
   if (state >= self->large_state_count) {
-    if (self->abi_version >= TS_BLOCK_TABLE_ABI) {
+    if (ts_language_uses_block_table(self)) {
       return ts_language_block_lookup(self->small_parse_table + 4, self->token_count, state - self->large_state_count, symbol);
     }
     uint32_t index = self->small_parse_table_map[state - self->large_state_count];
@@ -274,7 +288,7 @@ static inline TSStateId ts_language_lookup_goto(
   TSSymbol symbol
 ) {
   uint32_t nonterm_count = self->symbol_count - self->token_count;
-  if (self->abi_version >= TS_BLOCK_TABLE_ABI) {
+  if (ts_language_uses_block_table(self)) {
     const uint16_t *table = self->small_parse_table + ts_language__small_offset(self->small_parse_table);
     uint16_t target = ts_language_block_lookup(table, nonterm_count, state, symbol - self->token_count);
     return target == UINT16_MAX ? state : target;
@@ -336,7 +350,7 @@ static inline LookaheadIterator ts_language_lookaheads(
   LookaheadIterator result = {
     .language = self,
     .is_small_state = state >= self->large_state_count,
-    .is_block_state = state >= self->large_state_count && self->abi_version >= TS_BLOCK_TABLE_ABI,
+    .is_block_state = state >= self->large_state_count && ts_language_uses_block_table(self),
     .state = state,
     .phase = LookaheadFresh,
     .symbol = UINT16_MAX,
