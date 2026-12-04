@@ -571,7 +571,7 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   TSSymbol raw;
   uint16_t known = name_role_candidate(self, version, parent, &raw, conflict->child_count > 1);
   if (!known || known == use) return;
-  if (conflict->child_count > 1 && !name_role_has_competing_use(self, conflict, raw, known)) return;
+  if (conflict->entry->action_count > 1 && !name_role_has_competing_use(self, conflict, raw, known)) return;
   TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
   parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
 }
