@@ -191,7 +191,7 @@ Subtree wb_ts_subtree_new_missing_leaf(
   Length padding,
   const TSLanguage *language
 );
-void wb_ts_subtree_compact_identifiers(SubtreePool *, MutableSubtree);
+void wb_ts_subtree_compact_identifiers(SubtreePool *, MutableSubtree, const TSLanguage *);
 Subtree wb_ts_subtree_set_identifier_role(SubtreePool *, Subtree, uint16_t);
 MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);

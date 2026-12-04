@@ -11,6 +11,7 @@
 #include "./subtree.h"
 #include "./length.h"
 #include "./language.h"
+#include "./name_role_table.h"
 #include "./error_costs.h"
 #include "./ts_assert.h"
 
@@ -339,12 +340,24 @@ Subtree wb_ts_subtree_set_identifier_role(SubtreePool *pool, Subtree leaf, uint1
   return ts_subtree_from_mut(result);
 }
 
-void wb_ts_subtree_compact_identifiers(SubtreePool *pool, MutableSubtree parent) {
+static bool ts_subtree__literal_use(const TSLanguage *language, TSSymbol raw, TSSymbol alias) {
+  return (language->name_roles[raw] & NameRoleNonIdentifierUse) &&
+         !(language->name_roles[alias ? alias : raw] & NameRoleIdentifier);
+}
+
+void wb_ts_subtree_compact_identifiers(SubtreePool *pool, MutableSubtree parent, const TSLanguage *language) {
+  uint32_t structural_index = 0;
   Subtree *children = ts_subtree_children(parent);
   for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
     Subtree child = children[i];
+    uint32_t index = structural_index;
+    if (!ts_subtree_extra(child)) structural_index++;
     if (ts_subtree_is_inline(child) || child.ptr->child_count || !child.ptr->promoted_identifier ||
         child.ptr->symbol > TS_MAX_INLINE_TREE_SYMBOL) continue;
+    if (!ts_subtree_extra(child)) {
+      TSSymbol alias = ts_language_alias_at(language, parent.ptr->production_id, index);
+      if (ts_subtree__literal_use(language, child.ptr->symbol, alias)) continue;
+    }
     TSSymbolMetadata metadata = {.visible = ts_subtree_visible(child), .named = ts_subtree_named(child)};
     uint64_t flags = (ts_subtree_extra(child) ? SUBTREE_INLINE_EXTRA : 0) |
                      (ts_subtree_missing(child) ? SUBTREE_INLINE_MISSING : 0) |
@@ -538,6 +551,16 @@ static inline void ts_subtree__summarize_error_cost(
   }
 }
 
+static TSRoleRank ts_subtree__child_rank(const ChildSummary *summary, Subtree child) {
+  if (summary->store && ts_subtree_identifier_role(child) && !ts_subtree_extra(child)) {
+    TSSymbol alias = summary->alias_sequence ? summary->alias_sequence[summary->structural_index] : 0;
+    if (ts_subtree__literal_use(summary->language, ts_subtree_symbol(child), alias)) {
+      return wb_ts_rank_save(summary->store, (TSRoleTuple){1, 0});
+    }
+  }
+  return ts_subtree_dynamic_precedence(child);
+}
+
 static void ts_subtree__summarize_heap_child(
   SubtreeHeapData *node,
   const ChildSummary *summary,
@@ -551,7 +574,7 @@ static void ts_subtree__summarize_heap_child(
   uint32_t grandchild_count = data->child_count;
   if (!summary->is_extra_group) {
     node->dynamic_precedence =
-      ts_rank_add(summary->store, node->dynamic_precedence, ts_subtree_dynamic_precedence(child));
+      ts_rank_add(summary->store, node->dynamic_precedence, ts_subtree__child_rank(summary, child));
   }
   node->visible_descendant_count += ts_subtree_visible_descendant_count(child);
   bool extra = ts_subtree_heap_flag(data, SUBTREE_FLAG_EXTRA);
@@ -716,7 +739,7 @@ MutableSubtree wb_ts_subtree_new_node(
   array_delete(children);
   MutableSubtree result = wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
   if (pool->role_store && (symbol == ts_builtin_sym_error || symbol == ts_builtin_sym_error_repeat)) {
-    wb_ts_subtree_compact_identifiers(pool, result);
+    wb_ts_subtree_compact_identifiers(pool, result, language);
   }
   return result;
 }

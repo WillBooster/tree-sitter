@@ -6,10 +6,12 @@ T();
 read T;
 type lower;
 check lower;
+lookup T::member;
 ---
 (document
   (typedef name: (name))
   (call (value_use (name)))
   (call (value_use (name)))
   (typedef name: (name))
-  (invocation (other_use (name))))
+  (invocation (other_use (name)))
+  (qualified_statement (qualified_type (name) (suffix))))
