@@ -170,7 +170,22 @@ pub fn build_tables(
     } else {
         TokenSet::new()
     };
+    let use_reserved_word_fallback = immediate_keywords.is_empty()
+        && !lexical_grammar
+            .variables
+            .iter()
+            .any(|variable| variable.is_nonkeyword)
+        && syntax_grammar
+            .reserved_word_sets
+            .iter()
+            .any(|set| !set.is_empty())
+        && syntax_grammar.word_token.is_some_and(|word| {
+            parse_table.states.iter().all(|state| {
+                state.reserved_words.is_empty() || state.terminal_entries.contains_key(word)
+            })
+        });
     let keyword_constraints = KeywordMergeConstraints {
+        use_reserved_word_fallback,
         always_substituted: always_substituted_keywords,
         substituted_keywords: &keywords,
         context_dependent: unsafe_keyword_pairs
@@ -199,6 +214,7 @@ pub fn build_tables(
         &token_conflict_map,
         &unsafe_keyword_pairs,
         &immediate_keywords,
+        use_reserved_word_fallback,
         str_pool,
     );
     populate_external_lex_states(&mut parse_table, syntax_grammar, lexical_grammar);

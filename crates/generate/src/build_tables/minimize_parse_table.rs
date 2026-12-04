@@ -82,6 +82,7 @@ impl<T> StateLists<T> {
 }
 
 pub(super) struct KeywordMergeConstraints<'a> {
+    pub(super) use_reserved_word_fallback: bool,
     pub(super) always_substituted: TokenSet,
     pub(super) substituted_keywords: &'a TokenSet,
     pub(super) context_dependent: TokenSet,
@@ -188,16 +189,17 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        // The lexer calls retain_keywords_with_conflicting_word only when the state lacks a word entry.
-        let has_contextual_word_modes = minimizer.syntax_grammar.word_token.is_some_and(|word| {
-            states.iter().any(|state| {
-                !state.reserved_words.is_empty() && !state.terminal_entries.contains_key(word)
-            })
-        }) || minimizer
-            .lexical_grammar
-            .variables
-            .iter()
-            .any(|variable| variable.is_nonkeyword);
+        let has_contextual_word_modes = !minimizer.keyword_constraints.use_reserved_word_fallback
+            && (minimizer
+                .syntax_grammar
+                .reserved_word_sets
+                .iter()
+                .any(|set| !set.is_empty())
+                || minimizer
+                    .lexical_grammar
+                    .variables
+                    .iter()
+                    .any(|variable| variable.is_nonkeyword));
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
                 !is_substituted[raw]
