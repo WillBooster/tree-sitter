@@ -448,7 +448,7 @@ pub enum ParseTableBuilderError {
     )]
     AmbiguousScopeOpener { context: String, other: String },
     #[error(
-        "Nonterminal extra `{0}` cannot select a scope context at its opening token. Choose a distinct opening token and close the scope on the extra rule."
+        "Nonterminal extra `{0}` cannot select a scope context at its opening token. Put the scope on ordinary grammar syntax, or remove its scope declaration to keep this rule as an extra."
     )]
     ExtraScopeContext(String),
     #[error("State count `{0}` exceeds the max value {max}.", max=u16::MAX)]
