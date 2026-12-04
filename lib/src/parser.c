@@ -138,6 +138,7 @@ typedef struct NameRolesWorkspace {
   NameMapPool maps;
   ScannerStateTable ranks;
   ScannerStateTable occurrences;
+  uint32_t observed_roles;
   IdentifierBytes name_bytes;
   struct {
     uint32_t start, size, key;
@@ -1533,7 +1534,8 @@ static void ts_parser__log_tree_rank(TSParser *self, Subtree selected, Subtree a
           TREE_NAME(selected), winner.cost, TREE_NAME(alternative), other.cost);
       return;
     }
-    if (name_map_match_balance(&store->maps, winner.observations, other.observations) > 0) {
+    if (name_map_match_balance(&store->maps, winner.observations, store->observed_roles) >
+        name_map_match_balance(&store->maps, other.observations, store->observed_roles)) {
       LOG("select_matching_identifier symbol:%s, over_symbol:%s", TREE_NAME(selected), TREE_NAME(alternative));
       return;
     }
@@ -1645,7 +1647,8 @@ TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
 TS_NOINLINE bool wb_ts_rank_better_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   if (left.cost != right.cost) return left.cost < right.cost;
-  int64_t balance = name_map_match_balance(&store->maps, left.observations, right.observations);
+  int64_t balance = name_map_match_balance(&store->maps, left.observations, store->observed_roles) -
+                    name_map_match_balance(&store->maps, right.observations, store->observed_roles);
   return balance ? balance > 0 : left.score > right.score;
 }
 
@@ -3138,6 +3141,7 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     self->name_roles->maps.memo_count = 0;
     scanner_state_table_reset(&self->name_roles->ranks);
     scanner_state_table_reset(&self->name_roles->occurrences);
+    self->name_roles->observed_roles = 0;
     memset(self->name_roles->name_keys, 0, sizeof(self->name_roles->name_keys));
   }
 }

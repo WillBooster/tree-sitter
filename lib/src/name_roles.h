@@ -527,6 +527,16 @@ static uint32_t name_role_candidate_spelling(TSParser *self, StackVersion versio
   return 0;
 }
 
+static uint32_t name_role_observe(TSParser *self, uint32_t byte, uint32_t key, uint16_t known, uint16_t use) {
+  uint32_t identity[] = {byte, key, known};
+  uint32_t occurrence = scanner_state_table_intern(&self->name_roles->occurrences, (const char *)identity, sizeof(identity));
+  NameRolesWorkspace *workspace = self->name_roles;
+  uint32_t observation = known == use ? NameUseMatch : NameUseMismatch;
+  uint32_t observed = name_map_get(&workspace->maps, workspace->observed_roles, occurrence);
+  workspace->observed_roles = name_map_put(&workspace->maps, workspace->observed_roles, occurrence, observed | observation);
+  return name_map_leaf(&workspace->maps, occurrence, observation);
+}
+
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
                                                      MutableSubtree parent, const TableEntry *entry) {
   uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
@@ -538,9 +548,7 @@ static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersio
   NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
   uint16_t known = name_map_get(&self->name_roles->maps, scope.names, key);
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return;
-  uint32_t identity[] = {byte, key, known};
-  uint32_t occurrence = scanner_state_table_intern(&self->name_roles->occurrences, (const char *)identity, sizeof(identity));
-  TSRoleTuple rank = {.observations = name_map_leaf(&self->name_roles->maps, occurrence, known == use)};
+  TSRoleTuple rank = {.observations = name_role_observe(self, byte, key, known, use)};
   if (known != use) {
     for (uint32_t i = 0; i < entry->action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);

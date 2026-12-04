@@ -184,14 +184,16 @@ static void name_map_memo_reserve(NameMapPool *pool) {
   array_delete(&old);
 }
 
-// Patricia paths have at most one fork per bit of an occurrence key.
+enum { NameUseMatch = 1, NameUseMismatch = 2, NameUseContested = NameUseMatch | NameUseMismatch };
+
+// Each unchanged pair of Patricia subtrees has the same contribution for every later rank.
 static int64_t name_map_match_balance(NameMapPool *pool, uint32_t a, uint32_t b) {
-  if (a == b || !a || !b) return 0;
+  if (!a || !b) return 0;
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   if (name_map_disjoint(&x, &y)) return 0;
   if (x.bit > y.bit) return name_map_match_balance(pool, x.child[(y.prefix & x.bit) != 0], b);
   if (y.bit > x.bit) return name_map_match_balance(pool, a, y.child[(x.prefix & y.bit) != 0]);
-  if (!x.bit) return (int64_t)x.child[0] - y.child[0];
+  if (!x.bit) return y.child[0] == NameUseContested ? (x.child[0] == NameUseMatch ? 1 : -1) : 0;
   name_map_memo_reserve(pool);
   NameMapMergeMemo *entry = name_map_memo_slot(pool, a, b, NameMapMatchBalance);
   if (entry->a) return (int64_t)entry->result - INT32_MAX;
