@@ -190,7 +190,9 @@ export class Parser {
    *
    * If the language was not successfully assigned, an error will be thrown.
    * This happens if the language was generated with an incompatible
-   * version of the Tree-sitter CLI. Check the language's version using
+   * version of the Tree-sitter CLI or has incompatible name-role tables.
+   * Regenerate the grammar with the CLI from the runtime's release and
+   * rebuild its Wasm file. Check the language's version using
    * {@link Language#abiVersion}; this library accepts versions from
    * {@link MIN_COMPATIBLE_VERSION} to {@link LANGUAGE_VERSION}.
    */

@@ -233,7 +233,9 @@ impl Language {
         Self(unsafe { builder.into_raw()().cast() })
     }
 
-    /// Check whether this language can be assigned to a parser.
+    /// Check whether this language has a supported ABI and a lexer available
+    /// in this instance. [`Parser::set_language`] validates generated name-role
+    /// tables during assignment.
     ///
     /// When Tree-sitter is compiled to WebAssembly, languages obtained from a
     /// syntax tree can be used for parsing only within the same WebAssembly
@@ -458,11 +460,10 @@ impl Parser {
 
     /// Set the language that the parser should use for parsing.
     ///
-    /// Returns a Result indicating whether or not the language was successfully
-    /// assigned. Assignment fails if the language cannot be used for parsing,
-    /// or if it was generated with an incompatible version of the Tree-sitter
-    /// CLI. Check this using [`Language::is_parseable`] and
-    /// [`Language::abi_version`].
+    /// The language must pass [`Language::is_parseable`]. Assignment also validates
+    /// generated name-role tables and starts the store for a Wasm language.
+    /// If a generated table is incompatible, regenerate the grammar with the CLI
+    /// from the runtime's release and rebuild its native library or Wasm file.
     #[doc(alias = "ts_parser_set_language")]
     pub fn set_language(&mut self, language: &Language) -> Result<(), LanguageError> {
         let version = language.abi_version();
