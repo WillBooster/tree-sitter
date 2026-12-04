@@ -803,6 +803,7 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
     for (uint32_t i = ts_subtree_child_count(left); i > 0; i--) {
       Subtree left_child = ts_subtree_children(left)[i - 1];
       Subtree right_child = ts_subtree_children(right)[i - 1];
+      if (left_child.bits == right_child.bits) continue;
       array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left_child));
       array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right_child));
     }
