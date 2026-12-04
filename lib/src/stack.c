@@ -350,7 +350,12 @@ static bool stack_node__try_merge_link(
 ) {
   if (!stack__subtree_is_equivalent(existing_link->subtree, link.subtree)) return false;
   bool same_predecessor = existing_link->node == link.node;
-  if (!same_predecessor && !stack_node__can_merge_predecessors(existing_link->node, link.node)) {
+  if (!same_predecessor && (
+    !stack_node__can_merge_predecessors(existing_link->node, link.node) ||
+    (subtree_pool->role_store && link.subtree.ptr &&
+     ts_rank_tuple(subtree_pool->role_store, ts_subtree_dynamic_precedence(link.subtree)).cost !=
+     ts_rank_tuple(subtree_pool->role_store, ts_subtree_dynamic_precedence(existing_link->subtree)).cost)
+  )) {
     return false;
   }
 
@@ -1295,7 +1300,8 @@ static int stack__compare_completed_links(const SubtreePool *pool, StackLink lef
   if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || ts_subtree_padding(a).bytes != ts_subtree_padding(b).bytes ||
       ts_subtree_size(a).bytes != ts_subtree_size(b).bytes) return 0;
   TSRoleRank left_rank = ts_subtree_dynamic_precedence(a), right_rank = ts_subtree_dynamic_precedence(b);
-  if (left_rank == right_rank) return 0;
+  if (left_rank == right_rank || ts_rank_tuple(pool->role_store, left_rank).cost !=
+      ts_rank_tuple(pool->role_store, right_rank).cost) return 0;
   if (ts_rank_better(pool->role_store, right_rank, left_rank)) return 1;
   return ts_rank_better(pool->role_store, left_rank, right_rank) ? -1 : 0;
 }
@@ -1339,12 +1345,11 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (!stack__same_parse_state(head1, head2)) return false;
   *merge = (StackMerge){.role_context = head1->name_role_context_id};
   if (merge->role_context == head2->name_role_context_id) return true;
-  bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
-  if (!self->join_name_roles(
-    self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean ? mode : StackRoleJoinRecovery
-  )) return false;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
-  return true;
+  bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
+  return merge->preferred || self->join_name_roles(
+    self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean ? mode : StackRoleJoinRecovery
+  );
 }
 
 bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {

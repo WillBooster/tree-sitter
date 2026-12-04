@@ -1728,7 +1728,7 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
                                                     action.production_id, self->language);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, rank);
-  if (role_conflict) ts_name_roles_rank_reduction(self, version, parent, role_conflict);
+  if (role_conflict && self->finished_tree.ptr) ts_name_roles_rank_reduction(self, version, parent, role_conflict);
   ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra, true);
   return true;
 }
