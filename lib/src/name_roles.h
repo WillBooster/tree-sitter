@@ -567,7 +567,7 @@ static bool name_role_mismatch_applies(TSParser *self, const NameRoleConflict *c
     if (role == known) return true;
     has_other_identifier_role = true;
   }
-  return !has_known_role && (conflict->child_count == 1 || has_other_identifier_role);
+  return has_other_identifier_role || (conflict->child_count == 1 && !has_known_role);
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
