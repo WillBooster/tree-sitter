@@ -1345,11 +1345,12 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (!stack__same_parse_state(head1, head2)) return false;
   *merge = (StackMerge){.role_context = head1->name_role_context_id};
   if (merge->role_context == head2->name_role_context_id) return true;
-  merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
-  return merge->preferred || self->join_name_roles(
+  if (!self->join_name_roles(
     self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean ? mode : StackRoleJoinRecovery
-  );
+  )) return false;
+  merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
+  return true;
 }
 
 bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
