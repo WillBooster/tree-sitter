@@ -1766,6 +1766,13 @@ static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, S
   return true;
 }
 
+static bool ts_parser__merge_into_earlier_version(TSParser *self, StackVersion version, StackVersion excluded) {
+  for (StackVersion i = 0; i < version; i++) {
+    if (i != excluded && wb_ts_stack_merge(self->stack, i, version)) return true;
+  }
+  return false;
+}
+
 static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
                                       ReductionContext context, const NameRoleConflict *ranking) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
@@ -1789,21 +1796,18 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
     ts_parser__push_reduced_node(self, slice_version, action.symbol, parent, action.is_extra, context != ReductionWithoutLookahead);
 
-    StackVersion j = 0;
-    for (; j < slice_version; j++) {
-      if (j != version && wb_ts_stack_merge(self->stack, j, slice_version)) break;
-    }
-    if (j < slice_version) {
+    if (ts_parser__merge_into_earlier_version(self, slice_version, version)) {
       removed_version_count++;
-    } else if (slice_version > version_limit && !wb_ts_stack_is_first_viable_version_in_state(self->stack, slice_version)) {
-      if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
-        version_limit++;
-      } else {
-        ts_parser__log_version_limit(self, "reduce", slice_version, true);
-        wb_ts_stack_remove_version(self->stack, slice_version);
-        removed_version_count++;
-      }
+      continue;
     }
+    if (slice_version <= version_limit || wb_ts_stack_is_first_viable_version_in_state(self->stack, slice_version)) continue;
+    if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
+      version_limit++;
+      continue;
+    }
+    ts_parser__log_version_limit(self, "reduce", slice_version, true);
+    wb_ts_stack_remove_version(self->stack, slice_version);
+    removed_version_count++;
   }
 
   return wb_ts_stack_version_count(self->stack) > initial_version_count
@@ -2844,8 +2848,6 @@ reduced:
   }
 }
 
-static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version);
-
 static bool ts_parser__compact_binding_versions(TSParser *self) {
   StackVersion count = wb_ts_stack_version_count(self->stack);
   if (count <= MAX_VERSION_COUNT || !self->tree_pool.role_store) return false;
@@ -2891,7 +2893,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     // it with the others. Otherwise, whether it survives would depend on the
     // versions compared first, since merging changes their node counts. After
     // this, no pair compared below can be merged.
-    if (ts_parser__merge_condense_version(self, i)) {
+    if (ts_parser__merge_into_earlier_version(self, i, STACK_VERSION_NONE)) {
       made_changes = true;
       i--;
       continue;
@@ -2989,13 +2991,6 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   return min_error_cost;
-}
-
-static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version) {
-  for (StackVersion j = 0; j < version; j++) {
-    if (wb_ts_stack_merge(self->stack, j, version)) return true;
-  }
-  return false;
 }
 
 static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {

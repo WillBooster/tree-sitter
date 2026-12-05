@@ -9,7 +9,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 
-#define MAX_LINK_COUNT 8
+#define BASE_LINK_COUNT 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
 #define MAX_NODE_POOL_SIZE 256
@@ -303,6 +303,26 @@ static bool stack_node__try_merge_link(
 );
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right);
 
+static bool stack_node_append_link(StackNode *node, StackLink link) {
+  unsigned count = node->link_count;
+  StackLink *links = stack_node_links(node);
+  if (count >= BASE_LINK_COUNT) {
+    if (count >= MAX_ITERATOR_COUNT) return false;
+    for (unsigned i = 0; i < count; i++) {
+      if (links[i].node->state == link.node->state) return false;
+    }
+    if ((count & (count - 1)) == 0) {
+      links = node->overflow_links = ts_realloc(links, 2 * count * sizeof(StackLink));
+    }
+  } else if (count == 1) {
+    links = ts_malloc(BASE_LINK_COUNT * sizeof(StackLink));
+    links[0] = node->inline_link;
+    node->overflow_links = links;
+  }
+  links[node->link_count++] = link;
+  return true;
+}
+
 static void stack_node_add_link(
   Stack *stack,
   StackNode *self,
@@ -317,21 +337,11 @@ static void stack_node_add_link(
     if (stack_node__try_merge_link(stack, self, &links[i], link, subtree_pool)) return;
   }
 
-  if (self->link_count == MAX_LINK_COUNT) return;
-
+  if (!stack_node_append_link(self, link)) return;
   stack_node_retain(link.node);
   unsigned node_count = link.node->node_count;
   TSRoleRank dynamic_precedence = link.node->dynamic_precedence;
   stack__invalidate_extra_chains(stack, self);
-  if (self->link_count == 1) {
-    StackLink *overflow = ts_malloc(MAX_LINK_COUNT * sizeof(StackLink));
-    overflow[0] = self->inline_link;
-    self->overflow_links = overflow;
-    links = overflow;
-  }
-  unsigned index = self->link_count++;
-  links[index] = link;
-
   if (link.subtree.ptr) {
     wb_ts_subtree_retain(link.subtree);
     node_count += stack__subtree_node_count(link.subtree);
