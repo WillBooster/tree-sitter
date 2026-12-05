@@ -7,6 +7,10 @@ use serde::Deserialize;
 pub struct NameRoles {
     pub(crate) identifiers: Vec<String>,
     uses: BTreeMap<String, SymbolNames>,
+    #[serde(default)]
+    file_roles: BTreeSet<String>,
+    #[serde(default)]
+    pub(crate) required_uses: BTreeSet<String>,
     bindings: Vec<Binding>,
     #[serde(default)]
     scopes: Vec<Scope>,
@@ -21,6 +25,8 @@ struct Binding {
     next_scope: Option<String>,
     #[serde(default)]
     only_when_bound: bool,
+    #[serde(default)]
+    file_scope: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -183,10 +189,47 @@ impl NameRoles {
             compiler.emit_scope_handoff(scope, word(i + 1)?)?;
         }
         compiler.assigned.clear();
-        for binding in &self.bindings {
-            compiler.add_binding(binding)?;
-        }
+        self.compile_bindings(&mut compiler)?;
+        self.compile_use_flags(&mut compiler)?;
         compiler.finish()
+    }
+
+    fn compile_bindings(&self, compiler: &mut ProfileCompiler) -> Result<(), String> {
+        for binding in &self.bindings {
+            let file_role = binding
+                .role
+                .as_ref()
+                .is_some_and(|role| self.file_roles.contains(role));
+            if binding.file_scope && binding.role.is_some() && !file_role {
+                return Err("fileScope binding requires a file role".into());
+            }
+            compiler.add_binding(binding, file_role || binding.file_scope)?;
+        }
+        Ok(())
+    }
+
+    fn compile_use_flags(&self, compiler: &mut ProfileCompiler) -> Result<(), String> {
+        for role in &self.file_roles {
+            if !self.uses.contains_key(role) {
+                return Err(format!("unknown file role '{role}'"));
+            }
+        }
+        let mut remaining = self.required_uses.clone();
+        for (role, rules) in &self.uses {
+            for rule in rules.names().iter().collect::<BTreeSet<_>>() {
+                let flags = u16::from(self.file_roles.contains(role))
+                    | (u16::from(remaining.remove(rule)) << 1);
+                if flags != 0 {
+                    for id in compiler.rule_ids(rule)?.to_vec() {
+                        compiler.events[id].splice(..0, [12, flags]);
+                    }
+                }
+            }
+        }
+        if let Some(rule) = remaining.first() {
+            return Err(format!("required use '{rule}' has no name role"));
+        }
+        Ok(())
     }
 }
 
@@ -360,7 +403,10 @@ impl<'a> ProfileCompiler<'a> {
         Ok(())
     }
 
-    fn add_binding(&mut self, binding: &Binding) -> Result<(), String> {
+    fn add_binding(&mut self, binding: &Binding, file_scope: bool) -> Result<(), String> {
+        if file_scope && binding.next_scope.is_some() {
+            return Err("a file role cannot target a local scope".into());
+        }
         let role = binding
             .role
             .as_deref()
@@ -380,7 +426,12 @@ impl<'a> ProfileCompiler<'a> {
         }
         let next = self.destination(binding.next_scope.as_deref())?;
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
-        let op = [7, role, next, self.field_selector(&binding.field)?];
+        let op = [
+            if file_scope { 11 } else { 7 },
+            role,
+            next,
+            self.field_selector(&binding.field)?,
+        ];
         self.emit_rules(std::slice::from_ref(&binding.rule), &op)
     }
 
@@ -438,7 +489,7 @@ impl<'a> ProfileCompiler<'a> {
     fn assign(&mut self, id: usize, name: &str, op: &[u16]) -> Result<(), String> {
         if !self.assigned.insert(id) {
             let event = match op[0] {
-                7 => "name bindings",
+                7 | 11 => "name bindings",
                 9 | 10 => "parameter handoffs",
                 _ => "structural scope events",
             };

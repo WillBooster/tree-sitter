@@ -451,6 +451,12 @@ static const uint16_t *ts_name_roles_after_contexts(const TSLanguage *language, 
   return list;
 }
 
+static bool ts_name_roles_bind_valid(const TSLanguage *language, const uint16_t *op) {
+  uint16_t field = op[3] & NameRoleValueMask;
+  return field && field <= language->field_count && (*op != NameRoleFileBind || !op[2]);
+}
+
+// code-gauge-allow functionNcss -- every validated instruction advances the same bounded program cursor
 // code-gauge-allow functionCognitiveComplexity -- each generated instruction validates its required operands before the shared decoder advances
 static bool ts_name_roles_check_instruction(const TSLanguage *language, const uint16_t **cursor,
                                            const uint16_t *end) {
@@ -461,11 +467,14 @@ static bool ts_name_roles_check_instruction(const TSLanguage *language, const ui
     *cursor = ts_name_roles_after_contexts(language, op + 4, end);
     return *cursor != NULL;
   }
-  if (*op == NameRoleBind) {
-    if (remaining < 4) return false;
-    uint16_t field = op[3] & NameRoleValueMask;
-    if (!field || field > language->field_count) return false;
+  if (*op == NameRoleBind || *op == NameRoleFileBind) {
+    if (remaining < 4 || !ts_name_roles_bind_valid(language, op)) return false;
     *cursor = op + 4;
+    return true;
+  }
+  if (*op == NameRoleUse) {
+    if (remaining < 2 || !op[1] || (op[1] & ~(NameRoleUseFile | NameRoleUseRequired))) return false;
+    *cursor = op + 2;
     return true;
   }
   if (*op == NameRoleCaptureScope || *op == NameRolePublishScope) {

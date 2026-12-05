@@ -118,6 +118,8 @@ typedef struct {
   uint32_t transferred_names;
   uint32_t joined_names;
   uint32_t joined_invalidated;
+  uint32_t file_names;
+  uint32_t joined_file_names;
   uint32_t captures;
   uint16_t scope;
   uint16_t collect_locals;
@@ -127,7 +129,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 68, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 76, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -1740,7 +1742,9 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
                                                     action.production_id, self->language);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
-  if (role_conflict && self->finished_tree.ptr) ts_name_roles_rank_reduction(self, version, parent, role_conflict);
+  if (role_conflict && (self->finished_tree.ptr || name_role_use_flags(self->language, action.symbol))) {
+    ts_name_roles_rank_reduction(self, version, parent, role_conflict);
+  }
   ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra, true);
   return true;
 }
