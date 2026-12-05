@@ -3363,12 +3363,18 @@ TSTree *wb_ts_parser_parse(
 
   uint32_t position = 0, last_position = 0, version_count = 0;
   do {
+    StackVersion starting_version_count = wb_ts_stack_version_count(self->stack);
     for (
       StackVersion version = 0;
       version_count = wb_ts_stack_version_count(self->stack),
       version < version_count;
       version++
     ) {
+      // A newly shifted fork at the frontier has already consumed its token for
+      // this pass. Advancing it again can branch through nested extras before
+      // the older versions reach condensation.
+      if (version >= starting_version_count && last_position &&
+          wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
       while (wb_ts_stack_is_active(self->stack, version)) {
         LOG(
           "process version:%u, version_count:%u, state:%d, row:%u, col:%u",

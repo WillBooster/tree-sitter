@@ -3505,45 +3505,57 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         "item".into(),
         serde_json::json!({"type": "CHOICE", "members": alternatives}),
     );
-    ordered_rules.insert(
-        "comment".into(),
-        serde_json::json!({"type": "SEQ", "members": [
-            {"type": "STRING", "value": "/*"},
-            {"type": "CHOICE", "members": [
-                {"type": "PATTERN", "value": "[a-z]+"}, {"type": "SYMBOL", "name": "comment"}
-            ]},
-            {"type": "STRING", "value": "*/"}
-        ]}),
-    );
-    ordered_rules.insert(
-        "annotation".into(),
-        serde_json::json!({"type": "SEQ", "members": [
-            {"type": "SYMBOL", "name": "comment"}, {"type": "STRING", "value": "!"}
-        ]}),
-    );
     ordered_rules.extend(rules);
-    let mut grammar = serde_json::json!({
-        "extras": [{"type": "SYMBOL", "name": "comment"}],
-        "conflicts": [conflict],
-        "rules": ordered_rules
+    let value_roles = serde_json::json!({
+        "identifiers": ["prefix0"], "uses": {"value": "prefix0"}, "bindings": []
     });
-    for (grammar_name, name_roles) in [
-        ("ambiguous_prefixes", serde_json::Value::Null),
-        (
-            "ambiguous_prefixes_with_roles",
-            serde_json::json!({
-                "identifiers": ["prefix0"], "uses": {"value": "prefix0"}, "bindings": []
-            }),
-        ),
+    for (grammar_name, name_roles, eof_sensitive) in [
+        ("ambiguous_prefixes", serde_json::Value::Null, false),
+        ("ambiguous_prefixes_with_roles", value_roles.clone(), false),
+        ("ambiguous_prefixes_with_eof", value_roles, true),
     ] {
-        grammar["name"] = grammar_name.into();
-        grammar["name_roles"] = name_roles;
+        let mut close = serde_json::json!({"type": "STRING", "value": "*/"});
+        let mut annotation_end = serde_json::json!({"type": "STRING", "value": "!"});
+        if eof_sensitive {
+            close = serde_json::json!({"type": "CHOICE", "members": [
+                close,
+                {"type": "PREC", "value": 1, "content": {"type": "SEQ", "members": [
+                    {"type": "ALIAS", "value": "eof_close", "named": true, "content": close},
+                    {"type": "EOF"}
+                ]}}
+            ]});
+            annotation_end = serde_json::json!({"type": "CHOICE", "members": [
+                annotation_end, {"type": "EOF"}
+            ]});
+        }
+        ordered_rules.insert(
+            "comment".into(),
+            serde_json::json!({"type": "SEQ", "members": [
+                {"type": "STRING", "value": "/*"},
+                {"type": "CHOICE", "members": [
+                    {"type": "PATTERN", "value": "[a-z]+"}, {"type": "SYMBOL", "name": "comment"}
+                ]}, close
+            ]}),
+        );
+        ordered_rules.insert(
+            "annotation".into(),
+            serde_json::json!({"type": "SEQ", "members": [
+                {"type": "SYMBOL", "name": "comment"}, annotation_end
+            ]}),
+        );
+        let grammar = serde_json::json!({
+            "name": grammar_name,
+            "name_roles": name_roles,
+            "extras": [{"type": "SYMBOL", "name": "comment"}],
+            "conflicts": [conflict],
+            "rules": ordered_rules
+        });
         let (name, code) = generate_parser(&grammar.to_string()).unwrap();
         let mut parser = Parser::new();
         parser
             .set_language(&get_test_language(&name, &code, None))
             .unwrap();
-        let depth = 12;
+        let depth = 64;
         let nested_comment = format!("{}text{}", "/*".repeat(depth), "*/".repeat(depth));
         let nested_source = format!("/*start*/!ab{nested_comment}c4;");
         let nested_tree = parser.parse(nested_source).unwrap();
