@@ -1616,13 +1616,11 @@ static uint32_t stack__seed_budget_environments(Stack *self, unsigned limit) {
   uint32_t best = 0;
   // These histories already qualify by rank. Spend the separate allowance on
   // environments those histories do not represent.
-  bool ranked_are_distinct = true;
   for (unsigned i = 0; i < limit; i++) {
-    if (array_get(&self->budget_candidates, i)->depth) ranked_are_distinct = false;
     best = stack__most_distinct_environment(self, array_get(&self->budget_candidates, i)->context);
     if (best == UINT32_MAX) break;
   }
-  return ranked_are_distinct ? UINT32_MAX : best;
+  return best;
 }
 
 enum { BudgetUnseen, BudgetDiscard, BudgetKeep };

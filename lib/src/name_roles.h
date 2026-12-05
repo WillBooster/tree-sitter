@@ -110,25 +110,25 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   array_clear(&workspace->scope_join_path);
   uint32_t depth = NAME_SCOPE_EQUAL_DEPTH;
   while (a != b) {
+    NameScope x = name_scope_load(parser, a), y = name_scope_load(parser, b);
+    bool same_visible = name_map_equal(&workspace->maps, x.names, y.names);
+    bool same_entered = same_visible;
+    if (x.pending || y.pending) {
+      uint32_t entered_x = name_scope_entered_names(&workspace->maps, x.names, x.pending);
+      uint32_t entered_y = name_scope_entered_names(&workspace->maps, y.names, y.pending);
+      same_entered = name_map_equal(&workspace->maps, entered_x, entered_y);
+      if (same_entered && same_visible && x.pending_scope != y.pending_scope &&
+          !name_map_equal(&workspace->maps, x.names, entered_x)) same_entered = false;
+    }
+    if (!name_map_equal(&workspace->maps, x.invalidated, y.invalidated)) same_entered = same_visible = false;
+    if (!same_entered || !same_visible) {
+      depth = same_entered || same_visible ? 1 : 0;
+      break;
+    }
     uint32_t index = name_scope_pair_index(workspace, a, b, ScopePairSharedDepth);
     uint32_t cached = *array_get(&workspace->pair_results, index);
     if (cached != UINT32_MAX) {
       depth = cached;
-      break;
-    }
-    NameScope x = name_scope_load(parser, a), y = name_scope_load(parser, b);
-    uint32_t entered_x = name_scope_entered_names(&workspace->maps, x.names, x.pending);
-    uint32_t entered_y = name_scope_entered_names(&workspace->maps, y.names, y.pending);
-    bool same_entered = name_map_equal(&workspace->maps, entered_x, entered_y);
-    bool same_visible = name_map_equal(&workspace->maps, x.names, y.names);
-    if (!name_map_equal(&workspace->maps, x.invalidated, y.invalidated)) same_entered = same_visible = false;
-    if (!same_entered || !same_visible) {
-      depth = same_entered || same_visible ? 1 : 0;
-      *array_get(&workspace->pair_results, index) = depth;
-      break;
-    }
-    if (x.pending_scope != y.pending_scope && !name_map_equal(&workspace->maps, x.names, entered_x)) {
-      *array_get(&workspace->pair_results, index) = depth = 1;
       break;
     }
     array_push(&workspace->scope_join_path, ((ScopeJoinStep){a, b, index}));
@@ -179,21 +179,25 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
       parent = a;
       break;
     }
-    uint32_t index = name_scope_pair_index(workspace, a, b, mode);
-    uint32_t cached = *array_get(&workspace->pair_results, index);
-    if (cached != UINT32_MAX) {
-      parent = cached;
-      break;
-    }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
       x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
       !name_map_equal(&workspace->maps, x.transferred_names, y.transferred_names) ||
       (x.pending_scope && !name_map_equal(&workspace->maps, x.pending, y.pending))
     );
-    bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
-    if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
-      parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
+    if (require_same_scopes && (x.scope != y.scope || different_handoff || x.opening_byte != y.opening_byte ||
+        (mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y)))) {
+      parent = NAME_SCOPE_INCOMPATIBLE;
+      break;
+    }
+    uint32_t index = name_scope_pair_index(workspace, a, b, mode);
+    uint32_t cached = *array_get(&workspace->pair_results, index);
+    if (cached != UINT32_MAX) {
+      parent = cached;
+      break;
+    }
+    if (x.scope != y.scope) {
+      parent = name_scope_save(self, (NameScope){
         .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
       });
       *array_get(&workspace->pair_results, index) = parent;
