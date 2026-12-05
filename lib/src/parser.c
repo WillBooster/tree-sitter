@@ -3128,7 +3128,7 @@ TSParser *wb_ts_parser_new(void) {
   array_init(&self->reduce_actions);
   array_reserve(&self->reduce_actions, 4);
   self->tree_pool = wb_ts_subtree_pool_new(32);
-  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture, name_scope_same_environment);
+  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture, name_scope_shared_depth);
   self->scanner_states.seed = scanner_state_mix64(
     (uint64_t)(uintptr_t)self ^ UINT64_C(0x736f6d6570736575)
   );
