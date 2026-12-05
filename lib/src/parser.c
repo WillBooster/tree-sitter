@@ -162,6 +162,7 @@ struct TSParser {
   SubtreeArray trailing_extras;
   SubtreeArray trailing_extras2;
   SubtreeArray scratch_trees;
+  StackBudgetChoices budget_choices;
   TokenCache token_cache;
   struct {
     uint32_t byte;
@@ -1781,7 +1782,7 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
       continue;
     }
     if (slice_version <= version_limit || wb_ts_stack_is_first_viable_version_in_state(
-      self->stack, slice_version, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW
+      self->stack, slice_version, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, NULL
     )) continue;
     if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
       version_limit++;
@@ -2914,9 +2915,11 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     }
   }
 
+  // Descending removal leaves indices of all still-unexamined heads stable.
+  array_clear(&self->budget_choices);
   for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > MAX_VERSION_COUNT;) {
     if (wb_ts_stack_is_first_viable_version_in_state(
-      self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW
+      self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, &self->budget_choices
     )) continue;
     ts_parser__log_version_limit(self, "condense", i, true);
     wb_ts_stack_remove_version(self->stack, i);
@@ -3164,6 +3167,7 @@ void wb_ts_parser_delete(TSParser *self) {
   array_delete(&self->trailing_extras);
   array_delete(&self->trailing_extras2);
   array_delete(&self->scratch_trees);
+  array_delete(&self->budget_choices);
   ts_free(self->table_cache.slots);
   ts_free(self);
 }

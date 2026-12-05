@@ -1612,7 +1612,27 @@ static uint32_t stack__most_distinct_environment(Stack *self, uint32_t selected)
   return best;
 }
 
-static bool stack__new_budget_environment(Stack *self, StackVersion version, unsigned limit) {
+static uint32_t stack__seed_budget_environments(Stack *self, unsigned limit) {
+  uint32_t best = 0;
+  // These histories already qualify by rank. Spend the separate allowance on
+  // environments those histories do not represent.
+  bool ranked_are_distinct = true;
+  for (unsigned i = 0; i < limit; i++) {
+    if (array_get(&self->budget_candidates, i)->depth) ranked_are_distinct = false;
+    best = stack__most_distinct_environment(self, array_get(&self->budget_candidates, i)->context);
+    if (best == UINT32_MAX) break;
+  }
+  return ranked_are_distinct ? UINT32_MAX : best;
+}
+
+enum { BudgetUnseen, BudgetDiscard, BudgetKeep };
+
+static bool stack__new_budget_environment(Stack *self, StackVersion version, unsigned limit, StackBudgetChoices *choices) {
+  if (choices) {
+    if (!choices->size) array_grow_by(choices, self->heads.size);
+    uint8_t choice = *array_get(choices, version);
+    if (choice != BudgetUnseen) return choice == BudgetKeep;
+  }
   const StackHead *head = array_get(&self->heads, version);
   array_clear(&self->budget_candidates);
   for (StackVersion i = 0; i < self->heads.size; i++) {
@@ -1620,24 +1640,21 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, uns
     if (other->node->state != head->node->state || other->node->error_cost > head->node->error_cost ||
         !stack__is_viable_budget_head(other) || !stack__same_lexical_context(head, other)) continue;
     array_push(&self->budget_candidates, ((BudgetCandidate){i, other->name_role_context_id, 0}));
+    if (choices) *array_get(choices, i) = BudgetDiscard;
   }
-  uint32_t best = 0;
-  // These histories already qualify by rank. Spend the separate allowance on
-  // environments those histories do not represent.
-  for (unsigned i = 0; i < limit; i++) {
-    best = stack__most_distinct_environment(self, array_get(&self->budget_candidates, i)->context);
-    if (best == UINT32_MAX) return false;
-  }
-  for (unsigned n = 0; n < limit; n++) {
+  uint32_t best = stack__seed_budget_environments(self, limit);
+  for (unsigned n = 0; n < limit && best != UINT32_MAX; n++) {
     BudgetCandidate winner = *array_get(&self->budget_candidates, best);
-    if (winner.version == version) return true;
+    if (choices) *array_get(choices, winner.version) = BudgetKeep;
+    else if (winner.version == version) return true;
     best = stack__most_distinct_environment(self, winner.context);
-    if (best == UINT32_MAX) break;
   }
-  return false;
+  return choices && *array_get(choices, version) == BudgetKeep;
 }
 
-bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version, unsigned role_limit) {
+bool wb_ts_stack_is_first_viable_version_in_state(
+  Stack *self, StackVersion version, unsigned role_limit, StackBudgetChoices *choices
+) {
   const StackHead *head = array_get(&self->heads, version);
   if (!stack__is_viable_budget_head(head)) return false;
   bool retain_role_histories = stack__is_clean_budget_head(head);
@@ -1653,7 +1670,7 @@ bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion vers
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
-  return earlier_in_lexical_context < role_limit || stack__new_budget_environment(self, version, role_limit);
+  return earlier_in_lexical_context < role_limit || stack__new_budget_environment(self, version, role_limit, choices);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live
