@@ -52,7 +52,10 @@ package = "wasmtime-c-api-impl"
 version = "51.0.0"
 
 [build-dependencies]
-bindgen = { default-features = false, features = [ "logging", "runtime" ], optional = true, version = "0.73.0" }
+bindgen = { default-features = false, features = [
+  "logging",
+  "runtime",
+], optional = true, version = "0.73.0" }
 cc.workspace = true
 
 [lib]
