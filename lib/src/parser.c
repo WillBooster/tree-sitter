@@ -2862,16 +2862,10 @@ static bool ts_parser__merge_condense_version(TSParser *self, StackVersion versi
 static bool ts_parser__compact_binding_versions(TSParser *self) {
   StackVersion count = wb_ts_stack_version_count(self->stack);
   if (count <= MAX_VERSION_COUNT || !self->tree_pool.role_store) return false;
-  for (StackVersion i = 1; i < wb_ts_stack_version_count(self->stack); i++) {
-    if (ts_parser__merge_condense_version(self, i)) {
-      if (wb_ts_stack_version_count(self->stack) <= MAX_VERSION_COUNT) return true;
-      i--;
-    }
-  }
   while (wb_ts_stack_version_count(self->stack) > MAX_VERSION_COUNT) {
     StackVersion discarded;
     if (!wb_ts_stack_merge_binding_alternatives(self->stack, &discarded)) break;
-    ts_parser__log_version_limit(self, "condense", discarded, true);
+    ts_parser__log_version_limit(self, "condense", discarded, discarded != STACK_VERSION_NONE);
   }
   return wb_ts_stack_version_count(self->stack) < count;
 }
