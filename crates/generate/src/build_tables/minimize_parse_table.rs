@@ -137,10 +137,7 @@ struct ConflictBits {
     /// The lexer matches any other reserved token directly.
     keywords: Vec<u64>,
     word: Option<usize>,
-    /// Per state: whether its lexer reads the word token, for the word token itself or for
-    /// a keyword that it replaces
-    states_lexing_word: Vec<bool>,
-    states_with_fallback_exclusions: Vec<bool>,
+    check_implicit_word_conflicts: Vec<bool>,
     states_with_context_dependent_keywords: Vec<bool>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
@@ -192,17 +189,16 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        let has_contextual_word_modes = minimizer.keyword_constraints.fallback_exclusions.is_none()
-            && (minimizer
-                .syntax_grammar
-                .reserved_word_sets
+        let has_contextual_word_modes = minimizer
+            .syntax_grammar
+            .reserved_word_sets
+            .iter()
+            .any(|set| !set.is_empty())
+            || minimizer
+                .lexical_grammar
+                .variables
                 .iter()
-                .any(|set| !set.is_empty())
-                || minimizer
-                    .lexical_grammar
-                    .variables
-                    .iter()
-                    .any(|variable| variable.is_nonkeyword));
+                .any(|variable| variable.is_nonkeyword);
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
                 !is_substituted[raw]
@@ -284,23 +280,20 @@ impl ConflictBits {
             reserved_rows,
             keywords,
             word,
-            states_with_fallback_exclusions: states
+            check_implicit_word_conflicts: states
                 .iter()
                 .map(|state| {
-                    minimizer
-                        .keyword_constraints
-                        .fallback_exclusions
-                        .is_some_and(|excluded| {
-                            state
-                                .terminal_entries
-                                .keys()
-                                .any(|token| excluded.contains(*token))
-                        })
+                    !minimizer.lexes_word(state)
+                        && minimizer
+                            .keyword_constraints
+                            .fallback_exclusions
+                            .is_none_or(|excluded| {
+                                state
+                                    .terminal_entries
+                                    .keys()
+                                    .any(|token| excluded.contains(*token))
+                            })
                 })
-                .collect(),
-            states_lexing_word: states
-                .iter()
-                .map(|state| minimizer.lexes_word(state))
                 .collect(),
             states_with_context_dependent_keywords: minimizer
                 .parse_table
@@ -1431,11 +1424,10 @@ impl Minimizer<'_> {
     ) -> Option<Conflict> {
         let (new_token, new_actions) = new_entry;
         let symbol = new_token.symbol(self.indexer);
-        if bits.states_with_fallback_exclusions[right_state.id as usize]
-            || bits
-                .blocked_raw_imports
-                .get(right_state.id as usize)
-                .is_some_and(|tokens| tokens.contains(symbol))
+        if bits
+            .blocked_raw_imports
+            .get(right_state.id as usize)
+            .is_some_and(|tokens| tokens.contains(symbol))
             || self
                 .keyword_constraints
                 .fallback_exclusions
@@ -1469,10 +1461,12 @@ impl Minimizer<'_> {
             return Some(Conflict::InternalExternalToken);
         }
 
-        // A reserved token is already in the state's lexer, unless it's a keyword whose lexing
-        // depends on the state's entries.
+        // With the reserved-word fallback, a state that reserves any keyword
+        // explicitly accepts the word token. It already classifies its complete
+        // text as that keyword, even if another state needs the raw spelling.
         if right_state.reserved_words.contains(symbol)
-            && !self.keyword_constraints.context_dependent.contains(symbol)
+            && (self.keyword_constraints.fallback_exclusions.is_some()
+                || !self.keyword_constraints.context_dependent.contains(symbol))
         {
             return None;
         }
@@ -1487,10 +1481,12 @@ impl Minimizer<'_> {
         let row = bits.get_conflict_row(new_token_index);
         let right_terminal_bits = bits.get_state_row(right_state.id as usize);
         let implicit_word_row = bits.get_implicit_word_row(new_token_index);
-        // A keyword brings the word token into the state's lexer unless it already reads it.
-        let implicit_word = new_token_is_terminal
-            && word.is_some()
-            && !bits.states_lexing_word[right_state.id as usize];
+        // An excluded raw token stays in every merged member because it cannot be
+        // imported. Keep the ordinary implicit-word conflicts in those states.
+        // The fallback covers the other states' punctuation.
+        let implicit_word = bits.check_implicit_word_conflicts[right_state.id as usize]
+            && new_token_is_terminal
+            && word.is_some();
         let word_mask = if implicit_word { u64::MAX } else { 0 };
         for (w, ((&candidate, &mode_conflict), &present)) in row
             .iter()
@@ -1600,35 +1596,34 @@ impl Minimizer<'_> {
     fn remove_unused_states(&mut self) {
         let mut state_usage_map = vec![false; self.parse_table.states.len()];
 
-        state_usage_map[0] = true;
-        state_usage_map[1] = true;
-
-        for state in &self.parse_table.states {
-            for referenced_state in state.referenced_states(&self.parse_table.action_lists, true) {
-                state_usage_map[referenced_state as usize] = true;
+        state_usage_map[..2].fill(true);
+        let mut pending = vec![0, 1];
+        while let Some(id) = pending.pop() {
+            for next in
+                self.parse_table.states[id].referenced_states(&self.parse_table.action_lists, true)
+            {
+                if !mem::replace(&mut state_usage_map[next as usize], true) {
+                    pending.push(next as usize);
+                }
             }
         }
-        let mut removed_predecessor_count = 0;
-        let mut state_replacement_map = vec![0; self.parse_table.states.len()];
-        for state_id in 0..self.parse_table.states.len() {
-            state_replacement_map[state_id] = (state_id - removed_predecessor_count) as u32;
-            if !state_usage_map[state_id] {
-                removed_predecessor_count += 1;
+        let mut next_id = 0;
+        let state_replacement_map: Vec<_> = state_usage_map
+            .iter()
+            .map(|&used| {
+                let id = next_id;
+                next_id += u32::from(used);
+                id
+            })
+            .collect();
+        let mut usage = state_usage_map.into_iter();
+        self.parse_table.states.retain_mut(|state| {
+            let keep = usage.next().unwrap();
+            if keep {
+                state.update_nonterminal_references(|id, _| state_replacement_map[id as usize]);
             }
-        }
-        let mut state_id = 0;
-        let mut original_state_id = 0;
-        while state_id < self.parse_table.states.len() {
-            if state_usage_map[original_state_id] {
-                self.parse_table.states[state_id].update_nonterminal_references(
-                    |other_state_id, _| state_replacement_map[other_state_id as usize],
-                );
-                state_id += 1;
-            } else {
-                self.parse_table.states.remove(state_id);
-            }
-            original_state_id += 1;
-        }
+            keep
+        });
         self.parse_table
             .remap_terminal_references(|state_id| state_replacement_map[state_id as usize]);
     }
