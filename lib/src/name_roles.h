@@ -96,6 +96,8 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
   array_clear(&self->name_roles->scope_join_path);
   uint32_t parent;
   NameRolesWorkspace *workspace = self->name_roles;
+  if (require_same_scopes && !name_map_equal(&workspace->maps, name_scope_load(self, a).captures,
+                                            name_scope_load(self, b).captures)) return false;
   // Recovery can repeatedly join the same unequal ancestor pair while moving through unmatched delimiters.
   for (;;) {
     if (a == b) {
@@ -116,8 +118,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
-      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
-      !name_map_equal(&workspace->maps, x.captures, y.captures)
+      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope
     );
     bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
     if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
