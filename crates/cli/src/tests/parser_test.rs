@@ -3476,7 +3476,7 @@ fn test_parsing_simple_string() {
 }
 
 #[test]
-fn test_parsing_reports_version_budget_when_valid_alternatives_are_lost() {
+fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
     let mut rules = serde_json::Map::new();
     let mut alternatives = Vec::new();
     let mut conflict = Vec::new();
@@ -3493,7 +3493,6 @@ fn test_parsing_reports_version_budget_when_valid_alternatives_are_lost() {
             {"type": "STRING", "value": format!("c{i}")}
         ]}));
     }
-    alternatives.push(serde_json::json!({"type": "STRING", "value": "x"}));
     rules.insert(
         "source_file".into(),
         serde_json::json!({"type": "CHOICE", "members": alternatives}),
@@ -3512,24 +3511,14 @@ fn test_parsing_reports_version_budget_when_valid_alternatives_are_lost() {
     parser
         .set_language(&get_test_language(&name, &code, None))
         .unwrap();
-    let (sender, receiver) = mpsc::channel();
-    parser.set_logger(Some(Box::new(move |kind, message| {
-        if kind == LogType::Parse && message.starts_with("version_limit ") {
-            sender.send(message.to_owned()).unwrap();
-        }
-    })));
-    assert!(!parser.parse("x").unwrap().root_node().has_error());
-    assert!(receiver.try_iter().next().is_none());
     for i in 0..12 {
         let source = format!("abc{i}");
         let tree = parser.parse(&source).unwrap();
-        let limit_count = receiver.try_iter().count();
-        if tree.root_node().has_error() {
-            assert!(
-                limit_count > 0,
-                "valid input {source:?} failed without a budget diagnostic"
-            );
-        }
+        assert_eq!(
+            tree.root_node().to_sexp(),
+            format!("(source_file (prefix{i}))"),
+            "{source}"
+        );
     }
 }
 

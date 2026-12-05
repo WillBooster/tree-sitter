@@ -1505,6 +1505,16 @@ static bool stack__is_clean_budget_head(const StackHead *head) {
     !head->unconfirmed_recovery && !head->has_unconfirmed_missing_token;
 }
 
+bool wb_ts_stack_is_first_clean_version_in_state(Stack *self, StackVersion version) {
+  const StackHead *head = array_get(&self->heads, version);
+  if (!stack__is_clean_budget_head(head)) return false;
+  for (StackVersion i = 0; i < version; i++) {
+    const StackHead *other = array_get(&self->heads, i);
+    if (other->node->state == head->node->state && stack__is_clean_budget_head(other)) return false;
+  }
+  return true;
+}
+
 // code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live
 StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current) {
   if (!self->subtree_pool->role_store) return STACK_VERSION_NONE;
