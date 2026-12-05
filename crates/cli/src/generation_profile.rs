@@ -123,7 +123,7 @@ pub fn record_profile(
             .iter()
             .map(|(&(a, b), &count)| (a, b, count))
             .collect(),
-        max_dense_states: state_count.min(128),
+        max_dense_states: state_count.min(32),
     };
     drop(counters);
     Ok(profile)
