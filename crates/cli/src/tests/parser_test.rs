@@ -3476,11 +3476,11 @@ fn test_parsing_simple_string() {
 }
 
 #[test]
-fn test_parsing_reports_version_budget_when_valid_alternatives_are_lost() {
+fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
     let mut rules = serde_json::Map::new();
     let mut alternatives = Vec::new();
     let mut conflict = Vec::new();
-    for i in 0..12 {
+    for i in 0..66 {
         let name = format!("prefix{i}");
         rules.insert(
             name.clone(),
@@ -3490,45 +3490,105 @@ fn test_parsing_reports_version_budget_when_valid_alternatives_are_lost() {
         alternatives.push(serde_json::json!({"type": "SEQ", "members": [
             {"type": "SYMBOL", "name": name},
             {"type": "STRING", "value": "b"},
-            {"type": "STRING", "value": format!("c{i}")}
+            {"type": "STRING", "value": format!("c{i}")},
+            {"type": "STRING", "value": ";"}
         ]}));
     }
-    alternatives.push(serde_json::json!({"type": "STRING", "value": "x"}));
-    rules.insert(
+    let mut ordered_rules = serde_json::Map::new();
+    ordered_rules.insert(
         "source_file".into(),
+        serde_json::json!({"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+            {"type": "SYMBOL", "name": "item"}, {"type": "SYMBOL", "name": "annotation"}
+        ]}}),
+    );
+    ordered_rules.insert(
+        "item".into(),
         serde_json::json!({"type": "CHOICE", "members": alternatives}),
     );
-    let mut ordered_rules = serde_json::Map::new();
-    ordered_rules.insert("source_file".into(), rules.remove("source_file").unwrap());
     ordered_rules.extend(rules);
-    let grammar = serde_json::json!({
-        "name": "parse_budget_diagnostics",
-        "extras": [],
-        "conflicts": [conflict],
-        "rules": ordered_rules
+    let value_roles = serde_json::json!({
+        "identifiers": ["prefix0"], "uses": {"value": "prefix0"}, "bindings": []
     });
-    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
-    let mut parser = Parser::new();
-    parser
-        .set_language(&get_test_language(&name, &code, None))
-        .unwrap();
-    let (sender, receiver) = mpsc::channel();
-    parser.set_logger(Some(Box::new(move |kind, message| {
-        if kind == LogType::Parse && message.starts_with("version_limit ") {
-            sender.send(message.to_owned()).unwrap();
+    for (grammar_name, name_roles, eof_sensitive) in [
+        ("ambiguous_prefixes", serde_json::Value::Null, false),
+        ("ambiguous_prefixes_with_roles", value_roles.clone(), false),
+        ("ambiguous_prefixes_with_eof", value_roles, true),
+    ] {
+        let mut close = serde_json::json!({"type": "STRING", "value": "*/"});
+        let mut annotation_end = serde_json::json!({"type": "STRING", "value": "!"});
+        if eof_sensitive {
+            close = serde_json::json!({"type": "CHOICE", "members": [
+                close,
+                {"type": "PREC", "value": 1, "content": {"type": "SEQ", "members": [
+                    {"type": "ALIAS", "value": "eof_close", "named": true, "content": close},
+                    {"type": "EOF"}
+                ]}}
+            ]});
+            annotation_end = serde_json::json!({"type": "CHOICE", "members": [
+                annotation_end, {"type": "EOF"}
+            ]});
         }
-    })));
-    assert!(!parser.parse("x").unwrap().root_node().has_error());
-    assert!(receiver.try_iter().next().is_none());
-    for i in 0..12 {
-        let source = format!("abc{i}");
-        let tree = parser.parse(&source).unwrap();
-        let limit_count = receiver.try_iter().count();
-        if tree.root_node().has_error() {
-            assert!(
-                limit_count > 0,
-                "valid input {source:?} failed without a budget diagnostic"
-            );
+        ordered_rules.insert(
+            "comment".into(),
+            serde_json::json!({"type": "SEQ", "members": [
+                {"type": "STRING", "value": "/*"},
+                {"type": "CHOICE", "members": [
+                    {"type": "PATTERN", "value": "[a-z]+"}, {"type": "SYMBOL", "name": "comment"}
+                ]}, close
+            ]}),
+        );
+        ordered_rules.insert(
+            "annotation".into(),
+            serde_json::json!({"type": "SEQ", "members": [
+                {"type": "SYMBOL", "name": "comment"}, annotation_end
+            ]}),
+        );
+        let grammar = serde_json::json!({
+            "name": grammar_name,
+            "name_roles": name_roles,
+            "extras": [{"type": "SYMBOL", "name": "comment"}],
+            "conflicts": [conflict],
+            "rules": ordered_rules
+        });
+        let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+        let mut parser = Parser::new();
+        parser
+            .set_language(&get_test_language(&name, &code, None))
+            .unwrap();
+        let depth = 64;
+        let nested_comment = format!("{}text{}", "/*".repeat(depth), "*/".repeat(depth));
+        let nested_source = format!("/*start*/!ab{nested_comment}c4;");
+        let nested_tree = parser.parse(nested_source).unwrap();
+        assert!(!nested_tree.root_node().has_error());
+        assert!(nested_tree.root_node().to_sexp().contains("(prefix4)"));
+        let malformed = format!("ab{nested_comment}c;");
+        assert!(parser.parse(malformed).unwrap().root_node().has_error());
+        for i in 0..66 {
+            for (prefix, expected_prefix, extra, expected_extra) in [
+                ("", "", "", ""),
+                ("b", " (ERROR)", "", ""),
+                ("", "", "/*text*/", " (comment)"),
+                (
+                    "",
+                    "",
+                    "/*/*/*inner*/word/*/*another*/*/*/*/",
+                    " (comment (comment (comment) (comment (comment))))",
+                ),
+                (
+                    "/*start*/!",
+                    " (annotation (comment))",
+                    "/*text*/",
+                    " (comment)",
+                ),
+            ] {
+                let source = format!("{prefix}ab{extra}c{i};");
+                let tree = parser.parse(&source).unwrap();
+                assert_eq!(
+                    tree.root_node().to_sexp(),
+                    format!("(source_file{expected_prefix} (item (prefix{i}){expected_extra}))"),
+                    "{source}"
+                );
+            }
         }
     }
 }

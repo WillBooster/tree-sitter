@@ -1611,30 +1611,6 @@ static bool ts_parser__select_children(
 
 #include "./name_roles.h"
 
-typedef struct {
-  uint32_t parent;
-  uint32_t caller;
-} ExtraContext;
-
-// Intern nested caller states with the immutable scanner snapshots so GLR versions
-// with the same enclosing lexical context keep a common identity.
-static void ts_parser__enter_extra(TSParser *self, StackVersion version, TSStateId caller) {
-  ExtraContext context = {wb_ts_stack_extra_context(self->stack, version), caller};
-  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, sizeof(context));
-  wb_ts_stack_set_extra_context(self->stack, version, id);
-}
-
-static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
-  ExtraContext context = {0};
-  if (id) {
-    uint32_t size;
-    const char *bytes = scanner_state_table_get(&self->scanner_states, id, &size);
-    ts_assert(size == sizeof(context));
-    memcpy(&context, bytes, sizeof(context));
-  }
-  return context;
-}
-
 TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank) {
   TSRoleTuple tuple;
   uint32_t size;
@@ -1671,6 +1647,13 @@ TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a
   return wb_ts_rank_save(store, sum);
 }
 
+static bool ts_parser__merge_into_earlier_version(TSParser *self, StackVersion version, StackVersion excluded) {
+  for (StackVersion i = 0; i < version; i++) {
+    if (i != excluded && wb_ts_stack_merge(self->stack, i, version)) return true;
+  }
+  return false;
+}
+
 static void ts_parser__shift(
   TSParser *self,
   StackVersion version,
@@ -1689,12 +1672,15 @@ static void ts_parser__shift(
     LOG("shift state:%u, from_state:%u", next_state, state);
   }
 
+  StackVersion source = version;
   if (fork) {
     version = wb_ts_stack_copy_version(self->stack, version);
     wb_ts_stack_record_ambiguous_extra(self->stack);
     wb_ts_subtree_retain(lookahead);
   }
-  if (action & TS_PARSE_ACTION_EXTRA_START) ts_parser__enter_extra(self, version, state);
+  if (action & TS_PARSE_ACTION_EXTRA_START) {
+    wb_ts_stack_set_extra_context(self->stack, version, self->table_cache.layout.extra_returns ? (uint32_t)state + 1 : 1);
+  }
   ts_assert(
     ts_subtree_child_count(lookahead) == 0 ||
     (ts_subtree_child_count(lookahead) == 1 &&
@@ -1717,12 +1703,10 @@ static void ts_parser__shift(
       self->stack, version, ts_subtree_scanner_state_id(subtree_to_push)
     );
   }
+  if (fork) ts_parser__merge_into_earlier_version(self, version, source);
 }
 
 TS_SPEED_INLINE void ts_parser__confirm_incorporated_recovery(TSParser *self, StackVersion version, const SubtreeArray *children, bool normal_reduction);
-static uint32_t ts_parser__discard_overflow_slices(
-  TSParser *self, const StackSliceArray *pop, uint32_t index, StackVersion slice_version
-);
 static MutableSubtree ts_parser__build_slice_parent(
   TSParser *self, const StackSliceArray *pop, uint32_t *index,
   StackVersion slice_version, TSSymbol symbol, uint16_t production_id, const NameRoleConflict *role_conflict
@@ -1785,15 +1769,6 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
   for (uint32_t i = 0; i < pop.size; i++) {
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
-    if ((uint64_t)slice_version > version_limit) {
-      if (!ts_parser__make_reduction_room(self, initial_version_count, version)) {
-        i = ts_parser__discard_overflow_slices(self, &pop, i, slice_version);
-        removed_version_count++;
-        continue;
-      }
-      version_limit++;
-    }
-
     MutableSubtree parent = ts_parser__build_slice_parent(
       self, &pop, &i, slice_version, action.symbol, action.production_id, ranking
     );
@@ -1801,37 +1776,23 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
     ts_parser__push_reduced_node(self, slice_version, action.symbol, parent, action.is_extra, context != ReductionWithoutLookahead);
 
-    for (StackVersion j = 0; j < slice_version; j++) {
-      if (j != version && wb_ts_stack_merge(self->stack, j, slice_version)) {
-        removed_version_count++;
-        break;
-      }
+    if (ts_parser__merge_into_earlier_version(self, slice_version, version)) {
+      removed_version_count++;
+      continue;
     }
+    if (slice_version <= version_limit || wb_ts_stack_is_first_viable_version_in_state(self->stack, slice_version)) continue;
+    if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
+      version_limit++;
+      continue;
+    }
+    ts_parser__log_version_limit(self, "reduce", slice_version, true);
+    wb_ts_stack_remove_version(self->stack, slice_version);
+    removed_version_count++;
   }
 
   return wb_ts_stack_version_count(self->stack) > initial_version_count
     ? initial_version_count
     : STACK_VERSION_NONE;
-}
-
-static uint32_t ts_parser__discard_overflow_slices(
-  TSParser *self,
-  const StackSliceArray *pop,
-  uint32_t index,
-  StackVersion slice_version
-) {
-  StackSlice slice = *array_get(pop, index);
-  ts_parser__log_version_limit(self, "reduce", slice_version, true);
-  wb_ts_stack_remove_version(self->stack, slice_version);
-  wb_ts_subtree_array_delete(&self->tree_pool, &slice.subtrees);
-  while (index + 1 < pop->size) {
-    LOG("aborting reduce with too many versions")
-    StackSlice next_slice = *array_get(pop, index + 1);
-    if (next_slice.version != slice.version) break;
-    wb_ts_subtree_array_delete(&self->tree_pool, &next_slice.subtrees);
-    index++;
-  }
-  return index;
 }
 
 // code-gauge-allow functionParameterCount -- each candidate needs the stack route, reduction production and competing roles associated with this action
@@ -1898,8 +1859,7 @@ TS_SPEED_INLINE void ts_parser__push_reduced_node(
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = state;
   if (is_extra) {
-    uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
-    if (id) wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
+    wb_ts_stack_leave_extra(self->stack, slice_version);
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   } else {
     next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
@@ -2676,7 +2636,7 @@ static void ts_parser__cache_extra_lookahead(
 static TS_NOINLINE bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersion version, TSStateId eof_lex_state) {
   Length position = wb_ts_stack_position(self->stack, version);
   uint32_t context_id = wb_ts_stack_extra_context(self->stack, version);
-  TSStateId caller = (TSStateId)ts_parser__extra_context(self, context_id).caller;
+  TSStateId caller = context_id ? (TSStateId)(context_id - 1) : 0;
   uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
   if (!self->extra_eof.valid || self->extra_eof.byte != position.bytes ||
       self->extra_eof.context_id != context_id || self->extra_eof.scanner_state_id != scanner_state_id) {
@@ -2867,8 +2827,6 @@ reduced:
   }
 }
 
-static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version);
-
 static bool ts_parser__compact_binding_versions(TSParser *self) {
   StackVersion count = wb_ts_stack_version_count(self->stack);
   if (count <= MAX_VERSION_COUNT || !self->tree_pool.role_store) return false;
@@ -2914,7 +2872,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     // it with the others. Otherwise, whether it survives would depend on the
     // versions compared first, since merging changes their node counts. After
     // this, no pair compared below can be merged.
-    if (ts_parser__merge_condense_version(self, i)) {
+    if (ts_parser__merge_into_earlier_version(self, i, STACK_VERSION_NONE)) {
       made_changes = true;
       i--;
       continue;
@@ -2954,11 +2912,10 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     }
   }
 
-  // Enforce a hard upper bound on the number of stack versions by
-  // discarding the least promising versions.
-  while (wb_ts_stack_version_count(self->stack) > MAX_VERSION_COUNT) {
-    ts_parser__log_version_limit(self, "condense", MAX_VERSION_COUNT, true);
-    wb_ts_stack_remove_version(self->stack, MAX_VERSION_COUNT);
+  for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > MAX_VERSION_COUNT;) {
+    if (wb_ts_stack_is_first_viable_version_in_state(self->stack, i)) continue;
+    ts_parser__log_version_limit(self, "condense", i, true);
+    wb_ts_stack_remove_version(self->stack, i);
     made_changes = true;
   }
 
@@ -3013,13 +2970,6 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   return min_error_cost;
-}
-
-static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version) {
-  for (StackVersion j = 0; j < version; j++) {
-    if (wb_ts_stack_merge(self->stack, j, version)) return true;
-  }
-  return false;
 }
 
 static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {
@@ -3257,6 +3207,7 @@ bool wb_ts_parser_set_language(TSParser *self, const TSLanguage *language) {
   }
 
   self->language = wb_ts_language_copy(language);
+  wb_ts_stack_set_state_count(self->stack, language ? language->state_count : 0);
   ts_parser__configure_name_roles(self,language);
   if (language) self->table_cache.layout = ts_language_action_layout(language);
   return true;
@@ -3412,12 +3363,18 @@ TSTree *wb_ts_parser_parse(
 
   uint32_t position = 0, last_position = 0, version_count = 0;
   do {
+    StackVersion starting_version_count = wb_ts_stack_version_count(self->stack);
     for (
       StackVersion version = 0;
       version_count = wb_ts_stack_version_count(self->stack),
       version < version_count;
       version++
     ) {
+      // A newly shifted fork at the frontier has already consumed its token for
+      // this pass. Advancing it again can branch through nested extras before
+      // the older versions reach condensation.
+      if (version >= starting_version_count && last_position &&
+          wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
       while (wb_ts_stack_is_active(self->stack, version)) {
         LOG(
           "process version:%u, version_count:%u, state:%d, row:%u, col:%u",

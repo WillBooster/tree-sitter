@@ -52,6 +52,7 @@ bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
 uint32_t *wb_ts_stack_name_roles(Stack *, StackVersion);
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version);
+void wb_ts_stack_leave_extra(Stack *self, StackVersion version);
 void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context);
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version);
@@ -160,6 +161,7 @@ unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version);
 // Merge the given two stack versions if possible, returning true
 // if they were successfully merged and false otherwise.
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2);
+bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion);
 StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current);
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded);
 
@@ -188,6 +190,7 @@ StackVersion wb_ts_stack_copy_version(Stack *self, StackVersion version);
 void wb_ts_stack_remove_version(Stack *self, StackVersion version);
 
 void wb_ts_stack_clear(Stack *self);
+void wb_ts_stack_set_state_count(Stack *self, uint32_t state_count);
 
 bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *f);
 
