@@ -105,7 +105,7 @@
     "@types/node": "26.6.6",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "@willbooster/tree-sitter-typescript": "34.0.3",
+    "@willbooster/tree-sitter-typescript": "45.1.0",
     "dts-buddy": "0.8.3",
     "esbuild": "0.28.2",
     "eslint": "^10.9.0",
