@@ -3569,6 +3569,12 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
                 ("b", " (ERROR)", "", ""),
                 ("", "", "/*text*/", " (comment)"),
                 (
+                    "",
+                    "",
+                    "/*/*/*inner*/word/*/*another*/*/*/*/",
+                    " (comment (comment (comment) (comment (comment))))",
+                ),
+                (
                     "/*start*/!",
                     " (annotation (comment))",
                     "/*text*/",

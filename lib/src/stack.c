@@ -315,12 +315,17 @@ static bool stack_node__try_merge_link(
 );
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right);
 
+static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
+  return left->state == right->state && left->extra_context_id == right->extra_context_id &&
+    left->after_extra == right->after_extra;
+}
+
 static bool stack_node_append_link(StackNode *node, StackLink link) {
   unsigned count = stack_node_link_count(node);
   StackLink *links = stack_node_links(node);
   if (count >= BASE_LINK_COUNT) {
     for (unsigned i = 0; i < count; i++) {
-      if (links[i].node->state == link.node->state) return false;
+      if (stack_node_same_continuation(links[i].node, link.node)) return false;
     }
     if ((count & (count - 1)) == 0) {
       links = node->overflow.links = ts_realloc(links, 2 * count * sizeof(StackLink));
@@ -416,8 +421,7 @@ static bool stack_node__try_merge_link(
 }
 
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right) {
-  return left->state == right->state &&
-    left->after_extra == right->after_extra && left->extra_context_id == right->extra_context_id &&
+  return stack_node_same_continuation(left, right) &&
     left->position.bytes == right->position.bytes &&
     left->error_cost == right->error_cost;
 }
@@ -585,24 +589,31 @@ static bool stack__prefer_reduction(TSNameRoleStore *store, const ReductionChoic
     (candidate->error_cost == other->error_cost && ts_rank_better(store, candidate->priority, other->priority));
 }
 
-static void stack__select_distinct_states(ReductionChoices *choices, TSNameRoleStore *store) {
-  ReductionSlots states = array_new();
+static void stack__select_distinct_continuations(ReductionChoices *choices, TSNameRoleStore *store, ReductionSlots slots) {
+  ts_assert(slots.size > choices->size);
+  memset(slots.contents, 0, slots.size * sizeof(*slots.contents));
   for (uint32_t i = 0; i < choices->size; i++) {
     ReductionChoice *choice = array_get(choices, i);
-    uint32_t state = choice->node->state;
-    if (state == ERROR_STATE) continue;
-    if (state >= states.size) array_grow_by(&states, state + 1 - states.size);
-    uint32_t *slot = array_get(&states, state);
+    const StackNode *node = choice->node;
+    if (node->state == ERROR_STATE) continue;
+    uint32_t hash = (node->extra_context_id * 2654435761u + node->state) * 2u + node->after_extra;
+    uint32_t index = hash & (slots.size - 1);
+    while (*array_get(&slots, index)) {
+      ReductionChoice *best = array_get(choices, *array_get(&slots, index) - 1);
+      if (stack_node_same_continuation(node, best->node)) break;
+      index = (index + 1) & (slots.size - 1);
+    }
+    uint32_t *slot = array_get(&slots, index);
     if (!*slot || stack__prefer_reduction(store, choice, array_get(choices, *slot - 1))) *slot = i + 1;
   }
-  for (uint32_t i = 0; i < states.size; i++) {
-    uint32_t slot = *array_get(&states, i);
+  for (uint32_t i = 0; i < slots.size; i++) {
+    uint32_t slot = *array_get(&slots, i);
     if (slot) array_get(choices, slot - 1)->selected = true;
   }
-  array_delete(&states);
 }
 
-static bool stack__select_reductions(ReductionChoices *winners, uint32_t max_reductions, TSNameRoleStore *store) {
+static bool stack__select_reductions(ReductionChoices *winners, uint32_t max_reductions,
+                                     TSNameRoleStore *store, ReductionSlots slots) {
   if (winners->size <= max_reductions) return false;
   for (uint32_t selected = 0; selected < max_reductions; selected++) {
     uint32_t best = UINT32_MAX;
@@ -614,7 +625,7 @@ static bool stack__select_reductions(ReductionChoices *winners, uint32_t max_red
     }
     array_get(winners, best)->selected = true;
   }
-  stack__select_distinct_states(winners, store);
+  stack__select_distinct_continuations(winners, store, slots);
   uint32_t retained = 0;
   for (uint32_t i = 0; i < winners->size; i++) {
     if (array_get(winners, i)->selected) {
@@ -627,10 +638,10 @@ static bool stack__select_reductions(ReductionChoices *winners, uint32_t max_red
   return truncated;
 }
 
-static bool stack__needs_iterator(const Stack *self, TSStateId state) {
-  if (self->iterators.size - MAX_ITERATOR_COUNT >= self->state_count || state == ERROR_STATE) return false;
+static bool stack__needs_iterator(const Stack *self, const StackNode *node) {
+  if (self->iterators.size - MAX_ITERATOR_COUNT >= self->state_count || node->state == ERROR_STATE) return false;
   for (uint32_t i = 0; i < self->iterators.size; i++) {
-    if (array_get(&self->iterators, i)->node->state == state) return false;
+    if (stack_node_same_continuation(array_get(&self->iterators, i)->node, node)) return false;
   }
   return true;
 }
@@ -746,7 +757,7 @@ static StackSliceArray stack__iter(
           next_iterator = array_get(&self->iterators, i);
         } else {
           if (self->iterators.size >= MAX_ITERATOR_COUNT &&
-              (!reduction_status || !stack__needs_iterator(self, link.node->state))) continue;
+              (!reduction_status || !stack__needs_iterator(self, link.node))) continue;
           StackIterator current_iterator = *array_get(&self->iterators, i);
           array_push(&self->iterators, current_iterator);
           next_iterator = array_back(&self->iterators);
@@ -805,7 +816,7 @@ static StackSliceArray stack__iter(
   }
 
   if (compact && !invalid_path) {
-    reduction_status->was_truncated = stack__select_reductions(&winners, max_reductions, self->subtree_pool->role_store);
+    reduction_status->was_truncated = stack__select_reductions(&winners, max_reductions, self->subtree_pool->role_store, slots);
     for (uint32_t i = 0; i < winners.size; i++) {
       ReductionChoice group = *array_get(&winners, i);
       SubtreeArray subtrees = stack__materialize_reduction(self, &paths, &candidates, &group);
