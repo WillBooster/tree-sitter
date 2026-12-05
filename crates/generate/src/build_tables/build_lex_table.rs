@@ -9,7 +9,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use log::debug;
 
 use super::{
-    SymbolIndexer, coincident_tokens::CoincidentTokenIndex, token_conflicts::TokenConflictMap,
+    ReservedWordFallback, SymbolIndexer, coincident_tokens::CoincidentTokenIndex,
+    token_conflicts::TokenConflictMap,
 };
 use crate::{
     dedup::{SplitCriterion, split_state_id_groups},
@@ -41,6 +42,7 @@ struct LexStateGroup {
     clippy::too_many_arguments,
     reason = "all parameters are required for lex table building"
 )]
+// code-gauge-allow functionParameterCount -- the lexer shares grammar, keyword classification and conflict analysis with the parser minimizer
 pub fn build_lex_table(
     parse_table: &mut ParseTable,
     syntax_grammar: &SyntaxGrammar,
@@ -50,6 +52,7 @@ pub fn build_lex_table(
     token_conflict_map: &TokenConflictMap,
     unsafe_keyword_pairs: &[(Symbol, Symbol)],
     immediate_keywords: &TokenSet,
+    fallback: Option<&ReservedWordFallback>,
     str_pool: &StrPool,
 ) -> LexTables {
     let keyword_lex_table = if syntax_grammar.word_token.is_some() {
@@ -222,7 +225,6 @@ pub fn build_lex_table(
                 &mut retained,
             );
         }
-        let preserve_fallback = !fallback_keywords.is_empty() && !accepts_word;
         if !fallback_keywords.is_empty() {
             for keyword in keywords.iter().filter(|keyword| has_entry(*keyword)) {
                 if !retained.contains(&keyword) {
@@ -230,6 +232,8 @@ pub fn build_lex_table(
                 }
                 fallback_keywords.insert(keyword);
             }
+        } else if !accepts_word && let Some(fallback) = fallback {
+            fallback.guard_keywords(state, keywords, &mut retained, &mut fallback_keywords);
         }
         let guard_keywords = immediate_keywords
             .iter()
@@ -240,6 +244,7 @@ pub fn build_lex_table(
             })
             .chain(fallback_keywords.iter())
             .collect::<TokenSet>();
+        let preserve_fallback = !accepts_word && !fallback_keywords.is_empty();
         let accepts_word = accepts_word && !guard_keywords.is_empty();
         let tokens: TokenSet = state
             .terminal_entries
@@ -736,7 +741,7 @@ impl<'a> LexTableBuilder<'a> {
                 NfaState::AcceptEof
             )
         });
-        if eof_valid && completion.is_none() {
+        if eof_valid && transition_completion.is_none() {
             let next_state_id = *self.eof_state.get_or_insert_with(|| {
                 let id = self.table.states.len() as LexStateId;
                 self.table.states.push(LexState {

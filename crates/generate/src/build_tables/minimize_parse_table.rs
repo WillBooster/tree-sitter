@@ -82,6 +82,8 @@ impl<T> StateLists<T> {
 }
 
 pub(super) struct KeywordMergeConstraints<'a> {
+    pub(super) raw_keyword_pairs: &'a [(Symbol, Symbol)],
+    pub(super) fallback_exclusions: Option<&'a TokenSet>,
     pub(super) always_substituted: TokenSet,
     pub(super) substituted_keywords: &'a TokenSet,
     pub(super) context_dependent: TokenSet,
@@ -125,6 +127,7 @@ pub(super) fn minimize_parse_table(
 /// index. `state_terminals` and `conflict_rows` are flattened two dimensional vectors:
 /// row `i` spans `[i * row_words, (i + 1) * row_words)`.
 struct ConflictBits {
+    blocked_raw_imports: Vec<TokenSet>,
     row_words: usize,
     /// Per state: which terminals have entries
     state_terminals: Vec<u64>,
@@ -137,6 +140,7 @@ struct ConflictBits {
     /// Per state: whether its lexer reads the word token, for the word token itself or for
     /// a keyword that it replaces
     states_lexing_word: Vec<bool>,
+    states_with_fallback_exclusions: Vec<bool>,
     states_with_context_dependent_keywords: Vec<bool>,
     /// Per token: which terminals it lexically conflicts with
     conflict_rows: Vec<u64>,
@@ -188,16 +192,17 @@ impl ConflictBits {
             .syntax_grammar
             .word_token
             .and_then(Symbol::terminal_index);
-        let has_contextual_word_modes = minimizer
-            .syntax_grammar
-            .reserved_word_sets
-            .iter()
-            .any(|set| !set.is_empty())
-            || minimizer
-                .lexical_grammar
-                .variables
+        let has_contextual_word_modes = minimizer.keyword_constraints.fallback_exclusions.is_none()
+            && (minimizer
+                .syntax_grammar
+                .reserved_word_sets
                 .iter()
-                .any(|variable| variable.is_nonkeyword);
+                .any(|set| !set.is_empty())
+                || minimizer
+                    .lexical_grammar
+                    .variables
+                    .iter()
+                    .any(|variable| variable.is_nonkeyword));
         let raw_word_mode_conflicts = (0..n_terminals)
             .map(|raw| {
                 !is_substituted[raw]
@@ -259,6 +264,8 @@ impl ConflictBits {
             }
         }
 
+        let blocked_raw_imports = Self::blocked_raw_imports(minimizer, &state_terminals);
+
         let mut internal_external = vec![0u64; row_words];
         for external in &minimizer.syntax_grammar.external_tokens {
             if !external.is_mergeable
@@ -272,10 +279,25 @@ impl ConflictBits {
 
         Self {
             row_words,
+            blocked_raw_imports,
             state_terminals,
             reserved_rows,
             keywords,
             word,
+            states_with_fallback_exclusions: states
+                .iter()
+                .map(|state| {
+                    minimizer
+                        .keyword_constraints
+                        .fallback_exclusions
+                        .is_some_and(|excluded| {
+                            state
+                                .terminal_entries
+                                .keys()
+                                .any(|token| excluded.contains(*token))
+                        })
+                })
+                .collect(),
             states_lexing_word: states
                 .iter()
                 .map(|state| minimizer.lexes_word(state))
@@ -297,6 +319,49 @@ impl ConflictBits {
             implicit_word_rows,
             internal_external,
         }
+    }
+
+    /// An unsafe pair retains its raw keyword when both tokens are present without
+    /// the identifier. Importing the first such partner would remove the keyword's
+    /// word boundary in a context that previously checked it.
+    fn blocked_raw_imports(minimizer: &Minimizer, present: &[u64]) -> Vec<TokenSet> {
+        if minimizer.keyword_constraints.fallback_exclusions.is_none() {
+            return Vec::new();
+        }
+        let word = minimizer.syntax_grammar.word_token.unwrap();
+        let terminals = minimizer.lexical_grammar.variables.len();
+        let mut partners = vec![TokenSet::new(); terminals];
+        for &(keyword, raw) in minimizer.keyword_constraints.raw_keyword_pairs {
+            partners[keyword.index as usize].insert(raw);
+        }
+        minimizer
+            .parse_table
+            .states
+            .iter()
+            .zip(present.chunks_exact(terminals.div_ceil(64)))
+            .map(|(state, row)| {
+                let mut blocked = TokenSet::new();
+                if !state.terminal_entries.contains_key(word) {
+                    for keyword in state
+                        .terminal_entries
+                        .keys()
+                        .filter_map(|s| s.terminal_index())
+                    {
+                        let raw = &partners[keyword];
+                        if !raw.is_empty()
+                            && !raw
+                                .terminal_bits_words()
+                                .iter()
+                                .zip(row)
+                                .any(|(a, b)| a & b != 0)
+                        {
+                            blocked.insert_all(raw);
+                        }
+                    }
+                }
+                blocked
+            })
+            .collect()
     }
 
     #[inline]
@@ -1366,6 +1431,18 @@ impl Minimizer<'_> {
     ) -> Option<Conflict> {
         let (new_token, new_actions) = new_entry;
         let symbol = new_token.symbol(self.indexer);
+        if bits.states_with_fallback_exclusions[right_state.id as usize]
+            || bits
+                .blocked_raw_imports
+                .get(right_state.id as usize)
+                .is_some_and(|tokens| tokens.contains(symbol))
+            || self
+                .keyword_constraints
+                .fallback_exclusions
+                .is_some_and(|excluded| excluded.contains(symbol))
+        {
+            return Some(Conflict::KeywordLexMode);
+        }
         if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
             return Some(Conflict::EndOfNonTerminalExtra);
         }
