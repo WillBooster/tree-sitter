@@ -469,17 +469,15 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
     return;
   }
   uint64_t owner = name_scope_attachment(NameRolePublishScope, op[1]);
-  TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
-  uint32_t direct_id = 0;
-  if (child.id) {
-    child.context[3] = 0;
-    direct_id = name_subtree_index(self, child, source, false);
-  }
   uint32_t source_id = name_inner_scope(self, node, op[4], owner);
-  if (!source_id) source_id = direct_id;
-  if (!source_id) return;
+  if (!source_id) {
+    TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
+    if (!child.id) return;
+    child.context[3] = 0;
+    source_id = name_subtree_index(self, child, source, false);
+    if (!source_id) return;
+  }
   uint32_t captured = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
-  if (direct_id) scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, direct_id);
   scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, source_id);
   scope->pending = scope->pending_scope == op[2]
     ? name_map_merge(&self->name_roles->maps, captured, scope->pending, NameMapOverlay)
@@ -488,16 +486,40 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
   name_subtree_store(self, node, owner, source_id);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- each consumed child can carry several capture instructions
+static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope *scope) {
+  if (!scope->captures) return;
+  Subtree parent = *(const Subtree *)node.id;
+  const Subtree *children = ts_subtree_children(parent);
+  Length position = {wb_ts_node_start_byte(node), wb_ts_node_start_point(node)};
+  for (uint32_t i = 0; i < ts_subtree_child_count(parent); i++) {
+    Subtree child = children[i];
+    if (i) position = length_add(position, ts_subtree_padding(child));
+    const uint16_t *op = name_role_ops(self->language, ts_subtree_symbol(child));
+    if (op && !ts_subtree_extra(child)) {
+      TSNode child_node = wb_ts_node_new(node.tree, &children[i], position, 0);
+      for (; *op; op = name_role_next_op(op)) {
+        if (*op != NameRoleCaptureScope) continue;
+        uint32_t id = name_subtree_index(self, child_node, name_scope_attachment(*op, op[1]), false);
+        if (id) scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, id);
+      }
+    }
+    position = length_add(position, ts_subtree_size(child));
+  }
+}
+
+// code-gauge-allow functionCognitiveComplexity -- scope events and bindings share the same reduction context
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
                                              const uint16_t *op, bool has_lookahead) {
   uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
   NameScope original = name_scope_load(self, *id);
+  if (!op && !original.captures) return;
   NameBinding binding = {.scope = original};
   TSTree tree = {.language = self->language, .root = ts_subtree_from_mut(parent)};
   Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(tree.root));
   TSNode node = wb_ts_node_new(&tree, &tree.root, start, 0);
   uint16_t initial = binding.scope.scope;
-  for (; *op; op = name_role_next_op(op)) {
+  for (; op && *op; op = name_role_next_op(op)) {
     if (*op == NameRoleClose && op[1] == initial) {
       name_scope_close(self, &binding.scope, initial);
     }
@@ -513,6 +535,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
     uint32_t key = name_role_selected_spelling(self, node, op[3], !binding.only_when_bound);
     name_role_bind(self, key, &binding);
   }
+  name_retire_consumed_captures(self, node, &binding.scope);
   if (memcmp(&original, &binding.scope, sizeof(original))) {
     *id = name_scope_save(self, binding.scope);
   }
