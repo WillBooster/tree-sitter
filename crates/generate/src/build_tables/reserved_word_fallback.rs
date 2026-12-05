@@ -38,6 +38,14 @@ impl ReservedWordFallback {
         {
             return None;
         }
+        // A keyword with explicit precedence can use a successor's separator
+        // transitions even when the source state accepts the word itself.
+        if grammar.nfa.states.iter().any(|state| matches!(state,
+            NfaState::Accept { variable_index, precedence } if *precedence != 0
+                && (*variable_index == word.index as usize || keywords.contains_terminal(*variable_index))
+        )) {
+            return None;
+        }
         let mut cursor = NfaCursor::new(&grammar.nfa, Vec::new());
         let protected_starts = protected_start_chars(grammar, &mut cursor, word, keywords)?;
         let mut excluded = TokenSet::new();
@@ -119,7 +127,21 @@ fn protected_start_chars(
     {
         return None;
     }
-    Some(word_starts.add(&separators))
+    // A shift destination can retain a raw keyword when its next token starts
+    // with a word continuation. Protect such lookaheads throughout the table.
+    let word_index = word.index as usize;
+    let first = grammar.variables[..word_index]
+        .last()
+        .map_or(0, |v| v.start_state as usize + 1);
+    let last = grammar.variables[word_index].start_state as usize;
+    Some(
+        grammar.nfa.states[first..=last]
+            .iter()
+            .fold(separators, |set, state| match state {
+                NfaState::Advance { chars, .. } => set.add(chars),
+                _ => set,
+            }),
+    )
 }
 
 /// The fallback may skip a separator before recognizing a raw token. This preserves
