@@ -112,7 +112,6 @@ tempfile = "3.25.0"
 thiserror = "2.0.18"
 tiny_http = "0.12.0"
 topological-sort = "0.3.0"
-unindent = "0.2.4"
 wasmparser = "0.263.0"
 webbrowser = "1.2.1"
 
