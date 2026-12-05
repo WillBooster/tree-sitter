@@ -699,7 +699,6 @@ static bool name_role_has_unbound_alternative(TSParser *self, StackVersion versi
   return false;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- a rival must read the same leaf on a competing reduction
 static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw,
                                 uint16_t use, uint16_t required_role) {
   const TableEntry *entry = conflict->entry;

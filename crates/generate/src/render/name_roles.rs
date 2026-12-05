@@ -26,6 +26,21 @@ impl Generator {
                 .iter()
                 .map(|&symbol| self.str_pool.resolve(self.metadata_for_symbol(symbol).0))
                 .collect::<Vec<_>>();
+            for (&symbol, &name) in self
+                .parse_table
+                .symbols
+                .iter()
+                .zip(&grammar_names)
+                .skip(self.token_count)
+            {
+                if profile.required_uses.contains(name)
+                    && !self.starts_with_identifier(symbol, &profile.identifiers)
+                {
+                    return Err(RenderError::NameRoles(format!(
+                        "required use '{name}' must begin with a direct identifier token in every production"
+                    )));
+                }
+            }
             let fields = self
                 .field_names
                 .iter()
@@ -49,6 +64,44 @@ impl Generator {
             }
         }
         Ok(())
+    }
+
+    fn starts_with_identifier(&self, rule: super::Symbol, identifiers: &[String]) -> bool {
+        let mut pending = vec![(rule, None)];
+        let mut visited = BTreeSet::new();
+        while let Some((symbol, alias)) = pending.pop() {
+            if !visited.insert((symbol, alias)) {
+                continue;
+            }
+            for id in self.syntax_grammar.variable_prod_ids(symbol.index as usize) {
+                let Some(step) = self.syntax_grammar.production(id).steps.first() else {
+                    return false;
+                };
+                let child = step.symbol();
+                let alias = alias.or_else(|| step.alias().map(|a| a.value));
+                if self.syntax_grammar.variables_to_inline.contains(&child) {
+                    pending.push((child, alias));
+                } else if !self.is_identifier_token(child, alias, identifiers) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn is_identifier_token(
+        &self,
+        symbol: super::Symbol,
+        alias: Option<super::StrId>,
+        identifiers: &[String],
+    ) -> bool {
+        let name = alias
+            .or_else(|| self.default_aliases.get(&symbol).map(|a| a.value))
+            .unwrap_or_else(|| self.metadata_for_symbol(symbol).0);
+        symbol.kind != super::SymbolType::NonTerminal
+            && identifiers
+                .iter()
+                .any(|id| id == self.str_pool.resolve(name))
     }
 
     fn rule_opening_tokens(&self, rule: usize) -> Option<BTreeSet<usize>> {
