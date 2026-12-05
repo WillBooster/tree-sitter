@@ -2928,9 +2928,12 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   // Enforce a hard upper bound on the number of stack versions by
   // discarding the least promising versions.
   while (wb_ts_stack_version_count(self->stack) > MAX_VERSION_COUNT) {
-    if (!wb_ts_stack_merge_binding_alternatives(self->stack)) {
+    StackVersion discarded = UINT32_MAX;
+    if (!wb_ts_stack_merge_binding_alternatives(self->stack, &discarded)) {
       ts_parser__log_version_limit(self, "condense", MAX_VERSION_COUNT, true);
       wb_ts_stack_remove_version(self->stack, MAX_VERSION_COUNT);
+    } else if (discarded != UINT32_MAX) {
+      ts_parser__log_version_limit(self, "condense", discarded, true);
     }
     made_changes = true;
   }
