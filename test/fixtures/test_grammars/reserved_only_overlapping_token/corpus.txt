@@ -1,0 +1,21 @@
+==============================
+Overlapping spellings in type and identifier positions
+==============================
+
+as double name;
+do int;
+user;
+
+---
+
+(source_file (type) (identifier) (identifier) (identifier))
+
+==============================
+The reserved spelling cannot be a declaration name
+==============================
+
+double;
+
+---
+
+(source_file (ERROR))
