@@ -3315,6 +3315,18 @@ void wb_ts_parser_reset(TSParser *self) {
   self->parse_state = (TSParseState) {0};
 }
 
+// Recovery can resume behind a version that has already halted. Chasing its old
+// position lets forks accumulate across the remaining input before condensation.
+static uint32_t ts_parser__live_frontier(TSParser *self, StackVersion count, uint32_t previous) {
+  uint32_t furthest = 0;
+  for (StackVersion i = 0; i < count && furthest < previous; i++) {
+    if (!wb_ts_stack_is_active(self->stack, i)) continue;
+    uint32_t position = wb_ts_stack_position(self->stack, i).bytes;
+    if (position > furthest) furthest = position;
+  }
+  return furthest < previous ? furthest : previous;
+}
+
 TSTree *wb_ts_parser_parse(
   TSParser *self,
   TSInput input
@@ -3368,6 +3380,7 @@ TSTree *wb_ts_parser_parse(
   uint32_t position = 0, last_position = 0, version_count = 0;
   do {
     StackVersion starting_version_count = wb_ts_stack_version_count(self->stack);
+    last_position = ts_parser__live_frontier(self, starting_version_count, last_position);
     for (
       StackVersion version = 0;
       version_count = wb_ts_stack_version_count(self->stack),
