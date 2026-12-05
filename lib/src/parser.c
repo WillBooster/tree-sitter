@@ -1759,6 +1759,8 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
   ts_parser__log_version_limit(self, "reduce_paths", version, reduction_status.was_truncated);
   uint32_t removed_version_count = 0;
   uint64_t version_limit = (uint64_t)MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW + wb_ts_stack_halted_version_count(self->stack);
+  // The caller replaces the original version with a single-action reduction result.
+  if (context == ReductionSingleAction) version_limit++;
   for (uint32_t i = 0; i < pop.size; i++) {
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
