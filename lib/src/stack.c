@@ -1622,6 +1622,12 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, uns
     array_push(&self->budget_candidates, ((BudgetCandidate){i, other->name_role_context_id, 0}));
   }
   uint32_t best = 0;
+  // These histories already qualify by rank. Spend the separate allowance on
+  // environments those histories do not represent.
+  for (unsigned i = 0; i < limit; i++) {
+    best = stack__most_distinct_environment(self, array_get(&self->budget_candidates, i)->context);
+    if (best == UINT32_MAX) return false;
+  }
   for (unsigned n = 0; n < limit; n++) {
     BudgetCandidate winner = *array_get(&self->budget_candidates, best);
     if (winner.version == version) return true;

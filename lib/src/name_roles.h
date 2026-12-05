@@ -119,12 +119,15 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
     NameScope x = name_scope_load(parser, a), y = name_scope_load(parser, b);
     uint32_t entered_x = name_scope_entered_names(&workspace->maps, x.names, x.pending);
     uint32_t entered_y = name_scope_entered_names(&workspace->maps, y.names, y.pending);
-    if (!name_map_equal(&workspace->maps, entered_x, entered_y) || !name_map_equal(&workspace->maps, x.invalidated, y.invalidated)) {
-      *array_get(&workspace->pair_results, index) = depth = 0;
+    bool same_entered = name_map_equal(&workspace->maps, entered_x, entered_y);
+    bool same_visible = name_map_equal(&workspace->maps, x.names, y.names);
+    if (!name_map_equal(&workspace->maps, x.invalidated, y.invalidated)) same_entered = same_visible = false;
+    if (!same_entered || !same_visible) {
+      depth = same_entered || same_visible ? 1 : 0;
+      *array_get(&workspace->pair_results, index) = depth;
       break;
     }
-    if (x.pending_scope != y.pending_scope || !name_map_equal(&workspace->maps, x.names, y.names) ||
-        !name_map_equal(&workspace->maps, x.pending, y.pending)) {
+    if (x.pending_scope != y.pending_scope && !name_map_equal(&workspace->maps, x.names, entered_x)) {
       *array_get(&workspace->pair_results, index) = depth = 1;
       break;
     }

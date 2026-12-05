@@ -236,7 +236,7 @@ Repeated uses retain the preferred parameter unless its binding contradicts the 
 fn(int T) { T(j); T(j); }
 type T, U, V;
 fn(int T) { fn(int U) { fn(int V) { fn(int T) {
-  { value T; value U; read T; } T(!); T(j); U(!); U(j);
+  { value T; value U; read T; } fn(int T) { T(j); } T(!); T(j); U(!); U(j);
 } } } }
 ---
 (document
@@ -248,6 +248,8 @@ fn(int T) { fn(int U) { fn(int V) { fn(int T) {
       (block (function parameters: (parameters (named name: (name)))
         (block (function parameters: (parameters (abstract (unnamed (name))))
           (block (block (value_binding name: (name)) (value_binding name: (name)) (value_statement (value_use (name))))
+                 (function parameters: (parameters (named name: (name)))
+                   (block (call (value_use (name)) (value_argument))))
                  (declaration (type_use (name)) (type_argument))
                  (declaration (type_use (name)) (type_argument))
                  (declaration (type_use (name)) (type_argument))
