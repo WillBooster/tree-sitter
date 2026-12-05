@@ -2856,16 +2856,13 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
       : wb_ts_stack_error_cost(self->stack, 0);
   }
 
+  for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > 0;) {
+    if (wb_ts_stack_is_halted(self->stack, i)) wb_ts_stack_remove_version(self->stack, i);
+  }
+
   bool made_changes = false;
   unsigned min_error_cost = UINT_MAX;
   for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
-    // Prune any versions that have been marked for removal.
-    if (wb_ts_stack_is_halted(self->stack, i)) {
-      wb_ts_stack_remove_version(self->stack, i);
-      i--;
-      continue;
-    }
-
     if (wb_ts_stack_unconfirmed_recovery(self->stack, i) &&
         wb_ts_stack_node_count_since_recovery(self->stack, i) > MAX_PROVISIONAL_RECOVERY_NODE_COUNT) {
       wb_ts_stack_set_unconfirmed_recovery(self->stack, i, false);
