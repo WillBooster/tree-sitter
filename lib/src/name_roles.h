@@ -24,7 +24,7 @@ static NameScope name_scope_load(const TSParser *self, uint32_t id) {
 }
 
 static uint32_t name_scope_save(TSParser *self, NameScope scope) {
-  if (!scope.names && !scope.parent && !scope.scope && !scope.pending_scope && !scope.invalidated) {
+  if (!scope.names && !scope.parent && !scope.scope && !scope.pending_scope && !scope.invalidated && !scope.captures) {
     return 0;
   }
   NameRolesWorkspace *workspace = self->name_roles;
@@ -53,6 +53,7 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .scope = x.scope,
     .closing_destination = x.closing_destination == y.closing_destination ? x.closing_destination : 0,
     .names = name_map_merge(maps, x.names, y.names, NameMapAgreement),
+    .transferred_names = name_map_merge(maps, x.transferred_names, y.transferred_names, NameMapAgreement),
     .collect_locals = x.collect_locals && y.collect_locals,
     .locals = name_map_merge(maps, x.locals, y.locals, NameMapLocalAlternatives),
     .entry_names = name_map_merge(maps, x.entry_names, y.entry_names, NameMapAgreement),
@@ -66,6 +67,7 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .joined_names = name_map_merge(maps, x.joined_names, y.joined_names, NameMapAgreement),
     .joined_invalidated =
       name_map_merge(maps, x.joined_invalidated, y.joined_invalidated, NameMapOverlay),
+    .captures = x.captures,
   };
   if (x.pending_scope == y.pending_scope && x.pending_scope) {
     joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapLocalAlternatives);
@@ -76,21 +78,53 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
   return name_scope_save(self, joined);
 }
 
+static bool name_scope_same_bindings(NameMapPool *maps, const NameScope *x, const NameScope *y) {
+  return x->collect_locals == y->collect_locals && x->transparent == y->transparent &&
+    x->choice == y->choice && x->has_prior == y->has_prior && x->has_otherwise == y->has_otherwise &&
+    name_map_equal(maps, x->names, y->names) && name_map_equal(maps, x->invalidated, y->invalidated) &&
+    name_map_equal(maps, x->locals, y->locals) && name_map_equal(maps, x->pending, y->pending) &&
+    name_map_equal(maps, x->entry_names, y->entry_names) && name_map_equal(maps, x->entry_locals, y->entry_locals) &&
+    name_map_equal(maps, x->joined_names, y->joined_names) && name_map_equal(maps, x->joined_locals, y->joined_locals) &&
+    name_map_equal(maps, x->joined_invalidated, y->joined_invalidated);
+}
+
+static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
+  TSParser *parser = payload;
+  NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
+  NameMapPool *maps = &parser->name_roles->maps;
+  uint32_t key;
+  if ((winner.pending_scope >> 16) && winner.pending != other.pending) {
+    key = name_map_added_key(maps, winner.pending, other.pending);
+    winner.pending = other.pending;
+  } else if ((winner.closing_destination >> 16) && winner.collect_locals) {
+    key = name_map_added_key(maps, winner.locals, other.locals);
+    if (!key || name_map_added_key(maps, winner.names, other.names) != key) return false;
+    winner.locals = other.locals;
+    winner.names = other.names;
+  } else {
+    return false;
+  }
+  return key && !name_map_get(maps, other.invalidated, key) && !memcmp(&winner, &other, sizeof(winner));
+}
+
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
-static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool require_same_scopes) {
+static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackRoleJoinMode mode) {
+  bool require_same_scopes = mode != StackRoleJoinRecovery;
   uint32_t a = *left;
   TSParser *self = payload;
   array_clear(&self->name_roles->scope_join_path);
   uint32_t parent;
   NameRolesWorkspace *workspace = self->name_roles;
+  if (require_same_scopes && !name_map_equal(&workspace->maps, name_scope_load(self, a).captures,
+                                            name_scope_load(self, b).captures)) return false;
   // Recovery can repeatedly join the same unequal ancestor pair while moving through unmatched delimiters.
   for (;;) {
     if (a == b) {
       parent = a;
       break;
     }
-    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, require_same_scopes};
+    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, mode};
     uint32_t index =
       scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
     if (index < workspace->pair_results.size) {
@@ -104,11 +138,12 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, bool r
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
-      !name_map_equal(&workspace->maps, x.locals, y.locals) ||
-      !name_map_equal(&workspace->maps, x.joined_locals, y.joined_locals) ||
-      !name_map_equal(&workspace->maps, x.pending, y.pending)
+      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
+      !name_map_equal(&workspace->maps, x.transferred_names, y.transferred_names) ||
+      (x.pending_scope && !name_map_equal(&workspace->maps, x.pending, y.pending))
     );
-    if (x.scope != y.scope || different_handoff || (require_same_scopes && x.opening_byte != y.opening_byte)) {
+    bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
+    if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
       parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
         .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
       });
@@ -187,6 +222,7 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
   if (scope->scope != kind) return;
   NameMapPool *maps = &self->name_roles->maps;
   NameScope outer = name_scope_load(self, scope->parent);
+  outer.captures = scope->captures;
   uint32_t locals = scope->locals;
   if (scope->choice) {
     outer.names = name_scope_end_choice(maps, scope, scope->joined_names, scope->names, scope->entry_names, NameMapAgreement);
@@ -221,8 +257,10 @@ static const uint16_t *name_role_next_op(const uint16_t *op) {
 
 static uint32_t name_scope_destination(TSParser *self, StackVersion version, const uint16_t *op,
                                        const uint16_t *contexts) {
-  if (!op[3] || (*contexts && !name_scope_has_owner(self, version, contexts))) return 0;
-  return op[3] | ((op[2] & 2) ? ((uint32_t)op[1] << 16) : 0);
+  if (!op[3]) return 0;
+  if (op[2] & 2) return ((uint32_t)op[1] << 16) | op[3];
+  if (*contexts && !name_scope_has_owner(self, version, contexts)) return 0;
+  return op[3];
 }
 
 static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
@@ -250,12 +288,14 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .choice = choice,
     .transparent = expose,
     .closing_destination = destination,
+    .transferred_names = entering,
     .collect_locals = destination || share_locals,
     .names = names,
     .locals = destination || share_locals ? locals : 0,
     .entry_names = choice ? names : 0,
     .entry_locals = choice && (destination || share_locals) ? locals : 0,
     .invalidated = scope->invalidated,
+    .captures = scope->captures,
   };
 }
 
@@ -364,14 +404,15 @@ static uint32_t name_subtree_index(TSParser *self, TSNode node, uint64_t selecto
                                    (const char *)key, sizeof(key));
 }
 
-static void name_subtree_store(TSParser *self, TSNode node, uint64_t selector, uint32_t value) {
+static uint32_t name_subtree_store(TSParser *self, TSNode node, uint64_t selector, uint32_t value) {
   NameRolesWorkspace *workspace = self->name_roles;
   uint32_t id = name_subtree_index(self, node, selector, true);
-  if (id <= workspace->subtree_values.size) return;
+  if (id <= workspace->subtree_values.size) return id;
   Subtree tree = *(const Subtree *)node.id;
   // Keep cache keys unique when the subtree pool recycles discarded alternatives.
   wb_ts_subtree_retain(tree);
   array_push(&workspace->subtree_values, ((NameSubtreeValue){tree, value}));
+  return id;
 }
 
 static void name_spine_save(TSParser *self, uint64_t selector, uint32_t value) {
@@ -444,7 +485,8 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
   uint64_t source = name_scope_attachment(NameRoleCaptureScope, op[1]);
   if (*op == NameRoleCaptureScope) {
     if (scope->pending_scope == (((uint32_t)op[1] << 16) | op[2])) {
-      name_subtree_store(self, node, source, scope->pending);
+      uint32_t id = name_subtree_store(self, node, source, scope->pending);
+      scope->captures = name_map_put(&self->name_roles->maps, scope->captures, id, 1);
       scope->pending = 0;
       scope->pending_scope = 0;
     }
@@ -460,6 +502,7 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
     if (!source_id) return;
   }
   uint32_t captured = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
+  scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, source_id);
   scope->pending = scope->pending_scope == op[2]
     ? name_map_merge(&self->name_roles->maps, captured, scope->pending, NameMapOverlay)
     : captured;
@@ -467,16 +510,40 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
   name_subtree_store(self, node, owner, source_id);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- each consumed child can carry several capture instructions
+static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope *scope) {
+  if (!scope->captures) return;
+  Subtree parent = *(const Subtree *)node.id;
+  const Subtree *children = ts_subtree_children(parent);
+  Length position = {wb_ts_node_start_byte(node), wb_ts_node_start_point(node)};
+  for (uint32_t i = 0; i < ts_subtree_child_count(parent); i++) {
+    Subtree child = children[i];
+    if (i) position = length_add(position, ts_subtree_padding(child));
+    const uint16_t *op = name_role_ops(self->language, ts_subtree_symbol(child));
+    if (op && !ts_subtree_extra(child)) {
+      TSNode child_node = wb_ts_node_new(node.tree, &children[i], position, 0);
+      for (; *op; op = name_role_next_op(op)) {
+        if (*op != NameRoleCaptureScope) continue;
+        uint32_t id = name_subtree_index(self, child_node, name_scope_attachment(*op, op[1]), false);
+        if (id) scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, id);
+      }
+    }
+    position = length_add(position, ts_subtree_size(child));
+  }
+}
+
+// code-gauge-allow functionCognitiveComplexity -- scope events and bindings share the same reduction context
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
                                              const uint16_t *op, bool has_lookahead) {
   uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
   NameScope original = name_scope_load(self, *id);
+  if (!op && !original.captures) return;
   NameBinding binding = {.scope = original};
   TSTree tree = {.language = self->language, .root = ts_subtree_from_mut(parent)};
   Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(tree.root));
   TSNode node = wb_ts_node_new(&tree, &tree.root, start, 0);
   uint16_t initial = binding.scope.scope;
-  for (; *op; op = name_role_next_op(op)) {
+  for (; op && *op; op = name_role_next_op(op)) {
     if (*op == NameRoleClose && op[1] == initial) {
       name_scope_close(self, &binding.scope, initial);
     }
@@ -492,6 +559,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
     uint32_t key = name_role_selected_spelling(self, node, op[3], !binding.only_when_bound);
     name_role_bind(self, key, &binding);
   }
+  name_retire_consumed_captures(self, node, &binding.scope);
   if (memcmp(&original, &binding.scope, sizeof(original))) {
     *id = name_scope_save(self, binding.scope);
   }
@@ -515,16 +583,48 @@ static bool name_role_site(const TSLanguage *language, TableEntry entry) {
   return low < count && sites[low] == offset;
 }
 
+static bool name_role_reduction(const TSLanguage *language, TableEntry entry, TSParseAction action) {
+  if (!(language->name_roles[action.reduce.symbol] & NameRoleValueMask)) return false;
+  uint16_t count = action.reduce.child_count;
+  return count == 1 || (count > 1 && entry.action_count > 1 && name_role_site(language, entry));
+}
+
 static uint16_t name_role_at_leaf(TSParser *self, uint32_t context, Subtree child, Length start) {
   NameScope scope = name_scope_load(self, context);
   if (!scope.names || ts_subtree_error_cost(child) || ts_subtree_size(child).extent.row) return 0;
   uint32_t key = name_role_key(self, start, ts_subtree_size(child).bytes, false);
-  if (!key || name_map_get(&self->name_roles->maps, scope.invalidated, key)) return 0;
-  uint16_t role = name_map_get(&self->name_roles->maps, scope.names, key);
-  return role == NAME_MAP_BOUND_WITHOUT_ROLE ? 0 : role;
+  if (!key) return 0;
+  if (name_map_get(&self->name_roles->maps, scope.invalidated, key)) return NAME_MAP_BOUND_WITHOUT_ROLE;
+  return name_map_get(&self->name_roles->maps, scope.names, key);
 }
 
-static uint16_t name_role_candidate(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw, bool snapshot) {
+static bool name_role_has_unbound_alternative(TSParser *self, StackVersion version, Subtree child, Length start) {
+  uint32_t end = start.bytes + ts_subtree_size(child).bytes;
+  for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
+    if (i != version && wb_ts_stack_is_active(self->stack, i) &&
+        wb_ts_stack_position(self->stack, i).bytes == end &&
+        !name_role_at_leaf(self, *wb_ts_stack_name_roles(self->stack, i), child, start)) return true;
+  }
+  return false;
+}
+
+static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw,
+                                uint16_t use, uint16_t required_role) {
+  const TableEntry *entry = conflict->entry;
+  for (uint32_t i = 0; i < entry->action_count; i++) {
+    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
+    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != conflict->child_count) continue;
+    uint16_t role = self->language->name_roles[action.reduce.symbol] & NameRoleValueMask;
+    if (!role || role == use || (required_role && role != required_role)) continue;
+    TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
+    if (name_role_is_identifier(self->language, alias ? alias : raw)) return true;
+  }
+  return false;
+}
+
+static bool name_role_contradicts_reduction(TSParser *self, StackVersion version, MutableSubtree parent,
+                                            const NameRoleConflict *conflict) {
+  uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
   Length start = wb_ts_stack_position(self->stack, version);
   const Subtree *children = ts_subtree_children(parent);
   for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
@@ -533,32 +633,27 @@ static uint16_t name_role_candidate(TSParser *self, StackVersion version, Mutabl
       start = length_add(start, ts_subtree_total_size(child));
       continue;
     }
-    *raw = ts_subtree_symbol(child);
+    TSSymbol raw = ts_subtree_symbol(child);
     TSSymbol alias = ts_language_alias_at(self->language, parent.ptr->production_id, 0);
-    if (ts_subtree_child_count(child) || !name_role_is_identifier(self->language, alias ? alias : *raw)) return 0;
-    return snapshot ? ts_subtree_identifier_role(child) :
-      name_role_at_leaf(self, *wb_ts_stack_name_roles(self->stack, version), child, length_add(start, ts_subtree_padding(child)));
+    if (ts_subtree_child_count(child) || !name_role_is_identifier(self->language, alias ? alias : raw)) return false;
+    if (conflict->child_count > 1) {
+      uint16_t known = ts_subtree_identifier_role(child);
+      return known && known != use && name_role_has_rival(self, conflict, raw, use, 0);
+    }
+    Length leaf = length_add(start, ts_subtree_padding(child));
+    uint16_t known = name_role_at_leaf(self, *wb_ts_stack_name_roles(self->stack, version), child, leaf);
+    if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
+    return !name_role_has_unbound_alternative(self, version, child, leaf) ||
+      name_role_has_rival(self, conflict, raw, use, known);
   }
-  return 0;
+  return false;
 }
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
                                                      MutableSubtree parent, const NameRoleConflict *conflict) {
-  const TableEntry *entry = conflict->entry;
-  uint16_t use = self->language->name_roles[parent.ptr->symbol] & NameRoleValueMask;
-  TSSymbol raw;
-  uint16_t known = name_role_candidate(self, version, parent, &raw, conflict->child_count > 1);
-  if (!known || known == use) return;
-  for (uint32_t i = 0; i < entry->action_count; i++) {
-    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
-    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != conflict->child_count ||
-        (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) != known) continue;
-    TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
-    if (!name_role_is_identifier(self->language, alias ? alias : raw)) continue;
-    TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
-    parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
-    break;
-  }
+  if (!name_role_contradicts_reduction(self, version, parent, conflict)) return;
+  TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){.cost = 1});
+  parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
 }
 
 static Subtree ts_name_roles_shift_token(TSParser *self, StackVersion version, Subtree token, bool snapshot) {
@@ -569,7 +664,7 @@ static Subtree ts_name_roles_shift_token(TSParser *self, StackVersion version, S
   if (snapshot && *id && (self->language->name_roles[symbol] & snapshot_identifier) && !ts_subtree_child_count(token)) {
     Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(token));
     uint16_t role = name_role_at_leaf(self, *id, token, start);
-    if (role) token = wb_ts_subtree_set_identifier_role(&self->tree_pool, token, role);
+    if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE) token = wb_ts_subtree_set_identifier_role(&self->tree_pool, token, role);
   }
   const uint16_t *op = name_role_ops(self->language, symbol);
   if (op || (*id & NAME_SCOPE_PENDING)) ts_name_roles_shift(self, version, id, op);

@@ -27,7 +27,7 @@ struct Binding {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scope {
     open: SymbolNames,
-    close: Option<String>,
+    close: Option<SymbolNames>,
     owner: Option<String>,
     #[serde(default)]
     reset: Vec<String>,
@@ -91,7 +91,9 @@ impl NameRoles {
         }
         names.extend(self.bindings.iter().map(|binding| binding.rule.as_str()));
         for scope in &self.scopes {
-            names.extend(scope.close.as_deref());
+            if let Some(close) = &scope.close {
+                names.extend(close.names().iter().map(String::as_str));
+            }
             names.extend(scope.owner.as_deref());
             names.extend(
                 scope
@@ -302,18 +304,23 @@ impl<'a> ProfileCompiler<'a> {
     }
 
     fn emit_scope_end(&mut self, scope: &Scope, id: u16) -> Result<(), String> {
-        match (&scope.close, &scope.owner) {
-            (Some(close), None) if !self.rules.contains_key(close.as_str()) => {
-                self.emit_token(close, &[3, id])
+        let endings = match (&scope.close, &scope.owner) {
+            (Some(close), None) if !close.names().is_empty() => close.names(),
+            (None, Some(owner)) => return self.emit_rules(std::slice::from_ref(owner), &[3, id]),
+            _ => return Err("a name-role scope must specify exactly one of close or owner".into()),
+        };
+        for close in endings {
+            if !self.rules.contains_key(close.as_str()) {
+                self.emit_token(close, &[3, id])?;
+            } else if self.token_ids(close).is_ok() {
+                return Err(format!(
+                    "scope close '{close}' names both a token and a rule. Give the closing token or rule a distinct name"
+                ));
+            } else {
+                self.emit_rules(std::slice::from_ref(close), &[3, id])?;
             }
-            (Some(close), None) if self.token_ids(close).is_ok() => Err(format!(
-                "scope close '{close}' names both a token and a rule. Give the closing token or rule a distinct name"
-            )),
-            (Some(rule), None) | (None, Some(rule)) => {
-                self.emit_rules(std::slice::from_ref(rule), &[3, id])
-            }
-            _ => Err("a name-role scope must specify exactly one of close or owner".into()),
         }
+        Ok(())
     }
 
     fn emit_scope_handoff(&mut self, scope: &Scope, id: u16) -> Result<(), String> {

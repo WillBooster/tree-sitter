@@ -116,8 +116,10 @@ typedef struct {
   uint32_t invalidated;
   uint32_t pending_scope;
   uint32_t closing_destination;
+  uint32_t transferred_names;
   uint32_t joined_names;
   uint32_t joined_invalidated;
+  uint32_t captures;
   uint16_t scope;
   uint16_t collect_locals;
   bool transparent;
@@ -126,7 +128,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 60, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 68, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -1532,6 +1534,11 @@ static void ts_parser__log_tree_rank(TSParser *self, Subtree selected, Subtree a
           TREE_NAME(selected), winner.cost, TREE_NAME(alternative), other.cost);
       return;
     }
+    if (winner.capture_fallbacks != other.capture_fallbacks) {
+      LOG("select_preferred_capture symbol:%s, fallbacks:%u, over_symbol:%s, other_fallbacks:%u",
+          TREE_NAME(selected), winner.capture_fallbacks, TREE_NAME(alternative), other.capture_fallbacks);
+      return;
+    }
   }
   LOG("select_higher_precedence symbol:%s, prec:%" PRId32 ", over_symbol:%s, other_prec:%" PRId32,
       TREE_NAME(selected), ts_grammar_score(store, selected_rank), TREE_NAME(alternative),
@@ -1642,20 +1649,24 @@ TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
 }
 TS_NOINLINE bool wb_ts_rank_better_tuple(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
-  return left.cost == right.cost ? left.score > right.score : left.cost < right.cost;
+  if (left.cost != right.cost) return left.cost < right.cost;
+  if (left.capture_fallbacks != right.capture_fallbacks) return left.capture_fallbacks < right.capture_fallbacks;
+  return left.score > right.score;
 }
 
 TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   uint64_t cost = (uint64_t)left.cost + right.cost;
   int64_t score = (int64_t)left.score + right.score;
+  uint64_t fallbacks = (uint64_t)left.capture_fallbacks + right.capture_fallbacks;
   TSRoleTuple sum = {
+    .capture_fallbacks = fallbacks > UINT32_MAX ? UINT32_MAX : (uint32_t)fallbacks,
     .cost = cost > UINT32_MAX ? UINT32_MAX : (uint32_t)cost,
     .score = score > INT32_MAX   ? INT32_MAX
              : score < INT32_MIN ? INT32_MIN
                                  : (int32_t)score,
   };
-  if (!sum.cost && !ts_rank_is_indirect((uint32_t)sum.score)) {
+  if (!sum.cost && !sum.capture_fallbacks && !ts_rank_is_indirect((uint32_t)sum.score)) {
     return (uint32_t)sum.score;
   }
   return wb_ts_rank_save(store, sum);
@@ -1716,7 +1727,7 @@ typedef enum {
 } ReductionContext;
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
-                                       TSRoleRank rank) {
+                                       TSRoleRank rank, const NameRoleConflict *role_conflict) {
   uint32_t child_count;
   SubtreeHeapData *data = wb_ts_stack_pop_count_in_place(
     self->stack, version, action.count, &child_count, &self->trailing_extras
@@ -1728,11 +1739,23 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
                                                     action.production_id, self->language);
   parent.ptr->dynamic_precedence =
     ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, rank);
+  if (role_conflict && self->finished_tree.ptr) ts_name_roles_rank_reduction(self, version, parent, role_conflict);
   ts_parser__push_reduced_node(self, version, action.symbol, parent, action.is_extra, true);
   return true;
 }
 
+static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, StackVersion current) {
+  StackVersion discarded = wb_ts_stack_overflow_alternative(self->stack, count, current);
+  if (discarded == STACK_VERSION_NONE) return false;
+  ts_parser__log_version_limit(self, "reduce", discarded, true);
+  // Pending reduction slices still refer to their version indices.
+  wb_ts_stack_halt(self->stack, discarded);
+  return true;
+}
+
 // code-gauge-allow functionParameterCount -- the parse loop passes every property of the reduction action
+// code-gauge-allow functionCognitiveComplexity -- each grouped reduction updates version indices after a discard or merge
+// code-gauge-allow functionNcss -- overflow handling shares live version indices with the rest of the reduction
 static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSymbol symbol, uint32_t count,
                                       TSRoleRank dynamic_precedence, uint16_t production_id, ReductionContext context,
                                       bool is_extra, const TableEntry *role_conflict) {
@@ -1743,7 +1766,9 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     .production_id = production_id,
     .is_extra = is_extra,
   };
-  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence)) {
+  NameRoleConflict conflict = {role_conflict, count};
+  const NameRoleConflict *ranking = role_conflict ? &conflict : NULL;
+  if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, dynamic_precedence, ranking)) {
     return version;
   }
 
@@ -1755,18 +1780,22 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
   ts_parser__log_version_limit(self, "reduce_paths", version, reduction_status.was_truncated);
   uint32_t removed_version_count = 0;
   uint64_t version_limit = (uint64_t)MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW + wb_ts_stack_halted_version_count(self->stack);
-  NameRoleConflict conflict = {role_conflict, count};
+  // The caller replaces the original version with a single-action reduction result.
+  if (context == ReductionSingleAction) version_limit++;
   for (uint32_t i = 0; i < pop.size; i++) {
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
     if ((uint64_t)slice_version > version_limit) {
-      i = ts_parser__discard_overflow_slices(self, &pop, i, slice_version);
-      removed_version_count++;
-      continue;
+      if (!ts_parser__make_reduction_room(self, initial_version_count, version)) {
+        i = ts_parser__discard_overflow_slices(self, &pop, i, slice_version);
+        removed_version_count++;
+        continue;
+      }
+      version_limit++;
     }
 
     MutableSubtree parent = ts_parser__build_slice_parent(
-      self, &pop, &i, slice_version, symbol, production_id, role_conflict ? &conflict : NULL
+      self, &pop, &i, slice_version, symbol, production_id, ranking
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, dynamic_precedence);
@@ -1859,9 +1888,14 @@ static void ts_parser__push_reduced_node(
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   } else if (TS_UNLIKELY(self->tree_pool.role_store)) {
+    if (wb_ts_stack_take_capture_fallback(self->stack, slice_version)) {
+      TSRoleTuple rank = ts_rank_tuple(self->tree_pool.role_store, parent.ptr->dynamic_precedence);
+      if (rank.capture_fallbacks < UINT32_MAX) rank.capture_fallbacks++;
+      parent.ptr->dynamic_precedence = wb_ts_rank_save(self->tree_pool.role_store, rank);
+    }
     wb_ts_subtree_compact_identifiers(&self->tree_pool, parent);
     const uint16_t *op = name_role_ops(self->language, symbol);
-    if (op && !wb_ts_stack_extra_context(self->stack, slice_version)) {
+    if (!wb_ts_stack_extra_context(self->stack, slice_version)) {
       ts_name_roles_reduce(self, slice_version, parent, op, has_lookahead);
     }
   }
@@ -2723,8 +2757,7 @@ static bool ts_parser__advance(
 
     bool did_reduce = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
-    const TableEntry *role_conflict = self->tree_pool.role_store && table_entry.action_count > 1 &&
-      !wb_ts_stack_extra_context(self->stack, version) && name_role_site(self->language, table_entry) ? &table_entry : NULL;
+    bool rank_names = self->tree_pool.role_store && !wb_ts_stack_extra_context(self->stack, version);
     for (uint32_t i = 0; i < table_entry.action_count; i++) {
       TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, table_entry.actions[i]);
 
@@ -2762,8 +2795,7 @@ static bool ts_parser__advance(
           StackVersion reduction_version = ts_parser__reduce(
             self, version, action.reduce.symbol, action.reduce.child_count,
             action.reduce.dynamic_precedence, action.reduce.production_id, context, is_extra,
-            role_conflict && !is_extra && action.reduce.child_count > 0 &&
-              (self->language->name_roles[action.reduce.symbol] & NameRoleValueMask) ? role_conflict : NULL);
+            rank_names && !is_extra && name_role_reduction(self->language, table_entry, action) ? &table_entry : NULL);
           did_reduce = true;
           if (reduction_version != STACK_VERSION_NONE) {
             last_reduction_version = reduction_version;
@@ -2840,6 +2872,19 @@ static bool ts_parser__advance(
   }
 }
 
+static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version);
+
+static bool ts_parser__compact_binding_versions(TSParser *self) {
+  StackVersion count = wb_ts_stack_version_count(self->stack);
+  if (count <= MAX_VERSION_COUNT || !self->tree_pool.role_store) return false;
+  while (wb_ts_stack_version_count(self->stack) > MAX_VERSION_COUNT) {
+    StackVersion discarded;
+    if (!wb_ts_stack_merge_binding_alternatives(self->stack, &discarded)) break;
+    ts_parser__log_version_limit(self, "condense", discarded, discarded != STACK_VERSION_NONE);
+  }
+  return wb_ts_stack_version_count(self->stack) < count;
+}
+
 static unsigned ts_parser__condense_stack(TSParser *self) {
   if (
     wb_ts_stack_version_count(self->stack) == 1 &&
@@ -2851,16 +2896,13 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
       : wb_ts_stack_error_cost(self->stack, 0);
   }
 
-  bool made_changes = false;
+  for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > 0;) {
+    if (wb_ts_stack_is_halted(self->stack, i)) wb_ts_stack_remove_version(self->stack, i);
+  }
+
+  bool made_changes = ts_parser__compact_binding_versions(self);
   unsigned min_error_cost = UINT_MAX;
   for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
-    // Prune any versions that have been marked for removal.
-    if (wb_ts_stack_is_halted(self->stack, i)) {
-      wb_ts_stack_remove_version(self->stack, i);
-      i--;
-      continue;
-    }
-
     if (wb_ts_stack_unconfirmed_recovery(self->stack, i) &&
         wb_ts_stack_node_count_since_recovery(self->stack, i) > MAX_PROVISIONAL_RECOVERY_NODE_COUNT) {
       wb_ts_stack_set_unconfirmed_recovery(self->stack, i, false);
@@ -2877,14 +2919,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     // it with the others. Otherwise, whether it survives would depend on the
     // versions compared first, since merging changes their node counts. After
     // this, no pair compared below can be merged.
-    bool merged = false;
-    for (StackVersion j = 0; j < i; j++) {
-      if (wb_ts_stack_merge(self->stack, j, i)) {
-        merged = true;
-        break;
-      }
-    }
-    if (merged) {
+    if (ts_parser__merge_condense_version(self, i)) {
       made_changes = true;
       i--;
       continue;
@@ -2985,6 +3020,13 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   return min_error_cost;
 }
 
+static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version) {
+  for (StackVersion j = 0; j < version; j++) {
+    if (wb_ts_stack_merge(self->stack, j, version)) return true;
+  }
+  return false;
+}
+
 static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {
   if (ts_subtree_repeat_depth(ts_subtree_from_mut(tree)) == 0) return true;
   Subtree child1 = ts_subtree_children(tree)[0];
@@ -3069,8 +3111,7 @@ static bool ts_parser_has_outstanding_parse(TSParser *self) {
 static void scanner_state_table_reset(ScannerStateTable *self);
 
 static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *language) {
-  if (language && language->abi_version == TS_NAME_ROLES_ABI &&
-      language->name_roles[language->name_role_word_count - 1]) {
+  if (language && language->abi_version == TS_NAME_ROLES_ABI) {
     if (!self->name_roles) {
       self->name_roles = ts_calloc(1, sizeof(NameRolesWorkspace));
       self->name_roles->ranks.seed = self->scanner_states.seed;
@@ -3138,7 +3179,7 @@ TSParser *wb_ts_parser_new(void) {
   array_init(&self->reduce_actions);
   array_reserve(&self->reduce_actions, 4);
   self->tree_pool = wb_ts_subtree_pool_new(32);
-  self->stack = wb_ts_stack_new(&self->tree_pool,self,ts_name_roles_join);
+  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture);
   self->scanner_states.seed = scanner_state_mix64(
     (uint64_t)(uintptr_t)self ^ UINT64_C(0x736f6d6570736575)
   );

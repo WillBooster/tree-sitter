@@ -101,6 +101,18 @@ static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint
   return name_map_save(pool, node);
 }
 
+static uint32_t name_map_remove(NameMapPool *pool, uint32_t map, uint32_t key) {
+  if (!map) return 0;
+  NameMapNode node = name_map_node(pool, map);
+  if (!node.bit) return node.prefix == key ? 0 : map;
+  if (!name_map_contains(&node, key)) return map;
+  unsigned side = (key & node.bit) != 0;
+  uint32_t child = name_map_remove(pool, node.child[side], key);
+  if (child == node.child[side]) return map;
+  node.child[side] = child;
+  return name_map_fork(pool, node.prefix, node.bit, node.child[0], node.child[1]);
+}
+
 typedef enum {
   NameMapAgreement,
   NameMapOverlay,
@@ -198,6 +210,30 @@ static bool name_map_equal(NameMapPool *pool, uint32_t a, uint32_t b) {
   *name_map_memo_slot(pool, a, b, NameMapEquality) = (NameMapMergeMemo){a, b, NameMapEquality, equal};
   pool->memo_count++;
   return equal;
+}
+
+// Find the one additional definite binding, following the differing branch of the persistent trie.
+static uint32_t name_map_added_key(NameMapPool *pool, uint32_t more, uint32_t less) {
+  while (more && !(more & NAME_MAP_OPTIONAL)) {
+    NameMapNode larger = name_map_node(pool, more);
+    if (!larger.bit) {
+      return !less && larger.child[0] != NAME_MAP_BOUND_WITHOUT_ROLE ? larger.prefix : 0;
+    }
+    if (!less) return 0;
+    NameMapNode smaller = name_map_node(pool, less);
+    if (larger.bit != smaller.bit || larger.prefix != smaller.prefix) {
+      unsigned shared = (smaller.prefix & larger.bit) != 0;
+      if (!name_map_equal(pool, larger.child[shared], less)) return 0;
+      more = larger.child[!shared];
+      less = 0;
+    } else {
+      unsigned changed = name_map_equal(pool, larger.child[0], smaller.child[0]);
+      if (!changed && !name_map_equal(pool, larger.child[1], smaller.child[1])) return 0;
+      more = larger.child[changed];
+      less = smaller.child[changed];
+    }
+  }
+  return 0;
 }
 
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {

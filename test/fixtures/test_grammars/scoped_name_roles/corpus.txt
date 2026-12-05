@@ -4,7 +4,7 @@ Scoped binding and competing statement
 type T;
 @ directive T;
 T/*one*//*two*/(i);
-| do type U; | do value U; U(i); | U(i); | U(i);
+| do type U; | do value U; U(i); endfence U(i); | U(i);
 if value T; else { T(i); } endif { T(i); }
 { value T; object{} pass; T(i); } endblock
 T(i);
@@ -181,3 +181,64 @@ T(i);
   (call (value_use (name) (suffix)) (value_argument))
   (declaration (type_use (name) (suffix (unknown_binding name: (name)))) (type_argument))
   (call (value_use (name)) (value_argument)))
+
+===================
+A shared prefix keeps parameters only for a definition
+===================
+type X;
+signature (X,Y) other
+X(i);
+signature (X,Y) { X(i); }
+X(i);
+---
+(document
+  (type_binding name: (name))
+  (alternate name: (name) name: (name))
+  (declaration (type_use (name)) (type_argument))
+  (function parameters: (parameters name: (name) name: (name))
+    (block (call (value_use (name)) (value_argument))))
+  (declaration (type_use (name)) (type_argument)))
+
+===================
+A bare name selects between paths that split before the identifier
+===================
+type T; value V;
+read T;
+quote T;
+read T;
+read V;
+read U;
+---
+(document
+  (type_binding name: (name))
+  (value_binding name: (name))
+  (type_statement (type_use (name)))
+  (quoted (quoted_name (literal)))
+  (type_statement (type_use (name)))
+  (value_statement (value_use (name)))
+  (value_statement (value_use (name))))
+
+===================
+Only the selected directive interpretation masks a type
+===================
+type T;
+section unknown T; read T; keep
+section unknown T; read T; mask
+---
+(document
+  (type_binding name: (name))
+  (section (mention (name)) (type_statement (type_use (name))))
+  (section (unknown_binding name: (name)) (value_statement (value_use (name)))))
+
+===================
+Repeated uses retain the preferred parameter unless its binding contradicts the body
+===================
+fn(int T) { T(j); T(j); }
+type T; fn(int T) { T(!); }
+---
+(document
+  (function parameters: (parameters (named name: (name)))
+    (block (call (value_use (name)) (value_argument)) (call (value_use (name)) (value_argument))))
+  (type_binding name: (name))
+  (function parameters: (parameters (abstract (unnamed (name))))
+    (block (declaration (type_use (name)) (type_argument)))))

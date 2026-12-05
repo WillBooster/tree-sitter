@@ -1,0 +1,6 @@
+====================
+The closing token selects the list after several ambiguous declarations
+====================
+open word*A; word*B; word*C; word*D; word*E; endlist
+---
+(document (list (item (name)) (item (name)) (item (name)) (item (name)) (item (name))))
