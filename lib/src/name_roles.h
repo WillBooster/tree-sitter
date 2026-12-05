@@ -583,9 +583,9 @@ static bool name_role_site(const TSLanguage *language, TableEntry entry) {
   return low < count && sites[low] == offset;
 }
 
-static bool name_role_reduction(const TSLanguage *language, TableEntry entry, TSParseAction action) {
-  if (!(language->name_roles[action.reduce.symbol] & NameRoleValueMask)) return false;
-  uint16_t count = action.reduce.child_count;
+static bool name_role_reduction(const TSLanguage *language, TableEntry entry, ReduceAction action) {
+  if (!(language->name_roles[action.symbol] & NameRoleValueMask)) return false;
+  uint16_t count = action.child_count;
   return count == 1 || (count > 1 && entry.action_count > 1 && name_role_site(language, entry));
 }
 
@@ -612,11 +612,13 @@ static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict
                                 uint16_t use, uint16_t required_role) {
   const TableEntry *entry = conflict->entry;
   for (uint32_t i = 0; i < entry->action_count; i++) {
-    TSParseAction action = ts_language_parse_action(self->language, self->table_cache.layout, entry->actions[i]);
-    if (action.type != TSParseActionTypeReduce || action.reduce.child_count != conflict->child_count) continue;
-    uint16_t role = self->language->name_roles[action.reduce.symbol] & NameRoleValueMask;
+    uint32_t packed = entry->actions[i];
+    if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
+    ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+    if (action.child_count != conflict->child_count) continue;
+    uint16_t role = self->language->name_roles[action.symbol] & NameRoleValueMask;
     if (!role || role == use || (required_role && role != required_role)) continue;
-    TSSymbol alias = ts_language_alias_at(self->language, action.reduce.production_id, 0);
+    TSSymbol alias = ts_language_alias_at(self->language, action.production_id, 0);
     if (name_role_is_identifier(self->language, alias ? alias : raw)) return true;
   }
   return false;

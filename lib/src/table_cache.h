@@ -88,9 +88,9 @@ static inline TSStateId ts_table_cache_next_state(
   TableEntry entry;
   ts_table_cache_entry(self, language, state, symbol, &entry);
   if (entry.action_count == 0) return 0;
-  TSParseAction action = ts_language_parse_action(language, self.layout, entry.actions[entry.action_count - 1]);
-  if (action.type != TSParseActionTypeShift) return 0;
-  return action.shift.extra ? state : action.shift.state;
+  uint32_t action = entry.actions[entry.action_count - 1];
+  if ((action & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeShift) return 0;
+  return action & TS_PARSE_ACTION_EXTRA ? state : ts_packed_shift_state(action);
 }
 
 #ifdef __cplusplus
