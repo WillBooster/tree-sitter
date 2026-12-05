@@ -3543,12 +3543,14 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         parser
             .set_language(&get_test_language(&name, &code, None))
             .unwrap();
-        let depth = 7;
+        let depth = 12;
         let nested_comment = format!("{}text{}", "/*".repeat(depth), "*/".repeat(depth));
         let nested_source = format!("/*start*/!ab{nested_comment}c4;");
         let nested_tree = parser.parse(nested_source).unwrap();
         assert!(!nested_tree.root_node().has_error());
         assert!(nested_tree.root_node().to_sexp().contains("(prefix4)"));
+        let malformed = format!("ab{nested_comment}c;");
+        assert!(parser.parse(malformed).unwrap().root_node().has_error());
         for i in 0..66 {
             for (prefix, expected_prefix, extra, expected_extra) in [
                 ("", "", "", ""),

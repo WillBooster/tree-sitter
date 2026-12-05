@@ -1647,6 +1647,13 @@ TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a
   return wb_ts_rank_save(store, sum);
 }
 
+static bool ts_parser__merge_into_earlier_version(TSParser *self, StackVersion version, StackVersion excluded) {
+  for (StackVersion i = 0; i < version; i++) {
+    if (i != excluded && wb_ts_stack_merge(self->stack, i, version)) return true;
+  }
+  return false;
+}
+
 static void ts_parser__shift(
   TSParser *self,
   StackVersion version,
@@ -1665,6 +1672,7 @@ static void ts_parser__shift(
     LOG("shift state:%u, from_state:%u", next_state, state);
   }
 
+  StackVersion source = version;
   if (fork) {
     version = wb_ts_stack_copy_version(self->stack, version);
     wb_ts_stack_record_ambiguous_extra(self->stack);
@@ -1695,6 +1703,7 @@ static void ts_parser__shift(
       self->stack, version, ts_subtree_scanner_state_id(subtree_to_push)
     );
   }
+  if (fork) ts_parser__merge_into_earlier_version(self, version, source);
 }
 
 TS_SPEED_INLINE void ts_parser__confirm_incorporated_recovery(TSParser *self, StackVersion version, const SubtreeArray *children, bool normal_reduction);
@@ -1742,13 +1751,6 @@ static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, S
   // Pending reduction slices still refer to their version indices.
   wb_ts_stack_halt(self->stack, discarded);
   return true;
-}
-
-static bool ts_parser__merge_into_earlier_version(TSParser *self, StackVersion version, StackVersion excluded) {
-  for (StackVersion i = 0; i < version; i++) {
-    if (i != excluded && wb_ts_stack_merge(self->stack, i, version)) return true;
-  }
-  return false;
 }
 
 static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
