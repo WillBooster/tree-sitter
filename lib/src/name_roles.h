@@ -575,6 +575,14 @@ static uint16_t name_role_at_leaf(TSParser *self, uint32_t context, Subtree chil
   return role == NAME_MAP_BOUND_WITHOUT_ROLE ? 0 : role;
 }
 
+static bool name_role_is_consistent(TSParser *self, StackVersion version, Subtree child, Length leaf, uint16_t role) {
+  for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
+    if (i != version && wb_ts_stack_is_active(self->stack, i) &&
+        name_role_at_leaf(self, *wb_ts_stack_name_roles(self->stack, i), child, leaf) != role) return false;
+  }
+  return true;
+}
+
 static uint16_t name_role_candidate(TSParser *self, StackVersion version, MutableSubtree parent, TSSymbol *raw, bool snapshot) {
   Length start = wb_ts_stack_position(self->stack, version);
   const Subtree *children = ts_subtree_children(parent);
@@ -587,8 +595,11 @@ static uint16_t name_role_candidate(TSParser *self, StackVersion version, Mutabl
     *raw = ts_subtree_symbol(child);
     TSSymbol alias = ts_language_alias_at(self->language, parent.ptr->production_id, 0);
     if (ts_subtree_child_count(child) || !name_role_is_identifier(self->language, alias ? alias : *raw)) return 0;
-    return snapshot ? ts_subtree_identifier_role(child) :
-      name_role_at_leaf(self, *wb_ts_stack_name_roles(self->stack, version), child, length_add(start, ts_subtree_padding(child)));
+    Length leaf = length_add(start, ts_subtree_padding(child));
+    uint16_t role = snapshot ? ts_subtree_identifier_role(child) :
+      name_role_at_leaf(self, *wb_ts_stack_name_roles(self->stack, version), child, leaf);
+    if (!snapshot && role && !name_role_is_consistent(self, version, child, leaf, role)) return 0;
+    return role;
   }
   return 0;
 }
