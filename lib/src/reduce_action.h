@@ -9,11 +9,11 @@ extern "C" {
 #include "tree_sitter/api.h"
 
 typedef struct {
-  uint32_t count;
   TSSymbol symbol;
-  int dynamic_precedence;
-  unsigned short production_id;
+  uint8_t child_count;
   bool is_extra;
+  int16_t dynamic_precedence;
+  uint16_t production_id;
 } ReduceAction;
 
 typedef Array(ReduceAction) ReduceActionSet;
@@ -22,7 +22,7 @@ typedef Array(ReduceAction) ReduceActionSet;
 // sequence whatever order its reductions were added in.
 static inline bool ts_reduce_action_precedes(ReduceAction left, ReduceAction right) {
   if (left.symbol != right.symbol) return left.symbol > right.symbol;
-  if (left.count != right.count) return left.count < right.count;
+  if (left.child_count != right.child_count) return left.child_count < right.child_count;
   if (left.is_extra != right.is_extra) return !left.is_extra;
   if (left.production_id != right.production_id) return left.production_id < right.production_id;
   return left.dynamic_precedence < right.dynamic_precedence;
@@ -34,7 +34,7 @@ static inline void ts_reduce_action_set_add(ReduceActionSet *self,
                                             ReduceAction new_action) {
   for (uint32_t i = 0; i < self->size; i++) {
     ReduceAction action = self->contents[i];
-    if (action.symbol == new_action.symbol && action.count == new_action.count &&
+    if (action.symbol == new_action.symbol && action.child_count == new_action.child_count &&
         action.is_extra == new_action.is_extra) {
       if (ts_reduce_action_precedes(new_action, action)) self->contents[i] = new_action;
       return;

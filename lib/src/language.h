@@ -7,6 +7,7 @@ extern "C" {
 
 #include "./subtree.h"
 #include "./parser.h"
+#include "./reduce_action.h"
 
 #define ts_builtin_sym_error_repeat (ts_builtin_sym_error - 1)
 
@@ -199,31 +200,28 @@ static inline const uint32_t *ts_language_actions(
   return entry.actions;
 }
 
-static inline bool ts_parse_action_is_reduce(const TSParseAction *action) {
-  return action->type == TSParseActionTypeReduce || action->type == TSParseActionTypeReduceExtra;
-}
-
 static inline bool ts_packed_parse_action_is_reduce(uint32_t action) {
   uint32_t type = action & TS_PARSE_ACTION_TYPE_MASK;
   return type == TSParseActionTypeReduce || type == TSParseActionTypeReduceExtra;
 }
 
-// Decode an action packed as `parser.h` describes.
-static inline TSParseAction ts_language_parse_action(const TSLanguage *self, ActionLayout layout, uint32_t action) {
-  TSParseAction result = {.type = action & TS_PARSE_ACTION_TYPE_MASK};
-  if (ts_packed_parse_action_is_reduce(action)) {
-    const uint32_t *record = self->parse_actions + ((action & TS_PARSE_ACTION_MASK) >> layout.record_shift);
-    result.reduce.symbol = record[0] & 0xffff;
-    result.reduce.child_count = (record[0] >> 16) & 0xff;
-    result.reduce.dynamic_precedence = (int16_t)(record[1] & 0xffff);
-    result.reduce.production_id = record[1] >> 16;
-  } else {
-    result.shift.state = (action >> 8) & 0xffff;
-    result.shift.extra = (action & TS_PARSE_ACTION_EXTRA) != 0;
-    result.shift.snapshot_role = (action & TS_PARSE_ACTION_ROLE_SNAPSHOT) != 0;
-    result.shift.starts_extra = (action & TS_PARSE_ACTION_EXTRA_START) != 0;
-  }
-  return result;
+static inline TSStateId ts_packed_shift_state(uint32_t action) {
+  return (TSStateId)(action >> 8);
+}
+
+static inline uint32_t ts_packed_reduce_offset(ActionLayout layout, uint32_t action) {
+  return (action & TS_PARSE_ACTION_MASK) >> layout.record_shift;
+}
+
+static inline ReduceAction ts_language_reduce_action(const TSLanguage *self, ActionLayout layout, uint32_t action) {
+  const uint32_t *record = self->parse_actions + ts_packed_reduce_offset(layout, action);
+  return (ReduceAction){
+    .symbol = (uint16_t)record[0],
+    .child_count = (uint8_t)(record[0] >> 16),
+    .is_extra = (action & TS_PARSE_ACTION_TYPE_MASK) == TSParseActionTypeReduceExtra,
+    .dynamic_precedence = (int16_t)record[1],
+    .production_id = (uint16_t)(record[1] >> 16),
+  };
 }
 
 static inline bool ts_table_entry_has_reduce_action(const TableEntry *entry) {

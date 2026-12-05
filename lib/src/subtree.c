@@ -620,9 +620,8 @@ static void ts_subtree__reset_child_summary_fields(SubtreeHeapData *node) {
   );
 }
 
-void wb_ts_subtree_summarize_children(SubtreePool *pool, MutableSubtree self, const TSLanguage *language) {
+static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree self, const TSLanguage *language) {
   ts_assert(!ts_mutable_subtree_is_inline(self));
-  ts_subtree__reset_child_summary_fields(self.ptr);
 
   bool is_extra_group = ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_EXTRA_GROUP);
   bool charges_error_extent = self.ptr->symbol == ts_builtin_sym_error ||
@@ -657,6 +656,11 @@ void wb_ts_subtree_summarize_children(SubtreePool *pool, MutableSubtree self, co
   }
 }
 
+void wb_ts_subtree_summarize_children(SubtreePool *pool, MutableSubtree self, const TSLanguage *language) {
+  ts_subtree__reset_child_summary_fields(self.ptr);
+  ts_subtree__summarize_children(pool, self, language);
+}
+
 Subtree wb_ts_subtree_new_extra_group(
   SubtreePool *pool,
   Subtree left,
@@ -677,7 +681,7 @@ Subtree wb_ts_subtree_new_extra_group(
     .stack_link_count = ts_subtree_stack_link_count(left) + ts_subtree_stack_link_count(right),
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
-  wb_ts_subtree_summarize_children(pool, result, language);
+  ts_subtree__summarize_children(pool, result, language);
   return ts_subtree_from_mut(result);
 }
 
@@ -696,7 +700,7 @@ MutableSubtree wb_ts_subtree_finish_node(SubtreePool *pool, SubtreeHeapData *dat
     .flags = flags,
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
-  wb_ts_subtree_summarize_children(pool, result, language);
+  ts_subtree__summarize_children(pool, result, language);
   return result;
 }
 
