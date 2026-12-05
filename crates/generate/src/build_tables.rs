@@ -191,6 +191,7 @@ pub fn build_tables(
         None
     };
     let keyword_constraints = KeywordMergeConstraints {
+        raw_keyword_pairs: &unsafe_keyword_pairs,
         fallback_exclusions: fallback.as_ref().map(|f| &f.excluded),
         always_substituted: always_substituted_keywords,
         substituted_keywords: &keywords,

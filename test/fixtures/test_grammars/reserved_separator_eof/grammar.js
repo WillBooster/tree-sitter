@@ -8,6 +8,8 @@ export default grammar({
       seq('a', $.group, optional($.raw)),
       seq('b', $.group, $.keyword),
       seq('c', $.identifier),
+      seq('d', $.group, choice($.keyword, $.raw)),
+      seq('e', $.group, $.keyword, 'x'),
     )),
     group: () => seq('(', ')'),
     raw: () => '@',
