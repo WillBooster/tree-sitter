@@ -1,0 +1,19 @@
+===========================
+Trailing word-like separators before EOF
+===========================
+
+a()~~
+
+---
+
+(source (group))
+
+===========================
+A keyword-only context rejects a joined identifier
+===========================
+
+e()ifx
+
+---
+
+(ERROR (group) (identifier))

@@ -1,0 +1,9 @@
+==============================
+A separator ends before a reserved keyword
+==============================
+
+a() @if
+
+---
+
+(source (group) (keyword))

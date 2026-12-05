@@ -1,0 +1,19 @@
+==============================
+A shared keyword rule followed by a digit in one branch
+==============================
+
+a()if1 b()if x
+
+---
+
+(source (head (group) (keyword)) (digit) (head (group) (keyword)) (tail))
+
+==============================
+A separate word after the shared rule requires a boundary
+==============================
+
+b()ifx
+
+---
+
+(ERROR (group) (identifier))

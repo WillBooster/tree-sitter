@@ -5,6 +5,7 @@ mod equivalent_states;
 mod item;
 mod item_set_builder;
 mod minimize_parse_table;
+mod reserved_word_fallback;
 mod token_conflicts;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +24,7 @@ use self::{
     item::ItemKeyMap,
     item_set_builder::ParseItemSetBuilder,
     minimize_parse_table::{KeywordMergeConstraints, minimize_parse_table},
+    reserved_word_fallback::ReservedWordFallback,
     token_conflicts::TokenConflictMap,
 };
 use crate::{
@@ -119,6 +121,11 @@ pub fn build_tables(
     let item_set_builder =
         ParseItemSetBuilder::new(syntax_grammar, lexical_grammar, inlines, &item_key_map);
     let following_tokens = get_following_tokens(syntax_grammar, lexical_grammar, &item_set_builder);
+    let extra_starts: TokenSet = syntax_grammar
+        .extra_symbols
+        .iter()
+        .flat_map(|&extra| item_set_builder.first_set(extra).iter())
+        .collect();
     let (mut parse_table, parse_state_info) = build_parse_table(
         syntax_grammar,
         lexical_grammar,
@@ -170,7 +177,22 @@ pub fn build_tables(
     } else {
         TokenSet::new()
     };
+    let fallback = if optimizations.contains(OptLevel::MergeStates) && immediate_keywords.is_empty()
+    {
+        ReservedWordFallback::new(
+            syntax_grammar,
+            lexical_grammar,
+            &parse_table,
+            &keywords,
+            &extra_starts,
+            &token_conflict_map,
+        )
+    } else {
+        None
+    };
     let keyword_constraints = KeywordMergeConstraints {
+        raw_keyword_pairs: &unsafe_keyword_pairs,
+        fallback_exclusions: fallback.as_ref().map(|f| &f.excluded),
         always_substituted: always_substituted_keywords,
         substituted_keywords: &keywords,
         context_dependent: unsafe_keyword_pairs
@@ -199,6 +221,7 @@ pub fn build_tables(
         &token_conflict_map,
         &unsafe_keyword_pairs,
         &immediate_keywords,
+        fallback.as_ref(),
         str_pool,
     );
     populate_external_lex_states(&mut parse_table, syntax_grammar, lexical_grammar);
