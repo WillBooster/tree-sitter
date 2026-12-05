@@ -1795,7 +1795,7 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     }
     if (j < slice_version) {
       removed_version_count++;
-    } else if (slice_version > version_limit && !wb_ts_stack_is_first_clean_version_in_state(self->stack, slice_version)) {
+    } else if (slice_version > version_limit && !wb_ts_stack_is_first_viable_version_in_state(self->stack, slice_version)) {
       if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
         version_limit++;
       } else {
@@ -2937,7 +2937,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > MAX_VERSION_COUNT;) {
-    if (wb_ts_stack_is_first_clean_version_in_state(self->stack, i)) continue;
+    if (wb_ts_stack_is_first_viable_version_in_state(self->stack, i)) continue;
     ts_parser__log_version_limit(self, "condense", i, true);
     wb_ts_stack_remove_version(self->stack, i);
     made_changes = true;

@@ -1505,12 +1505,16 @@ static bool stack__is_clean_budget_head(const StackHead *head) {
     !head->unconfirmed_recovery && !head->has_unconfirmed_missing_token;
 }
 
-bool wb_ts_stack_is_first_clean_version_in_state(Stack *self, StackVersion version) {
+bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version) {
   const StackHead *head = array_get(&self->heads, version);
-  if (!stack__is_clean_budget_head(head)) return false;
-  for (StackVersion i = 0; i < version; i++) {
+  if (head->status != StackStatusActive || head->node->state == ERROR_STATE || head->has_unconfirmed_missing_token) return false;
+  StackVersion count = head->node->error_cost ? self->heads.size : version;
+  for (StackVersion i = 0; i < count; i++) {
     const StackHead *other = array_get(&self->heads, i);
-    if (other->node->state == head->node->state && stack__is_clean_budget_head(other)) return false;
+    if (other->status != StackStatusActive || other->node->state != head->node->state ||
+        other->has_unconfirmed_missing_token) continue;
+    if (other->node->error_cost < head->node->error_cost ||
+        (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
   return true;
 }

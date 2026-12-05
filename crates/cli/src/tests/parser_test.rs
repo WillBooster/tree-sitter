@@ -3490,15 +3490,19 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         alternatives.push(serde_json::json!({"type": "SEQ", "members": [
             {"type": "SYMBOL", "name": name},
             {"type": "STRING", "value": "b"},
-            {"type": "STRING", "value": format!("c{i}")}
+            {"type": "STRING", "value": format!("c{i}")},
+            {"type": "STRING", "value": ";"}
         ]}));
     }
-    rules.insert(
+    let mut ordered_rules = serde_json::Map::new();
+    ordered_rules.insert(
         "source_file".into(),
+        serde_json::json!({"type": "REPEAT", "content": {"type": "SYMBOL", "name": "item"}}),
+    );
+    ordered_rules.insert(
+        "item".into(),
         serde_json::json!({"type": "CHOICE", "members": alternatives}),
     );
-    let mut ordered_rules = serde_json::Map::new();
-    ordered_rules.insert("source_file".into(), rules.remove("source_file").unwrap());
     ordered_rules.extend(rules);
     let grammar = serde_json::json!({
         "name": "parse_budget_diagnostics",
@@ -3512,13 +3516,15 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         .set_language(&get_test_language(&name, &code, None))
         .unwrap();
     for i in 0..12 {
-        let source = format!("abc{i}");
-        let tree = parser.parse(&source).unwrap();
-        assert_eq!(
-            tree.root_node().to_sexp(),
-            format!("(source_file (prefix{i}))"),
-            "{source}"
-        );
+        for (prefix, expected_prefix) in [("", ""), ("b", " (ERROR)")] {
+            let source = format!("{prefix}abc{i};");
+            let tree = parser.parse(&source).unwrap();
+            assert_eq!(
+                tree.root_node().to_sexp(),
+                format!("(source_file{expected_prefix} (item (prefix{i})))"),
+                "{source}"
+            );
+        }
     }
 }
 
