@@ -87,6 +87,25 @@ static bool name_scope_same_bindings(NameMapPool *maps, const NameScope *x, cons
     name_map_equal(maps, x->joined_invalidated, y->joined_invalidated);
 }
 
+static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
+  TSParser *parser = payload;
+  NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
+  NameMapPool *maps = &parser->name_roles->maps;
+  uint32_t key;
+  if ((winner.pending_scope >> 16) && winner.pending != other.pending) {
+    key = name_map_added_key(maps, winner.pending, other.pending);
+    winner.pending = other.pending;
+  } else if ((winner.closing_destination >> 16) && winner.collect_locals) {
+    key = name_map_added_key(maps, winner.locals, other.locals);
+    if (!key || name_map_added_key(maps, winner.names, other.names) != key) return false;
+    winner.locals = other.locals;
+    winner.names = other.names;
+  } else {
+    return false;
+  }
+  return key && !name_map_get(maps, other.invalidated, key) && !memcmp(&winner, &other, sizeof(winner));
+}
+
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
 static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackRoleJoinMode mode) {
@@ -629,7 +648,7 @@ static bool name_role_contradicts_reduction(TSParser *self, StackVersion version
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
                                                      MutableSubtree parent, const NameRoleConflict *conflict) {
   if (!name_role_contradicts_reduction(self, version, parent, conflict)) return;
-  TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){1, 0});
+  TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){.cost = 1});
   parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
 }
 

@@ -62,7 +62,7 @@ export default grammar({
     annotation: () => seq('[', 'ann', ']'),
     group: $ => seq('[', field('declarator', $._function_declarator), ']'),
     parameters: $ => seq('(', $._parameter_item, repeat(seq(',', $._parameter_item)), ')'),
-    _parameter_item: $ => choice($._parameter, $.parameter_group, $.conditional_parameter),
+    _parameter_item: $ => choice($._slot, $.parameter_group, $.conditional_parameter),
     conditional_parameter: $ => seq('maybe', $._slot, optional(seq('otherwise', $._slot)), 'end'),
     private_group: $ => seq('local', alias($._private_parameters, $.parameter_group)),
     _private_parameters: $ => seq('<', $._parameter, '>'),

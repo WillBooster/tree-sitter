@@ -212,6 +212,30 @@ static bool name_map_equal(NameMapPool *pool, uint32_t a, uint32_t b) {
   return equal;
 }
 
+// Find the one additional definite binding, following the differing branch of the persistent trie.
+static uint32_t name_map_added_key(NameMapPool *pool, uint32_t more, uint32_t less) {
+  while (more && !(more & NAME_MAP_OPTIONAL)) {
+    NameMapNode larger = name_map_node(pool, more);
+    if (!larger.bit) {
+      return !less && larger.child[0] != NAME_MAP_BOUND_WITHOUT_ROLE ? larger.prefix : 0;
+    }
+    if (!less) return 0;
+    NameMapNode smaller = name_map_node(pool, less);
+    if (larger.bit != smaller.bit || larger.prefix != smaller.prefix) {
+      unsigned shared = (smaller.prefix & larger.bit) != 0;
+      if (!name_map_equal(pool, larger.child[shared], less)) return 0;
+      more = larger.child[!shared];
+      less = 0;
+    } else {
+      unsigned changed = name_map_equal(pool, larger.child[0], smaller.child[0]);
+      if (!changed && !name_map_equal(pool, larger.child[1], smaller.child[1])) return 0;
+      more = larger.child[changed];
+      less = smaller.child[changed];
+    }
+  }
+  return 0;
+}
+
 static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   if (a == b) return a;
   if ((a ^ b) == NAME_MAP_OPTIONAL) return name_map_unmatched(a & b, mode);

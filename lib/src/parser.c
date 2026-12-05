@@ -1533,6 +1533,11 @@ static void ts_parser__log_tree_rank(TSParser *self, Subtree selected, Subtree a
           TREE_NAME(selected), winner.cost, TREE_NAME(alternative), other.cost);
       return;
     }
+    if (winner.capture_fallbacks != other.capture_fallbacks) {
+      LOG("select_preferred_capture symbol:%s, fallbacks:%u, over_symbol:%s, other_fallbacks:%u",
+          TREE_NAME(selected), winner.capture_fallbacks, TREE_NAME(alternative), other.capture_fallbacks);
+      return;
+    }
   }
   LOG("select_higher_precedence symbol:%s, prec:%" PRId32 ", over_symbol:%s, other_prec:%" PRId32,
       TREE_NAME(selected), ts_grammar_score(store, selected_rank), TREE_NAME(alternative),
@@ -1643,20 +1648,24 @@ TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
 }
 TS_NOINLINE bool wb_ts_rank_better_tuple(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
-  return left.cost == right.cost ? left.score > right.score : left.cost < right.cost;
+  if (left.cost != right.cost) return left.cost < right.cost;
+  if (left.capture_fallbacks != right.capture_fallbacks) return left.capture_fallbacks < right.capture_fallbacks;
+  return left.score > right.score;
 }
 
 TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
   uint64_t cost = (uint64_t)left.cost + right.cost;
   int64_t score = (int64_t)left.score + right.score;
+  uint64_t fallbacks = (uint64_t)left.capture_fallbacks + right.capture_fallbacks;
   TSRoleTuple sum = {
+    .capture_fallbacks = fallbacks > UINT32_MAX ? UINT32_MAX : (uint32_t)fallbacks,
     .cost = cost > UINT32_MAX ? UINT32_MAX : (uint32_t)cost,
     .score = score > INT32_MAX   ? INT32_MAX
              : score < INT32_MIN ? INT32_MIN
                                  : (int32_t)score,
   };
-  if (!sum.cost && !ts_rank_is_indirect((uint32_t)sum.score)) {
+  if (!sum.cost && !sum.capture_fallbacks && !ts_rank_is_indirect((uint32_t)sum.score)) {
     return (uint32_t)sum.score;
   }
   return wb_ts_rank_save(store, sum);
@@ -1878,6 +1887,11 @@ static void ts_parser__push_reduced_node(
     next_state = state;
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   } else if (TS_UNLIKELY(self->tree_pool.role_store)) {
+    if (wb_ts_stack_take_capture_fallback(self->stack, slice_version)) {
+      TSRoleTuple rank = ts_rank_tuple(self->tree_pool.role_store, parent.ptr->dynamic_precedence);
+      if (rank.capture_fallbacks < UINT32_MAX) rank.capture_fallbacks++;
+      parent.ptr->dynamic_precedence = wb_ts_rank_save(self->tree_pool.role_store, rank);
+    }
     wb_ts_subtree_compact_identifiers(&self->tree_pool, parent);
     const uint16_t *op = name_role_ops(self->language, symbol);
     if (!wb_ts_stack_extra_context(self->stack, slice_version)) {
@@ -3164,7 +3178,7 @@ TSParser *wb_ts_parser_new(void) {
   array_init(&self->reduce_actions);
   array_reserve(&self->reduce_actions, 4);
   self->tree_pool = wb_ts_subtree_pool_new(32);
-  self->stack = wb_ts_stack_new(&self->tree_pool,self,ts_name_roles_join);
+  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture);
   self->scanner_states.seed = scanner_state_mix64(
     (uint64_t)(uintptr_t)self ^ UINT64_C(0x736f6d6570736575)
   );
