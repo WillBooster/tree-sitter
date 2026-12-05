@@ -323,7 +323,7 @@ MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self) {
   return result;
 }
 
-Subtree wb_ts_subtree_set_identifier_role(SubtreePool *pool, Subtree leaf, uint16_t role) {
+Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *pool, Subtree leaf, uint32_t roles) {
   MutableSubtree result = wb_ts_subtree_make_mut(pool, leaf);
   if (ts_subtree_is_inline(leaf)) {
     uint8_t flags = (ts_subtree_visible(leaf) ? SUBTREE_FLAG_VISIBLE : 0) |
@@ -335,7 +335,7 @@ Subtree wb_ts_subtree_set_identifier_role(SubtreePool *pool, Subtree leaf, uint1
       .flags = flags, .ref_count = 1, .promoted_identifier = true,
     };
   }
-  result.ptr->identifier_role = role;
+  result.ptr->identifier_roles = roles;
   return ts_subtree_from_mut(result);
 }
 

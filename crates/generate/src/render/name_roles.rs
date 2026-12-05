@@ -154,6 +154,16 @@ impl Generator {
                 continue;
             };
             let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
+            if *child_count > 1 && role != 0 {
+                let profile = self.name_roles.as_ref().unwrap();
+                if !profile.required_uses.is_empty()
+                    && profile
+                        .required_uses
+                        .contains(self.str_pool.resolve(self.metadata_for_symbol(*symbol).0))
+                {
+                    lengths.insert(*child_count);
+                }
+            }
             if *child_count > 0
                 && role != 0
                 && roles_by_length
