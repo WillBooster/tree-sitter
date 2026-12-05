@@ -1380,6 +1380,7 @@ static bool stack__merge(Stack *self, StackVersion version1, StackVersion versio
   if (head1->node->state == ERROR_STATE) {
     head1->node_count_at_last_error = head1->node->node_count;
   }
+  if (discarded) *discarded = version2;
   wb_ts_stack_remove_version(self, version2);
   return true;
 }
