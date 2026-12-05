@@ -1,0 +1,9 @@
+===========================
+Trailing word-like separators before EOF
+===========================
+
+a()~~
+
+---
+
+(source (group))

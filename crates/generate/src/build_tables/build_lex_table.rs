@@ -741,7 +741,7 @@ impl<'a> LexTableBuilder<'a> {
                 NfaState::AcceptEof
             )
         });
-        if eof_valid && completion.is_none() {
+        if eof_valid && transition_completion.is_none() {
             let next_state_id = *self.eof_state.get_or_insert_with(|| {
                 let id = self.table.states.len() as LexStateId;
                 self.table.states.push(LexState {
