@@ -3520,36 +3520,47 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         ]}),
     );
     ordered_rules.extend(rules);
-    let grammar = serde_json::json!({
-        "name": "parse_budget_diagnostics",
+    let mut grammar = serde_json::json!({
         "extras": [{"type": "SYMBOL", "name": "comment"}],
         "conflicts": [conflict],
         "rules": ordered_rules
     });
-    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
-    let mut parser = Parser::new();
-    parser
-        .set_language(&get_test_language(&name, &code, None))
-        .unwrap();
-    for i in 0..66 {
-        for (prefix, expected_prefix, extra, expected_extra) in [
-            ("", "", "", ""),
-            ("b", " (ERROR)", "", ""),
-            ("", "", "/*text*/", " (comment)"),
-            (
-                "/*start*/!",
-                " (annotation (comment))",
-                "/*text*/",
-                " (comment)",
-            ),
-        ] {
-            let source = format!("{prefix}ab{extra}c{i};");
-            let tree = parser.parse(&source).unwrap();
-            assert_eq!(
-                tree.root_node().to_sexp(),
-                format!("(source_file{expected_prefix} (item (prefix{i}){expected_extra}))"),
-                "{source}"
-            );
+    for (grammar_name, name_roles) in [
+        ("ambiguous_prefixes", serde_json::Value::Null),
+        (
+            "ambiguous_prefixes_with_roles",
+            serde_json::json!({
+                "identifiers": ["prefix0"], "uses": {"value": "prefix0"}, "bindings": []
+            }),
+        ),
+    ] {
+        grammar["name"] = grammar_name.into();
+        grammar["name_roles"] = name_roles;
+        let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+        let mut parser = Parser::new();
+        parser
+            .set_language(&get_test_language(&name, &code, None))
+            .unwrap();
+        for i in 0..66 {
+            for (prefix, expected_prefix, extra, expected_extra) in [
+                ("", "", "", ""),
+                ("b", " (ERROR)", "", ""),
+                ("", "", "/*text*/", " (comment)"),
+                (
+                    "/*start*/!",
+                    " (annotation (comment))",
+                    "/*text*/",
+                    " (comment)",
+                ),
+            ] {
+                let source = format!("{prefix}ab{extra}c{i};");
+                let tree = parser.parse(&source).unwrap();
+                assert_eq!(
+                    tree.root_node().to_sexp(),
+                    format!("(source_file{expected_prefix} (item (prefix{i}){expected_extra}))"),
+                    "{source}"
+                );
+            }
         }
     }
 }

@@ -1470,16 +1470,19 @@ static bool stack__same_small_subtree(Subtree a, Subtree b) {
   return true;
 }
 
+static bool stack__same_lexical_context(const StackHead *left, const StackHead *right) {
+  return left->node->after_extra == right->node->after_extra &&
+    left->scanner_state_id == right->scanner_state_id && left->extra_context_id == right->extra_context_id;
+}
+
 static bool stack__same_parse_state(const StackHead *head1, const StackHead *head2) {
   return
     head1->status == StackStatusActive &&
     head2->status == StackStatusActive &&
     head1->node->state == head2->node->state &&
-    head1->node->after_extra == head2->node->after_extra &&
     head1->node->position.bytes == head2->node->position.bytes &&
     head1->node->error_cost == head2->node->error_cost &&
-    head1->scanner_state_id == head2->scanner_state_id &&
-    head1->extra_context_id == head2->extra_context_id;
+    stack__same_lexical_context(head1, head2);
 }
 
 typedef struct {
@@ -1557,19 +1560,24 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   return stack__merge_prepared(self, version1, version2, merge, NULL);
 }
 
+static bool stack__is_viable_budget_head(const StackHead *head) {
+  return head->status == StackStatusActive && head->node->state != ERROR_STATE && !head->has_unconfirmed_missing_token;
+}
+
 static bool stack__is_clean_budget_head(const StackHead *head) {
-  return head->status == StackStatusActive && head->node->state != ERROR_STATE && !head->node->error_cost &&
-    !head->unconfirmed_recovery && !head->has_unconfirmed_missing_token;
+  return stack__is_viable_budget_head(head) && !head->node->error_cost && !head->unconfirmed_recovery;
 }
 
 bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version) {
   const StackHead *head = array_get(&self->heads, version);
-  if (head->status != StackStatusActive || head->node->state == ERROR_STATE || head->has_unconfirmed_missing_token) return false;
+  if (!stack__is_viable_budget_head(head)) return false;
   StackVersion count = head->node->error_cost ? self->heads.size : version;
+  uint32_t earlier_in_state = 0;
   for (StackVersion i = 0; i < count; i++) {
     const StackHead *other = array_get(&self->heads, i);
-    if (other->status != StackStatusActive || other->node->state != head->node->state ||
-        other->has_unconfirmed_missing_token) continue;
+    if (other->node->state != head->node->state || !stack__is_viable_budget_head(other)) continue;
+    if (i < version && ++earlier_in_state >= self->state_count) return false;
+    if (!stack__same_lexical_context(head, other)) continue;
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
