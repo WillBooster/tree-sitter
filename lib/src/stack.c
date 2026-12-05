@@ -1362,7 +1362,7 @@ static bool stack__best_completed_rank(const Stack *stack, const StackNode *node
   for (unsigned i = 0; i < node->link_count; i++) {
     Subtree tree = links[i].subtree;
     if (links[i].node != predecessor || !tree.ptr || !ts_subtree_child_count(tree) ||
-        ts_subtree_error_cost(tree) || ts_subtree_extra(tree) ||
+        ts_subtree_error_cost(tree) || ts_subtree_extra(tree) || ts_subtree_repeat_depth(tree) ||
         ts_subtree_padding(tree).bytes != ts_subtree_padding(reference).bytes ||
         ts_subtree_size(tree).bytes != ts_subtree_size(reference).bytes) return false;
     TSRoleRank rank = ts_subtree_dynamic_precedence(tree);
