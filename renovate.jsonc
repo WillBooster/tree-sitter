@@ -25,13 +25,6 @@
       "matchDepTypes": ["dependencies"],
       "rangeStrategy": "replace",
     },
-    // 50.0.0: Wasmtime 50 requires Rust 1.97, up from 1.96 in 49, breaking wasm-feature builds on Rust 1.96 despite the library declaring Rust 1.93. The pinned development toolchain is newer. https://github.com/bytecodealliance/wasmtime/releases/tag/v50.0.0
-    // The repository already excluded 50.0.0 for this reason: https://github.com/WillBooster/tree-sitter/pull/328. Version 50.0.1 does not resolve the higher minimum: https://github.com/bytecodealliance/wasmtime/releases/tag/v50.0.0.
-    // 51.0.0: Wasmtime 51 requires Rust 1.97, exceeding the library’s declared Rust 1.93 minimum and breaking wasm-feature builds on older supported Rust versions. The same incompatibility caused the previous major update to be rejected: https://github.com/WillBooster/tree-sitter/pull/318#issuecomment-6568103649; https://github.com/bytecodealliance/wasmtime/blob/v51.0.0/Cargo.toml#L231.
-    {
-      "matchPackageNames": ["wasmtime-c-api"],
-      "allowedVersions": "!/^(50\\.0\\.0|51\\.0\\.0)$/",
-    },
     // 9.0.0: The existing notify-debouncer-full 0.7 uses notify 8, so its watch method cannot accept the notify 9 RecursiveMode imported by xtask; resolving this requires changing code or updating the debouncer. The latter also excludes the close-write events xtask requires by default. https://github.com/notify-rs/notify/blob/notify-9.0.0/docs/UPGRADING_V8_TO_V9.md https://github.com/WillBooster/tree-sitter/pull/390#issuecomment-7240144892
     {
       "matchPackageNames": ["notify"],

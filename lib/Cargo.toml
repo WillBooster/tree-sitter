@@ -4,7 +4,7 @@ version.workspace = true
 description = "WillBooster's fork of the Tree-sitter parsing library, with Rust bindings"
 authors.workspace = true
 edition.workspace = true
-rust-version = "1.93"
+rust-version = "1.97"
 readme = "binding_rust/README.md"
 homepage.workspace = true
 repository.workspace = true
@@ -52,7 +52,7 @@ package = "wasmtime-c-api-impl"
 version = "51.0.0"
 
 [build-dependencies]
-bindgen = { optional = true, version = "0.73.0" }
+bindgen = { default-features = false, features = [ "logging", "runtime" ], optional = true, version = "0.73.0" }
 cc.workspace = true
 
 [lib]
