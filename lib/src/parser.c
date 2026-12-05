@@ -1734,7 +1734,18 @@ static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, Red
   return true;
 }
 
+static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, StackVersion current) {
+  StackVersion discarded = wb_ts_stack_overflow_alternative(self->stack, count, current);
+  if (discarded == STACK_VERSION_NONE) return false;
+  ts_parser__log_version_limit(self, "reduce", discarded, true);
+  // Pending reduction slices still refer to their version indices.
+  wb_ts_stack_halt(self->stack, discarded);
+  return true;
+}
+
 // code-gauge-allow functionParameterCount -- the parse loop passes every property of the reduction action
+// code-gauge-allow functionCognitiveComplexity -- each grouped reduction updates version indices after a discard or merge
+// code-gauge-allow functionNcss -- overflow handling shares live version indices with the rest of the reduction
 static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSymbol symbol, uint32_t count,
                                       TSRoleRank dynamic_precedence, uint16_t production_id, ReductionContext context,
                                       bool is_extra, const TableEntry *role_conflict) {
@@ -1765,9 +1776,12 @@ static StackVersion ts_parser__reduce(TSParser *self, StackVersion version, TSSy
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
     if ((uint64_t)slice_version > version_limit) {
-      i = ts_parser__discard_overflow_slices(self, &pop, i, slice_version);
-      removed_version_count++;
-      continue;
+      if (!ts_parser__make_reduction_room(self, initial_version_count, version)) {
+        i = ts_parser__discard_overflow_slices(self, &pop, i, slice_version);
+        removed_version_count++;
+        continue;
+      }
+      version_limit++;
     }
 
     MutableSubtree parent = ts_parser__build_slice_parent(
@@ -2845,6 +2859,23 @@ static bool ts_parser__advance(
 
 static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version);
 
+static bool ts_parser__compact_binding_versions(TSParser *self) {
+  StackVersion count = wb_ts_stack_version_count(self->stack);
+  if (count <= MAX_VERSION_COUNT || !self->tree_pool.role_store) return false;
+  for (StackVersion i = 1; i < wb_ts_stack_version_count(self->stack); i++) {
+    if (ts_parser__merge_condense_version(self, i)) {
+      if (wb_ts_stack_version_count(self->stack) <= MAX_VERSION_COUNT) return true;
+      i--;
+    }
+  }
+  while (wb_ts_stack_version_count(self->stack) > MAX_VERSION_COUNT) {
+    StackVersion discarded;
+    if (!wb_ts_stack_merge_binding_alternatives(self->stack, &discarded)) break;
+    ts_parser__log_version_limit(self, "condense", discarded, true);
+  }
+  return wb_ts_stack_version_count(self->stack) < count;
+}
+
 static unsigned ts_parser__condense_stack(TSParser *self) {
   if (
     wb_ts_stack_version_count(self->stack) == 1 &&
@@ -2860,7 +2891,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     if (wb_ts_stack_is_halted(self->stack, i)) wb_ts_stack_remove_version(self->stack, i);
   }
 
-  bool made_changes = false;
+  bool made_changes = ts_parser__compact_binding_versions(self);
   unsigned min_error_cost = UINT_MAX;
   for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
     if (wb_ts_stack_unconfirmed_recovery(self->stack, i) &&
@@ -2922,13 +2953,8 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   // Enforce a hard upper bound on the number of stack versions by
   // discarding the least promising versions.
   while (wb_ts_stack_version_count(self->stack) > MAX_VERSION_COUNT) {
-    StackVersion discarded = UINT32_MAX;
-    if (!wb_ts_stack_merge_binding_alternatives(self->stack, &discarded)) {
-      ts_parser__log_version_limit(self, "condense", MAX_VERSION_COUNT, true);
-      wb_ts_stack_remove_version(self->stack, MAX_VERSION_COUNT);
-    } else {
-      ts_parser__log_version_limit(self, "condense", discarded, true);
-    }
+    ts_parser__log_version_limit(self, "condense", MAX_VERSION_COUNT, true);
+    wb_ts_stack_remove_version(self->stack, MAX_VERSION_COUNT);
     made_changes = true;
   }
 

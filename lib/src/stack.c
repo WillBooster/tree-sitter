@@ -1460,19 +1460,46 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   return stack__merge(self, version1, version2, StackRoleJoinExact, NULL);
 }
 
-bool wb_ts_stack_merge_binding_pair(Stack *self, StackVersion version1, StackVersion version2, StackVersion *discarded) {
-  if (!self->subtree_pool->role_store) return false;
-  return stack__merge(self, version1, version2, StackRoleJoinAgreement, discarded);
+static bool stack__is_clean_budget_head(const StackHead *head) {
+  return head->status == StackStatusActive && head->node->state != ERROR_STATE && !head->node->error_cost &&
+    !head->unconfirmed_recovery && !head->has_unconfirmed_missing_token;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live
+StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current) {
+  if (!self->subtree_pool->role_store) return STACK_VERSION_NONE;
+  for (StackVersion i = count; i-- > 1;) {
+    StackHead *later = array_get(&self->heads, i);
+    if (i == current || !stack__is_clean_budget_head(later)) continue;
+    for (StackVersion j = 0; j < i; j++) {
+      StackHead *earlier = array_get(&self->heads, j);
+      StackMerge merge;
+      if (!stack__is_clean_budget_head(earlier) ||
+          !stack__prepare_merge(self, earlier, later, &merge, StackRoleJoinAgreement)) continue;
+      StackVersion loser = merge.preferred > 0 ? j : i;
+      if (loser != current) return loser;
+    }
+  }
+  return STACK_VERSION_NONE;
 }
 
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded) {
   if (!self->subtree_pool->role_store) return false;
-  for (StackVersion i = wb_ts_stack_version_count(self); i-- > 1;) {
+  StackVersion count = wb_ts_stack_version_count(self);
+  StackVersion left = STACK_VERSION_NONE, right = STACK_VERSION_NONE;
+  for (StackVersion i = 1; i < count; i++) {
     for (StackVersion j = 0; j < i; j++) {
-      if (wb_ts_stack_merge_binding_pair(self, j, i, discarded)) return true;
+      StackMerge merge;
+      if (!stack__prepare_merge(self, array_get(&self->heads, j), array_get(&self->heads, i),
+                                &merge, StackRoleJoinAgreement)) continue;
+      if (merge.preferred) return stack__merge(self, j, i, StackRoleJoinAgreement, discarded);
+      if (left == STACK_VERSION_NONE) {
+        left = j;
+        right = i;
+      }
     }
   }
-  return false;
+  return left != STACK_VERSION_NONE && stack__merge(self, left, right, StackRoleJoinAgreement, discarded);
 }
 
 void wb_ts_stack_halt(Stack *self, StackVersion version) {
