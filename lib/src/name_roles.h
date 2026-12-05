@@ -469,15 +469,17 @@ static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, c
     return;
   }
   uint64_t owner = name_scope_attachment(NameRolePublishScope, op[1]);
-  uint32_t source_id = name_inner_scope(self, node, op[4], owner);
-  if (!source_id) {
-    TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
-    if (!child.id) return;
+  TSNode child = wb_ts_node_unique_direct_field(node, op[3]);
+  uint32_t direct_id = 0;
+  if (child.id) {
     child.context[3] = 0;
-    source_id = name_subtree_index(self, child, source, false);
-    if (!source_id) return;
+    direct_id = name_subtree_index(self, child, source, false);
   }
+  uint32_t source_id = name_inner_scope(self, node, op[4], owner);
+  if (!source_id) source_id = direct_id;
+  if (!source_id) return;
   uint32_t captured = array_get(&self->name_roles->subtree_values, source_id - 1)->value;
+  if (direct_id) scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, direct_id);
   scope->captures = name_map_remove(&self->name_roles->maps, scope->captures, source_id);
   scope->pending = scope->pending_scope == op[2]
     ? name_map_merge(&self->name_roles->maps, captured, scope->pending, NameMapOverlay)
