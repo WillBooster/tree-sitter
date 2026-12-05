@@ -1588,20 +1588,19 @@ static bool stack__is_clean_budget_head(const StackHead *head) {
   return stack__is_viable_budget_head(head) && !head->node->error_cost && !head->unconfirmed_recovery;
 }
 
-static bool stack__same_budget_context(const StackHead *left, const StackHead *right) {
-  return left->name_role_context_id == right->name_role_context_id && stack__same_lexical_context(left, right);
-}
-
-bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version) {
+bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version, unsigned role_limit) {
   const StackHead *head = array_get(&self->heads, version);
   if (!stack__is_viable_budget_head(head)) return false;
   StackVersion count = head->node->error_cost ? self->heads.size : version;
-  uint32_t earlier_in_state = 0;
+  uint32_t earlier_in_state = 0, earlier_in_lexical_context = 0;
   for (StackVersion i = 0; i < count; i++) {
     const StackHead *other = array_get(&self->heads, i);
     if (other->node->state != head->node->state || !stack__is_viable_budget_head(other)) continue;
     if (i < version && ++earlier_in_state >= self->state_count) return false;
-    if (!stack__same_budget_context(head, other)) continue;
+    if (!stack__same_lexical_context(head, other)) continue;
+    if (i < version && other->node->error_cost <= head->node->error_cost &&
+        ++earlier_in_lexical_context >= role_limit) return false;
+    if (head->name_role_context_id != other->name_role_context_id) continue;
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
