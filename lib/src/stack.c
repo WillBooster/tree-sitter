@@ -153,6 +153,8 @@ struct Stack {
   void *name_role_payload;
   StackNameRoleJoin join_name_roles;
   StackNameRoleCapturePreference prefers_capture;
+  StackRoleEnvironmentEqual same_environment;
+  Array(uint32_t) budget_environments;
 };
 
 typedef unsigned StackAction;
@@ -900,14 +902,15 @@ static void stack__clear_pop_all(Stack *self) {
 }
 
 Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJoin join_name_roles,
-                       StackNameRoleCapturePreference prefers_capture) {
+                       StackNameRoleCapturePreference prefers_capture, StackRoleEnvironmentEqual same_environment) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
   self->subtree_pool = subtree_pool;
-  self->name_role_payload=payload;
+  self->name_role_payload = payload;
   self->join_name_roles = join_name_roles;
   self->prefers_capture = prefers_capture;
+  self->same_environment = same_environment;
   self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, 0, &self->node_pool, NULL);
   wb_ts_stack_clear(self);
 
@@ -929,6 +932,7 @@ void wb_ts_stack_delete(Stack *self) {
     stack_head_delete(array_get(&self->heads, i), &self->node_pool, self->subtree_pool);
   }
   array_delete(&self->heads);
+  array_delete(&self->budget_environments);
   while (self->node_pool.head) {
     StackNode *node = self->node_pool.head;
     self->node_pool.head = node->next_free;
@@ -1588,6 +1592,29 @@ static bool stack__is_clean_budget_head(const StackHead *head) {
   return stack__is_viable_budget_head(head) && !head->node->error_cost && !head->unconfirmed_recovery;
 }
 
+static bool stack__already_counted_environment(Stack *self, uint32_t context) {
+  for (uint32_t i = 0; i < self->budget_environments.size; i++) {
+    if (self->same_environment(self->name_role_payload, context, *array_get(&self->budget_environments, i))) return true;
+  }
+  return false;
+}
+
+static bool stack__new_budget_environment(Stack *self, StackVersion version, unsigned limit) {
+  const StackHead *head = array_get(&self->heads, version);
+  array_clear(&self->budget_environments);
+  for (StackVersion i = 0; i < version; i++) {
+    const StackHead *other = array_get(&self->heads, i);
+    if (other->node->state != head->node->state || other->node->error_cost > head->node->error_cost ||
+        !stack__is_viable_budget_head(other) || !stack__same_lexical_context(head, other)) continue;
+    uint32_t context = other->name_role_context_id;
+    if (self->same_environment(self->name_role_payload, head->name_role_context_id, context)) return false;
+    if (stack__already_counted_environment(self, context)) continue;
+    array_push(&self->budget_environments, context);
+    if (self->budget_environments.size >= limit) return false;
+  }
+  return true;
+}
+
 bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version, unsigned role_limit) {
   const StackHead *head = array_get(&self->heads, version);
   if (!stack__is_viable_budget_head(head)) return false;
@@ -1598,13 +1625,12 @@ bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion vers
     if (other->node->state != head->node->state || !stack__is_viable_budget_head(other)) continue;
     if (i < version && ++earlier_in_state >= self->state_count) return false;
     if (!stack__same_lexical_context(head, other)) continue;
-    if (i < version && other->node->error_cost <= head->node->error_cost &&
-        ++earlier_in_lexical_context >= role_limit) return false;
+    if (i < version && other->node->error_cost <= head->node->error_cost) earlier_in_lexical_context++;
     if (head->name_role_context_id != other->name_role_context_id) continue;
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
-  return true;
+  return earlier_in_lexical_context < role_limit || stack__new_budget_environment(self, version, role_limit);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live

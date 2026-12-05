@@ -234,11 +234,16 @@ section unknown T; read T; mask
 Repeated uses retain the preferred parameter unless its binding contradicts the body
 ===================
 fn(int T) { T(j); T(j); }
-type T; fn(int T) { T(!); }
+type T;
+fn(int T) { fn(int T) { fn(int T) { fn(int T) { T(!); T(j); } } } }
 ---
 (document
   (function parameters: (parameters (named name: (name)))
     (block (call (value_use (name)) (value_argument)) (call (value_use (name)) (value_argument))))
   (type_binding name: (name))
   (function parameters: (parameters (abstract (unnamed (name))))
-    (block (declaration (type_use (name)) (type_argument)))))
+    (block (function parameters: (parameters (abstract (unnamed (name))))
+      (block (function parameters: (parameters (abstract (unnamed (name))))
+        (block (function parameters: (parameters (abstract (unnamed (name))))
+          (block (declaration (type_use (name)) (type_argument))
+                 (declaration (type_use (name)) (type_argument)))))))))))

@@ -32,7 +32,8 @@ typedef Array(StackSummaryEntry) StackSummary;
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
 typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode);
 typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
-Stack *wb_ts_stack_new(SubtreePool *, void *, StackNameRoleJoin, StackNameRoleCapturePreference);
+typedef bool (*StackRoleEnvironmentEqual)(void *, uint32_t, uint32_t);
+Stack *wb_ts_stack_new(SubtreePool *, void *, StackNameRoleJoin, StackNameRoleCapturePreference, StackRoleEnvironmentEqual);
 
 // Release the memory reserved for a given stack.
 void wb_ts_stack_delete(Stack *self);

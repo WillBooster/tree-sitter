@@ -88,6 +88,15 @@ static bool name_scope_same_bindings(NameMapPool *maps, const NameScope *x, cons
     name_map_equal(maps, x->joined_invalidated, y->joined_invalidated);
 }
 
+static bool name_scope_same_environment(void *payload, uint32_t a, uint32_t b) {
+  if (a == b) return true;
+  TSParser *parser = payload;
+  NameScope x = name_scope_load(parser, a), y = name_scope_load(parser, b);
+  NameMapPool *maps = &parser->name_roles->maps;
+  return x.pending_scope == y.pending_scope && name_map_equal(maps, x.names, y.names) &&
+    name_map_equal(maps, x.invalidated, y.invalidated) && name_map_equal(maps, x.pending, y.pending);
+}
+
 static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
   TSParser *parser = payload;
   NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
