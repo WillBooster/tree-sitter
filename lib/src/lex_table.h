@@ -78,8 +78,8 @@ static inline TSLexStateMeta ts_lex_state_meta(const TSLexTableView *v, uint16_t
 }
 
 /**
- * Hot loops pass a constant `wide_base` so that each table encoding gets its own specialized loop
- * instead of a per-state branch.
+ * The ASCII and UTF-16 loops specialize on table width for throughput. The UTF-8 Unicode loop
+ * shares both widths to keep the runtime smaller.
  */
 TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
   const TSLexTableView *v,
