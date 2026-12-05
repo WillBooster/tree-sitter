@@ -136,6 +136,11 @@ typedef Array(ReductionCandidate) ReductionCandidates;
 typedef Array(ReductionChoice) ReductionChoices;
 typedef Array(uint32_t) ReductionSlots;
 
+typedef struct {
+  StackVersion version;
+  uint32_t context, depth;
+} BudgetCandidate;
+
 struct Stack {
   uint32_t state_count;
   bool has_ambiguous_extras;
@@ -153,6 +158,8 @@ struct Stack {
   void *name_role_payload;
   StackNameRoleJoin join_name_roles;
   StackNameRoleCapturePreference prefers_capture;
+  StackRoleSharedDepth shared_depth;
+  Array(BudgetCandidate) budget_candidates;
 };
 
 typedef unsigned StackAction;
@@ -900,14 +907,15 @@ static void stack__clear_pop_all(Stack *self) {
 }
 
 Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJoin join_name_roles,
-                       StackNameRoleCapturePreference prefers_capture) {
+                       StackNameRoleCapturePreference prefers_capture, StackRoleSharedDepth shared_depth) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
   self->subtree_pool = subtree_pool;
-  self->name_role_payload=payload;
+  self->name_role_payload = payload;
   self->join_name_roles = join_name_roles;
   self->prefers_capture = prefers_capture;
+  self->shared_depth = shared_depth;
   self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, 0, &self->node_pool, NULL);
   wb_ts_stack_clear(self);
 
@@ -929,6 +937,7 @@ void wb_ts_stack_delete(Stack *self) {
     stack_head_delete(array_get(&self->heads, i), &self->node_pool, self->subtree_pool);
   }
   array_delete(&self->heads);
+  array_delete(&self->budget_candidates);
   while (self->node_pool.head) {
     StackNode *node = self->node_pool.head;
     self->node_pool.head = node->next_free;
@@ -1588,20 +1597,78 @@ static bool stack__is_clean_budget_head(const StackHead *head) {
   return stack__is_viable_budget_head(head) && !head->node->error_cost && !head->unconfirmed_recovery;
 }
 
-bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version) {
+static uint32_t stack__most_distinct_environment(Stack *self, uint32_t selected) {
+  uint32_t best = UINT32_MAX, best_depth = UINT32_MAX;
+  for (uint32_t i = 0; i < self->budget_candidates.size; i++) {
+    BudgetCandidate *candidate = array_get(&self->budget_candidates, i);
+    if (candidate->depth == UINT32_MAX) continue;
+    uint32_t depth = self->shared_depth(self->name_role_payload, selected, candidate->context);
+    if (depth > candidate->depth) candidate->depth = depth;
+    if (candidate->depth < best_depth) {
+      best = i;
+      best_depth = candidate->depth;
+    }
+  }
+  return best;
+}
+
+static uint32_t stack__seed_budget_environments(Stack *self, unsigned limit) {
+  uint32_t best = 0;
+  // These histories already qualify by rank. Spend the separate allowance on
+  // environments those histories do not represent.
+  for (unsigned i = 0; i < limit; i++) {
+    best = stack__most_distinct_environment(self, array_get(&self->budget_candidates, i)->context);
+    if (best == UINT32_MAX) break;
+  }
+  return best;
+}
+
+enum { BudgetUnseen, BudgetDiscard, BudgetKeep };
+
+static bool stack__new_budget_environment(Stack *self, StackVersion version, unsigned limit, StackBudgetChoices *choices) {
+  if (choices) {
+    if (!choices->size) array_grow_by(choices, self->heads.size);
+    uint8_t choice = *array_get(choices, version);
+    if (choice != BudgetUnseen) return choice == BudgetKeep;
+  }
+  const StackHead *head = array_get(&self->heads, version);
+  array_clear(&self->budget_candidates);
+  for (StackVersion i = 0; i < self->heads.size; i++) {
+    const StackHead *other = array_get(&self->heads, i);
+    if (other->node->state != head->node->state || other->node->error_cost > head->node->error_cost ||
+        !stack__is_viable_budget_head(other) || !stack__same_lexical_context(head, other)) continue;
+    array_push(&self->budget_candidates, ((BudgetCandidate){i, other->name_role_context_id, 0}));
+    if (choices) *array_get(choices, i) = BudgetDiscard;
+  }
+  uint32_t best = stack__seed_budget_environments(self, limit);
+  for (unsigned n = 0; n < limit && best != UINT32_MAX; n++) {
+    BudgetCandidate winner = *array_get(&self->budget_candidates, best);
+    if (choices) *array_get(choices, winner.version) = BudgetKeep;
+    else if (winner.version == version) return true;
+    best = stack__most_distinct_environment(self, winner.context);
+  }
+  return choices && *array_get(choices, version) == BudgetKeep;
+}
+
+bool wb_ts_stack_is_first_viable_version_in_state(
+  Stack *self, StackVersion version, unsigned role_limit, StackBudgetChoices *choices
+) {
   const StackHead *head = array_get(&self->heads, version);
   if (!stack__is_viable_budget_head(head)) return false;
+  bool retain_role_histories = stack__is_clean_budget_head(head);
   StackVersion count = head->node->error_cost ? self->heads.size : version;
-  uint32_t earlier_in_state = 0;
+  uint32_t earlier_in_state = 0, earlier_in_lexical_context = 0;
   for (StackVersion i = 0; i < count; i++) {
     const StackHead *other = array_get(&self->heads, i);
     if (other->node->state != head->node->state || !stack__is_viable_budget_head(other)) continue;
     if (i < version && ++earlier_in_state >= self->state_count) return false;
     if (!stack__same_lexical_context(head, other)) continue;
+    if (i < version && other->node->error_cost <= head->node->error_cost) earlier_in_lexical_context++;
+    if (retain_role_histories && head->name_role_context_id != other->name_role_context_id) continue;
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
-  return true;
+  return earlier_in_lexical_context < role_limit || stack__new_budget_environment(self, version, role_limit, choices);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live

@@ -88,6 +88,61 @@ static bool name_scope_same_bindings(NameMapPool *maps, const NameScope *x, cons
     name_map_equal(maps, x->joined_invalidated, y->joined_invalidated);
 }
 
+static uint32_t name_scope_pair_index(NameRolesWorkspace *workspace, uint32_t a, uint32_t b, uint32_t operation) {
+  uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, operation};
+  uint32_t index = scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
+  if (index == workspace->pair_results.size) array_push(&workspace->pair_results, UINT32_MAX);
+  return index;
+}
+
+// Scope-pair entries also cache joins. UINT32_MAX is their uncomputed marker.
+enum { ScopePairSharedDepth = StackRoleJoinRecovery + 1 };
+#define NAME_SCOPE_EQUAL_DEPTH (UINT32_MAX - 1)
+
+static uint32_t name_scope_entered_names(NameMapPool *maps, uint32_t visible, uint32_t entering) {
+  return name_map_merge(maps, visible, entering, NameMapOverlay);
+}
+
+static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
+  TSParser *parser = payload;
+  if (a == b) return UINT32_MAX;
+  NameRolesWorkspace *workspace = parser->name_roles;
+  array_clear(&workspace->scope_join_path);
+  uint32_t depth = NAME_SCOPE_EQUAL_DEPTH;
+  while (a != b) {
+    NameScope x = name_scope_load(parser, a), y = name_scope_load(parser, b);
+    bool same_visible = name_map_equal(&workspace->maps, x.names, y.names);
+    bool same_entered = same_visible;
+    if (x.pending || y.pending) {
+      uint32_t entered_x = name_scope_entered_names(&workspace->maps, x.names, x.pending);
+      uint32_t entered_y = name_scope_entered_names(&workspace->maps, y.names, y.pending);
+      same_entered = name_map_equal(&workspace->maps, entered_x, entered_y);
+      if (same_entered && same_visible && x.pending_scope != y.pending_scope &&
+          !name_map_equal(&workspace->maps, x.names, entered_x)) same_entered = false;
+    }
+    if (!name_map_equal(&workspace->maps, x.invalidated, y.invalidated)) same_entered = same_visible = false;
+    if (!same_entered || !same_visible) {
+      depth = same_entered || same_visible ? 1 : 0;
+      break;
+    }
+    uint32_t index = name_scope_pair_index(workspace, a, b, ScopePairSharedDepth);
+    uint32_t cached = *array_get(&workspace->pair_results, index);
+    if (cached != UINT32_MAX) {
+      depth = cached;
+      break;
+    }
+    array_push(&workspace->scope_join_path, ((ScopeJoinStep){a, b, index}));
+    a = x.parent;
+    b = y.parent;
+  }
+  while (workspace->scope_join_path.size) {
+    ScopeJoinStep pair = array_pop(&workspace->scope_join_path);
+    if (depth < NAME_SCOPE_EQUAL_DEPTH - 2) depth += 2;
+    *array_get(&workspace->pair_results, pair.index) = depth;
+  }
+  return depth == NAME_SCOPE_EQUAL_DEPTH ? UINT32_MAX : depth;
+}
+
 static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
   TSParser *parser = payload;
   NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
@@ -124,27 +179,25 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
       parent = a;
       break;
     }
-    uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, mode};
-    uint32_t index =
-      scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
-    if (index < workspace->pair_results.size) {
-      uint32_t cached = *array_get(&workspace->pair_results, index);
-      if (cached != UINT32_MAX) {
-        parent = cached;
-        break;
-      }
-    } else {
-      array_push(&workspace->pair_results, UINT32_MAX);
-    }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
       x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
       !name_map_equal(&workspace->maps, x.transferred_names, y.transferred_names) ||
       (x.pending_scope && !name_map_equal(&workspace->maps, x.pending, y.pending))
     );
-    bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
-    if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
-      parent = require_same_scopes ? NAME_SCOPE_INCOMPATIBLE : name_scope_save(self, (NameScope){
+    if (require_same_scopes && (x.scope != y.scope || different_handoff || x.opening_byte != y.opening_byte ||
+        (mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y)))) {
+      parent = NAME_SCOPE_INCOMPATIBLE;
+      break;
+    }
+    uint32_t index = name_scope_pair_index(workspace, a, b, mode);
+    uint32_t cached = *array_get(&workspace->pair_results, index);
+    if (cached != UINT32_MAX) {
+      parent = cached;
+      break;
+    }
+    if (x.scope != y.scope) {
+      parent = name_scope_save(self, (NameScope){
         .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
       });
       *array_get(&workspace->pair_results, index) = parent;
@@ -277,7 +330,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
   uint32_t destination = name_scope_destination(self, version, op, transfer);
   bool share_locals = scope->collect_locals && (choice || expose) && !destination;
   uint32_t entering = pending.scope == kind ? pending.names : 0;
-  uint32_t names = name_map_merge(&self->name_roles->maps, scope->names, entering, NameMapOverlay);
+  uint32_t names = name_scope_entered_names(&self->name_roles->maps, scope->names, entering);
   uint32_t locals = name_map_merge(&self->name_roles->maps, share_locals ? scope->locals : 0, entering, NameMapOverlay);
   // Every later fork inherits an opener shifted with only one stack head.
   uint32_t opening_byte = wb_ts_stack_version_count(self->stack) > 1 ? wb_ts_stack_position(self->stack, version).bytes : 0;

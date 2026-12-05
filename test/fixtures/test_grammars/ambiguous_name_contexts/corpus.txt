@@ -1,0 +1,15 @@
+===============================================
+A suffix selects the name bound in a shared block
+===============================================
+
+let A B C D E F G H I J; {A F} end5
+
+---
+
+(document
+  (binding5
+    (name) (name) (name) (name) (name)
+    (name) (name) (name) (name) (name))
+  (block
+    (value_use (name))
+    (type_use (name))))

@@ -162,6 +162,7 @@ struct TSParser {
   SubtreeArray trailing_extras;
   SubtreeArray trailing_extras2;
   SubtreeArray scratch_trees;
+  StackBudgetChoices budget_choices;
   TokenCache token_cache;
   struct {
     uint32_t byte;
@@ -1780,7 +1781,9 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
       removed_version_count++;
       continue;
     }
-    if (slice_version <= version_limit || wb_ts_stack_is_first_viable_version_in_state(self->stack, slice_version)) continue;
+    if (slice_version <= version_limit || wb_ts_stack_is_first_viable_version_in_state(
+      self->stack, slice_version, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, NULL
+    )) continue;
     if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
       version_limit++;
       continue;
@@ -2912,8 +2915,12 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     }
   }
 
+  // Descending removal leaves indices of all still-unexamined heads stable.
+  array_clear(&self->budget_choices);
   for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > MAX_VERSION_COUNT;) {
-    if (wb_ts_stack_is_first_viable_version_in_state(self->stack, i)) continue;
+    if (wb_ts_stack_is_first_viable_version_in_state(
+      self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, &self->budget_choices
+    )) continue;
     ts_parser__log_version_limit(self, "condense", i, true);
     wb_ts_stack_remove_version(self->stack, i);
     made_changes = true;
@@ -3124,7 +3131,7 @@ TSParser *wb_ts_parser_new(void) {
   array_init(&self->reduce_actions);
   array_reserve(&self->reduce_actions, 4);
   self->tree_pool = wb_ts_subtree_pool_new(32);
-  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture);
+  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture, name_scope_shared_depth);
   self->scanner_states.seed = scanner_state_mix64(
     (uint64_t)(uintptr_t)self ^ UINT64_C(0x736f6d6570736575)
   );
@@ -3160,6 +3167,7 @@ void wb_ts_parser_delete(TSParser *self) {
   array_delete(&self->trailing_extras);
   array_delete(&self->trailing_extras2);
   array_delete(&self->scratch_trees);
+  array_delete(&self->budget_choices);
   ts_free(self->table_cache.slots);
   ts_free(self);
 }
@@ -3311,6 +3319,18 @@ void wb_ts_parser_reset(TSParser *self) {
   self->parse_state = (TSParseState) {0};
 }
 
+// Recovery can resume behind a version that has already halted. Chasing its old
+// position lets forks accumulate across the remaining input before condensation.
+static uint32_t ts_parser__live_frontier(TSParser *self, StackVersion count, uint32_t previous) {
+  uint32_t furthest = 0;
+  for (StackVersion i = 0; i < count && furthest < previous; i++) {
+    if (!wb_ts_stack_is_active(self->stack, i)) continue;
+    uint32_t position = wb_ts_stack_position(self->stack, i).bytes;
+    if (position > furthest) furthest = position;
+  }
+  return furthest < previous ? furthest : previous;
+}
+
 TSTree *wb_ts_parser_parse(
   TSParser *self,
   TSInput input
@@ -3364,6 +3384,7 @@ TSTree *wb_ts_parser_parse(
   uint32_t position = 0, last_position = 0, version_count = 0;
   do {
     StackVersion starting_version_count = wb_ts_stack_version_count(self->stack);
+    last_position = ts_parser__live_frontier(self, starting_version_count, last_position);
     for (
       StackVersion version = 0;
       version_count = wb_ts_stack_version_count(self->stack),
