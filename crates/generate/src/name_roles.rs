@@ -216,7 +216,8 @@ impl NameRoles {
         }
         let mut remaining = self.required_uses.clone();
         for (role, rules) in &self.uses {
-            for rule in rules.names().iter().collect::<BTreeSet<_>>() {
+            let mut seen = HashSet::new();
+            for rule in rules.names().iter().filter(|rule| seen.insert(*rule)) {
                 let flags = u16::from(self.file_roles.contains(role))
                     | (u16::from(remaining.remove(rule)) << 1);
                 if flags != 0 {

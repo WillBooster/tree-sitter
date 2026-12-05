@@ -699,9 +699,9 @@ static bool name_role_has_unbound_alternative(TSParser *self, StackVersion versi
   return false;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- a rival must read the same leaf and namespace on a competing reduction
+// code-gauge-allow functionCognitiveComplexity -- a rival must read the same leaf on a competing reduction
 static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict, TSSymbol raw,
-                                uint16_t use, uint16_t required_role, uint16_t flags) {
+                                uint16_t use, uint16_t required_role) {
   const TableEntry *entry = conflict->entry;
   for (uint32_t i = 0; i < entry->action_count; i++) {
     uint32_t packed = entry->actions[i];
@@ -710,7 +710,6 @@ static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict
     if (action.child_count != conflict->child_count) continue;
     uint16_t role = self->language->name_roles[action.symbol] & NameRoleValueMask;
     if (!role || role == use || (required_role && role != required_role)) continue;
-    if ((flags ^ name_role_use_flags(self->language, action.symbol)) & NameRoleUseFile) continue;
     TSSymbol alias = ts_language_alias_at(self->language, action.production_id, 0);
     if (name_role_is_identifier(self->language, alias ? alias : raw)) return true;
   }
@@ -727,9 +726,9 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   uint16_t known = name_role_for_use(roles, flags);
   if (flags & NameRoleUseRequired) return known != use;
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
-  if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0, flags);
+  if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags) ||
-    name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known, flags);
+    name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known);
 }
 
 static bool name_role_contradicts_reduction(TSParser *self, StackVersion version, MutableSubtree parent,
