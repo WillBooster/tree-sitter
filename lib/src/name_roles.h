@@ -53,6 +53,7 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .scope = x.scope,
     .closing_destination = x.closing_destination == y.closing_destination ? x.closing_destination : 0,
     .names = name_map_merge(maps, x.names, y.names, NameMapAgreement),
+    .transferred_names = name_map_merge(maps, x.transferred_names, y.transferred_names, NameMapAgreement),
     .collect_locals = x.collect_locals && y.collect_locals,
     .locals = name_map_merge(maps, x.locals, y.locals, NameMapLocalAlternatives),
     .entry_names = name_map_merge(maps, x.entry_names, y.entry_names, NameMapAgreement),
@@ -137,7 +138,9 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
     }
     NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
     bool different_handoff = require_same_scopes && (
-      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope
+      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
+      !name_map_equal(&workspace->maps, x.transferred_names, y.transferred_names) ||
+      (x.pending_scope && !name_map_equal(&workspace->maps, x.pending, y.pending))
     );
     bool different_bindings = mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y);
     if (x.scope != y.scope || different_handoff || different_bindings || (require_same_scopes && x.opening_byte != y.opening_byte)) {
@@ -285,6 +288,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .choice = choice,
     .transparent = expose,
     .closing_destination = destination,
+    .transferred_names = entering,
     .collect_locals = destination || share_locals,
     .names = names,
     .locals = destination || share_locals ? locals : 0,
