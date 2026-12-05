@@ -2843,6 +2843,8 @@ static bool ts_parser__advance(
   }
 }
 
+static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version);
+
 static unsigned ts_parser__condense_stack(TSParser *self) {
   if (
     wb_ts_stack_version_count(self->stack) == 1 &&
@@ -2880,14 +2882,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     // it with the others. Otherwise, whether it survives would depend on the
     // versions compared first, since merging changes their node counts. After
     // this, no pair compared below can be merged.
-    bool merged = false;
-    for (StackVersion j = 0; j < i; j++) {
-      if (wb_ts_stack_merge(self->stack, j, i)) {
-        merged = true;
-        break;
-      }
-    }
-    if (merged) {
+    if (ts_parser__merge_condense_version(self, i)) {
       made_changes = true;
       i--;
       continue;
@@ -2991,6 +2986,21 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   return min_error_cost;
+}
+
+static bool ts_parser__merge_condense_version(TSParser *self, StackVersion version) {
+  for (StackVersion j = 0; j < version; j++) {
+    if (wb_ts_stack_merge(self->stack, j, version)) return true;
+  }
+  if (wb_ts_stack_version_count(self->stack) <= MAX_VERSION_COUNT) return false;
+  for (StackVersion j = 0; j < version; j++) {
+    StackVersion discarded;
+    if (wb_ts_stack_merge_binding_pair(self->stack, j, version, &discarded)) {
+      ts_parser__log_version_limit(self, "condense", discarded, true);
+      return true;
+    }
+  }
+  return false;
 }
 
 static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {

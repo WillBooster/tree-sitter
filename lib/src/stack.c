@@ -1389,11 +1389,16 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   return stack__merge(self, version1, version2, StackRoleJoinExact, NULL);
 }
 
+bool wb_ts_stack_merge_binding_pair(Stack *self, StackVersion version1, StackVersion version2, StackVersion *discarded) {
+  if (!self->subtree_pool->role_store) return false;
+  return stack__merge(self, version1, version2, StackRoleJoinAgreement, discarded);
+}
+
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded) {
   if (!self->subtree_pool->role_store) return false;
   for (StackVersion i = wb_ts_stack_version_count(self); i-- > 1;) {
     for (StackVersion j = 0; j < i; j++) {
-      if (stack__merge(self, j, i, StackRoleJoinAgreement, discarded)) return true;
+      if (wb_ts_stack_merge_binding_pair(self, j, i, discarded)) return true;
     }
   }
   return false;

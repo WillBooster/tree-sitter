@@ -158,6 +158,7 @@ unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version);
 // Merge the given two stack versions if possible, returning true
 // if they were successfully merged and false otherwise.
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2);
+bool wb_ts_stack_merge_binding_pair(Stack *self, StackVersion version1, StackVersion version2, StackVersion *discarded);
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded);
 
 // Determine whether the given two stack versions can be merged.
