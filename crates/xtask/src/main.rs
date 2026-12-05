@@ -325,17 +325,7 @@ macro_rules! watch_wasm {
         .map(PathBuf::from)
         .collect::<HashSet<PathBuf>>();
         let (tx, rx) = std::sync::mpsc::channel();
-        let config = Config::default()
-            .with_timeout(Duration::from_secs(1))
-            .with_notify_config(
-                notify_v9::Config::default()
-                    .with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE),
-            );
-        let mut debouncer = new_debouncer_opt::<_, RecommendedWatcher, RecommendedCache>(
-            config,
-            tx,
-            RecommendedCache::new(),
-        )?;
+        let mut debouncer = new_debouncer(Duration::from_secs(1), None, tx)?;
         debouncer.watch("lib/binding_web", RecursiveMode::NonRecursive)?;
 
         for result in rx {

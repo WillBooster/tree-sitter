@@ -9,13 +9,10 @@ use std::{
 
 use anyhow::{Result, anyhow};
 use notify::{
-    EventKind,
+    EventKind, RecursiveMode,
     event::{AccessKind, AccessMode},
 };
-use notify_debouncer_full::{
-    Config, RecommendedCache, new_debouncer_opt,
-    notify::{self as notify_v9, EventKindMask, RecommendedWatcher, RecursiveMode},
-};
+use notify_debouncer_full::new_debouncer;
 
 use crate::{CheckWasmExports, bail_on_err, watch_wasm};
 

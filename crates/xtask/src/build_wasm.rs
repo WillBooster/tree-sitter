@@ -12,13 +12,10 @@ use anyhow::{Result, anyhow, ensure};
 use etcetera::BaseStrategy as _;
 use indoc::indoc;
 use notify::{
-    EventKind,
+    EventKind, RecursiveMode,
     event::{AccessKind, AccessMode},
 };
-use notify_debouncer_full::{
-    Config, RecommendedCache, new_debouncer_opt,
-    notify::{self as notify_v9, EventKindMask, RecommendedWatcher, RecursiveMode},
-};
+use notify_debouncer_full::new_debouncer;
 use regex::Regex;
 use tree_sitter_loader::{IoError, LoaderError, WasmToolError};
 
