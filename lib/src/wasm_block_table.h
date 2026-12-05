@@ -12,15 +12,15 @@ typedef struct {
 
 static bool valid_block_action(const BlockActions *actions, uint32_t word) {
   const TSLanguage *language = actions->language;
+  uint32_t type = word & TS_PARSE_ACTION_TYPE_MASK;
+  if (type > TSParseActionTypeReduceExtra) return false;
+  if (type == TSParseActionTypeShift) return ts_packed_shift_state(word) < language->state_count;
   if (ts_packed_parse_action_is_reduce(word)) {
-    uint32_t record = (word & TS_PARSE_ACTION_MASK) >> actions->layout.record_shift;
-    if (record >= actions->words || actions->words - record < 2) return false;
+    uint32_t offset = ts_packed_reduce_offset(actions->layout, word);
+    if (offset >= actions->words || actions->words - offset < 2) return false;
+    ReduceAction action = ts_language_reduce_action(language, actions->layout, word);
+    return action.symbol < language->symbol_count && action.production_id < language->production_id_count;
   }
-  TSParseAction action = ts_language_parse_action(language, actions->layout, word);
-  if (action.type > TSParseActionTypeReduceExtra) return false;
-  if (action.type == TSParseActionTypeShift && action.shift.state >= language->state_count) return false;
-  if (ts_parse_action_is_reduce(&action) &&
-      (action.reduce.symbol >= language->symbol_count || action.reduce.production_id >= language->production_id_count)) return false;
   return true;
 }
 
