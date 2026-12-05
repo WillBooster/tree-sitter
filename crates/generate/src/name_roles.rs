@@ -132,6 +132,50 @@ impl NameRoles {
             .filter(|(names, _)| !names.is_empty())
     }
 
+    pub(crate) fn validate_required_uses(
+        &self,
+        grammar: &crate::prepare_grammar::PreparedGrammar,
+    ) -> Result<(), String> {
+        use crate::rules::SymbolType;
+        let syntax = &grammar.syntax_grammar;
+        for (index, var) in syntax.variables.iter().enumerate() {
+            let name = grammar.str_pool.resolve(var.name);
+            if !self.required_uses.contains(name) {
+                continue;
+            }
+            let valid = syntax
+                .variable_prod_ids(index)
+                .flat_map(|id| grammar.inlines.final_prod_ids(id))
+                .all(|id| {
+                    syntax.production(id).steps.first().is_some_and(|step| {
+                        let symbol = step.symbol();
+                        let raw = match symbol.kind {
+                            SymbolType::Terminal => {
+                                grammar.lexical_grammar.variables[symbol.index as usize].name
+                            }
+                            SymbolType::External => {
+                                syntax.external_tokens[symbol.index as usize].name
+                            }
+                            _ => return false,
+                        };
+                        let published = step
+                            .alias()
+                            .or_else(|| grammar.default_aliases.get(&symbol).copied())
+                            .map_or(raw, |alias| alias.value);
+                        self.identifiers
+                            .iter()
+                            .any(|id| id == grammar.str_pool.resolve(published))
+                    })
+                });
+            if !valid {
+                return Err(format!(
+                    "required use '{name}' must begin with a direct identifier token in every production"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn compile<'a>(
         &'a self,
         names: &[&'a str],
