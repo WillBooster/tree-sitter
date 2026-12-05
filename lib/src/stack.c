@@ -10,6 +10,8 @@
 #include <stdio.h>
 
 #define MAX_LINK_COUNT 8
+#define MAX_PREFERRED_PATH_STEPS 8
+#define MAX_PREFERRED_SUBTREE_NODES 32
 #define MAX_NODE_POOL_SIZE 256
 #define MAX_ITERATOR_COUNT 64
 #define MAX_EXTRA_CHAIN_COUNT 64
@@ -1323,6 +1325,72 @@ static int stack__preferred_completed_role_path(const Stack *stack, const StackH
   return stack__compare_completed_links(stack->subtree_pool, x, y);
 }
 
+static bool stack__same_small_subtree(Subtree a, Subtree b);
+static bool stack__best_completed_rank(const Stack *stack, const StackNode *node, StackNode *predecessor,
+                                       Subtree reference, TSRoleRank *best);
+
+// code-gauge-allow functionCognitiveComplexity -- compare bounded common suffixes before their completed alternatives
+static int stack__preferred_budget_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+  const StackNode *a = left->node, *b = right->node;
+  if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
+      left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
+  for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS; depth++) {
+    if (!a->link_count || !b->link_count) return 0;
+    const StackLink *x = stack_node_links_const(a), *y = stack_node_links_const(b);
+    if (a->link_count == 1 && b->link_count == 1 && stack__same_small_subtree(x[0].subtree, y[0].subtree)) {
+      a = x[0].node; b = y[0].node;
+      if (a == b || !stack_node__can_merge_predecessors(a, b)) return 0;
+      continue;
+    }
+    StackNode *predecessor = x[0].node;
+    if (!x[0].subtree.ptr || !ts_subtree_child_count(x[0].subtree)) return 0;
+    Subtree reference = x[0].subtree;
+    TSRoleRank best[2];
+    if (!stack__best_completed_rank(stack, a, predecessor, reference, &best[0]) ||
+        !stack__best_completed_rank(stack, b, predecessor, reference, &best[1])) return 0;
+    if (ts_rank_tuple(stack->subtree_pool->role_store, best[0]).cost !=
+        ts_rank_tuple(stack->subtree_pool->role_store, best[1]).cost) return 0;
+    if (ts_rank_better(stack->subtree_pool->role_store, best[1], best[0])) return 1;
+    return ts_rank_better(stack->subtree_pool->role_store, best[0], best[1]) ? -1 : 0;
+  }
+  return 0;
+}
+
+static bool stack__best_completed_rank(const Stack *stack, const StackNode *node, StackNode *predecessor,
+                                       Subtree reference, TSRoleRank *best) {
+  const StackLink *links = stack_node_links_const(node);
+  for (unsigned i = 0; i < node->link_count; i++) {
+    Subtree tree = links[i].subtree;
+    if (links[i].node != predecessor || !tree.ptr || !ts_subtree_child_count(tree) ||
+        ts_subtree_error_cost(tree) || ts_subtree_extra(tree) ||
+        ts_subtree_padding(tree).bytes != ts_subtree_padding(reference).bytes ||
+        ts_subtree_size(tree).bytes != ts_subtree_size(reference).bytes) return false;
+    TSRoleRank rank = ts_subtree_dynamic_precedence(tree);
+    if (!i || ts_rank_better(stack->subtree_pool->role_store, rank, *best)) *best = rank;
+  }
+  return true;
+}
+
+static bool stack__same_small_subtree(Subtree a, Subtree b) {
+  Subtree left[MAX_PREFERRED_SUBTREE_NODES] = {a}, right[MAX_PREFERRED_SUBTREE_NODES] = {b};
+  unsigned pending = 1, visited = 0;
+  while (pending) {
+    a = left[--pending]; b = right[pending];
+    if (!a.ptr || !b.ptr) return false;
+    if (a.bits == b.bits) continue;
+    if (++visited > MAX_PREFERRED_SUBTREE_NODES || !stack__subtree_is_equivalent(a, b) || ts_subtree_error_cost(a) || ts_subtree_error_cost(b) ||
+        ts_subtree_production_id(a) != ts_subtree_production_id(b) ||
+        ts_subtree_dynamic_precedence(a) != ts_subtree_dynamic_precedence(b)) return false;
+    uint32_t count = ts_subtree_child_count(a);
+    if (count > MAX_PREFERRED_SUBTREE_NODES - pending) return false;
+    for (uint32_t i = 0; i < count; i++) {
+      left[pending] = ts_subtree_children(a)[i];
+      right[pending++] = ts_subtree_children(b)[i];
+    }
+  }
+  return true;
+}
+
 static bool stack__same_parse_state(const StackHead *head1, const StackHead *head2) {
   return
     head1->status == StackStatusActive &&
@@ -1349,6 +1417,9 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
     self->name_role_payload, &merge->role_context, head2->name_role_context_id, clean ? mode : StackRoleJoinRecovery
   )) return false;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
+  if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
+    merge->preferred = stack__preferred_budget_path(self, head1, head2);
+  }
   return true;
 }
 
