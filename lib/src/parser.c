@@ -2989,14 +2989,6 @@ static bool ts_parser__merge_condense_version(TSParser *self, StackVersion versi
   for (StackVersion j = 0; j < version; j++) {
     if (wb_ts_stack_merge(self->stack, j, version)) return true;
   }
-  if (wb_ts_stack_version_count(self->stack) <= MAX_VERSION_COUNT) return false;
-  for (StackVersion j = 0; j < version; j++) {
-    StackVersion discarded;
-    if (wb_ts_stack_merge_binding_pair(self->stack, j, version, &discarded)) {
-      ts_parser__log_version_limit(self, "condense", discarded, true);
-      return true;
-    }
-  }
   return false;
 }
 
