@@ -448,16 +448,13 @@ static TS_NOINLINE bool ts_lex_unicode_fast(
   TSLexerCheckpoint *tags,
   bool *result
 ) {
-  bool utf8 = self->input.encoding == TSInputEncodingUTF8;
   uint32_t flags;
-  if (TS_LIKELY(!v->wide_base)) {
-    flags = utf8
-      ? ts_lex_fast_impl(self, v, tags, state_ptr, false, false)
-      : ts_lex_fast_impl(self, v, tags, state_ptr, true, false);
+  if (self->input.encoding == TSInputEncodingUTF8) {
+    flags = ts_lex_fast_impl(self, v, tags, state_ptr, false, v->wide_base);
+  } else if (TS_LIKELY(!v->wide_base)) {
+    flags = ts_lex_fast_impl(self, v, tags, state_ptr, true, false);
   } else {
-    flags = utf8
-      ? ts_lex_fast_impl(self, v, tags, state_ptr, false, true)
-      : ts_lex_fast_impl(self, v, tags, state_ptr, true, true);
+    flags = ts_lex_fast_impl(self, v, tags, state_ptr, true, true);
   }
   if (flags & 2u) *result = true;
   return (flags & 1u) != 0;
