@@ -1640,6 +1640,7 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, uns
 bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion version, unsigned role_limit) {
   const StackHead *head = array_get(&self->heads, version);
   if (!stack__is_viable_budget_head(head)) return false;
+  bool retain_role_histories = stack__is_clean_budget_head(head);
   StackVersion count = head->node->error_cost ? self->heads.size : version;
   uint32_t earlier_in_state = 0, earlier_in_lexical_context = 0;
   for (StackVersion i = 0; i < count; i++) {
@@ -1648,7 +1649,7 @@ bool wb_ts_stack_is_first_viable_version_in_state(Stack *self, StackVersion vers
     if (i < version && ++earlier_in_state >= self->state_count) return false;
     if (!stack__same_lexical_context(head, other)) continue;
     if (i < version && other->node->error_cost <= head->node->error_cost) earlier_in_lexical_context++;
-    if (head->name_role_context_id != other->name_role_context_id) continue;
+    if (retain_role_histories && head->name_role_context_id != other->name_role_context_id) continue;
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
