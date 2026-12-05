@@ -3480,7 +3480,7 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
     let mut rules = serde_json::Map::new();
     let mut alternatives = Vec::new();
     let mut conflict = Vec::new();
-    for i in 0..12 {
+    for i in 0..66 {
         let name = format!("prefix{i}");
         rules.insert(
             name.clone(),
@@ -3497,7 +3497,9 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
     let mut ordered_rules = serde_json::Map::new();
     ordered_rules.insert(
         "source_file".into(),
-        serde_json::json!({"type": "REPEAT", "content": {"type": "SYMBOL", "name": "item"}}),
+        serde_json::json!({"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+            {"type": "SYMBOL", "name": "item"}, {"type": "SYMBOL", "name": "annotation"}
+        ]}}),
     );
     ordered_rules.insert(
         "item".into(),
@@ -3509,6 +3511,12 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
             {"type": "STRING", "value": "/*"},
             {"type": "PATTERN", "value": "[a-z]+"},
             {"type": "STRING", "value": "*/"}
+        ]}),
+    );
+    ordered_rules.insert(
+        "annotation".into(),
+        serde_json::json!({"type": "SEQ", "members": [
+            {"type": "SYMBOL", "name": "comment"}, {"type": "STRING", "value": "!"}
         ]}),
     );
     ordered_rules.extend(rules);
@@ -3523,11 +3531,17 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
     parser
         .set_language(&get_test_language(&name, &code, None))
         .unwrap();
-    for i in 0..12 {
+    for i in 0..66 {
         for (prefix, expected_prefix, extra, expected_extra) in [
             ("", "", "", ""),
             ("b", " (ERROR)", "", ""),
             ("", "", "/*text*/", " (comment)"),
+            (
+                "/*start*/!",
+                " (annotation (comment))",
+                "/*text*/",
+                " (comment)",
+            ),
         ] {
             let source = format!("{prefix}ab{extra}c{i};");
             let tree = parser.parse(&source).unwrap();

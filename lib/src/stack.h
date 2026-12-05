@@ -189,6 +189,7 @@ StackVersion wb_ts_stack_copy_version(Stack *self, StackVersion version);
 void wb_ts_stack_remove_version(Stack *self, StackVersion version);
 
 void wb_ts_stack_clear(Stack *self);
+void wb_ts_stack_set_state_count(Stack *self, uint32_t state_count);
 
 bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *f);
 

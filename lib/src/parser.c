@@ -3228,6 +3228,7 @@ bool wb_ts_parser_set_language(TSParser *self, const TSLanguage *language) {
   }
 
   self->language = wb_ts_language_copy(language);
+  wb_ts_stack_set_state_count(self->stack, language ? language->state_count : 0);
   ts_parser__configure_name_roles(self,language);
   if (language) self->table_cache.layout = ts_language_action_layout(language);
   return true;
