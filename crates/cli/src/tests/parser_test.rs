@@ -3509,7 +3509,9 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         "comment".into(),
         serde_json::json!({"type": "SEQ", "members": [
             {"type": "STRING", "value": "/*"},
-            {"type": "PATTERN", "value": "[a-z]+"},
+            {"type": "CHOICE", "members": [
+                {"type": "PATTERN", "value": "[a-z]+"}, {"type": "SYMBOL", "name": "comment"}
+            ]},
             {"type": "STRING", "value": "*/"}
         ]}),
     );
@@ -3541,6 +3543,12 @@ fn test_parsing_keeps_distinct_states_until_the_suffix_selects_one() {
         parser
             .set_language(&get_test_language(&name, &code, None))
             .unwrap();
+        let depth = 7;
+        let nested_comment = format!("{}text{}", "/*".repeat(depth), "*/".repeat(depth));
+        let nested_source = format!("/*start*/!ab{nested_comment}c4;");
+        let nested_tree = parser.parse(nested_source).unwrap();
+        assert!(!nested_tree.root_node().has_error());
+        assert!(nested_tree.root_node().to_sexp().contains("(prefix4)"));
         for i in 0..66 {
             for (prefix, expected_prefix, extra, expected_extra) in [
                 ("", "", "", ""),

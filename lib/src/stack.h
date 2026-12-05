@@ -52,6 +52,7 @@ bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
 uint32_t *wb_ts_stack_name_roles(Stack *, StackVersion);
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version);
+void wb_ts_stack_leave_extra(Stack *self, StackVersion version);
 void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context);
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version);

@@ -1611,30 +1611,6 @@ static bool ts_parser__select_children(
 
 #include "./name_roles.h"
 
-typedef struct {
-  uint32_t parent;
-  uint32_t caller;
-} ExtraContext;
-
-// Intern nested caller states with the immutable scanner snapshots so GLR versions
-// with the same enclosing lexical context keep a common identity.
-static void ts_parser__enter_extra(TSParser *self, StackVersion version, TSStateId caller) {
-  ExtraContext context = {wb_ts_stack_extra_context(self->stack, version), caller};
-  uint32_t id = scanner_state_table_intern(&self->scanner_states, (const char *)&context, sizeof(context));
-  wb_ts_stack_set_extra_context(self->stack, version, id);
-}
-
-static ExtraContext ts_parser__extra_context(TSParser *self, uint32_t id) {
-  ExtraContext context = {0};
-  if (id) {
-    uint32_t size;
-    const char *bytes = scanner_state_table_get(&self->scanner_states, id, &size);
-    ts_assert(size == sizeof(context));
-    memcpy(&context, bytes, sizeof(context));
-  }
-  return context;
-}
-
 TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank) {
   TSRoleTuple tuple;
   uint32_t size;
@@ -1694,7 +1670,9 @@ static void ts_parser__shift(
     wb_ts_stack_record_ambiguous_extra(self->stack);
     wb_ts_subtree_retain(lookahead);
   }
-  if (action & TS_PARSE_ACTION_EXTRA_START) ts_parser__enter_extra(self, version, state);
+  if (action & TS_PARSE_ACTION_EXTRA_START) {
+    wb_ts_stack_set_extra_context(self->stack, version, self->table_cache.layout.extra_returns ? (uint32_t)state + 1 : 1);
+  }
   ts_assert(
     ts_subtree_child_count(lookahead) == 0 ||
     (ts_subtree_child_count(lookahead) == 1 &&
@@ -1879,8 +1857,7 @@ TS_SPEED_INLINE void ts_parser__push_reduced_node(
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = state;
   if (is_extra) {
-    uint32_t id = wb_ts_stack_extra_context(self->stack, slice_version);
-    if (id) wb_ts_stack_set_extra_context(self->stack, slice_version, ts_parser__extra_context(self, id).parent);
+    wb_ts_stack_leave_extra(self->stack, slice_version);
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   } else {
     next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
@@ -2657,7 +2634,7 @@ static void ts_parser__cache_extra_lookahead(
 static TS_NOINLINE bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersion version, TSStateId eof_lex_state) {
   Length position = wb_ts_stack_position(self->stack, version);
   uint32_t context_id = wb_ts_stack_extra_context(self->stack, version);
-  TSStateId caller = (TSStateId)ts_parser__extra_context(self, context_id).caller;
+  TSStateId caller = context_id ? (TSStateId)(context_id - 1) : 0;
   uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
   if (!self->extra_eof.valid || self->extra_eof.byte != position.bytes ||
       self->extra_eof.context_id != context_id || self->extra_eof.scanner_state_id != scanner_state_id) {

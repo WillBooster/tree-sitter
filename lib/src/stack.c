@@ -36,6 +36,7 @@ struct StackNode {
   unsigned node_count;
   TSRoleRank dynamic_precedence;
   TSStateId state;
+  uint32_t extra_context_id;
   uint8_t link_count;
   bool after_extra;
   union {
@@ -49,7 +50,7 @@ struct StackNode {
 };
 
 #if TS_PTR_SIZE == 64
-_Static_assert(sizeof(StackNode) == 48, "a single-link stack node must fit in 48 bytes");
+_Static_assert(sizeof(StackNode) == 56, "a single-link stack node must fit in 56 bytes");
 #endif
 
 forceinline unsigned stack_node_link_count(const StackNode *self) {
@@ -233,15 +234,17 @@ static uint32_t stack__subtree_node_count(Subtree subtree) {
   return count;
 }
 
-static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state,
-                                 StackNodePool *pool, TSNameRoleStore *store) {
+static StackNode *stack_node_alloc(StackNodePool *pool) {
   StackNode *node = pool->head;
-  if (node) {
-    pool->head = node->next_free;
-    pool->size--;
-  } else {
-    node = ts_malloc(sizeof(StackNode));
-  }
+  if (!node) return ts_malloc(sizeof(StackNode));
+  pool->head = node->next_free;
+  pool->size--;
+  return node;
+}
+
+static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
+                                 StackNodePool *pool, TSNameRoleStore *store) {
+  StackNode *node = stack_node_alloc(pool);
   if (!previous_node) {
     memset(node, 0, offsetof(StackNode, inline_link));
     node->ref_count = 1;
@@ -257,6 +260,7 @@ static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSSt
   node->state = state;
   node->link_count = 1;
   node->after_extra = previous_node->after_extra;
+  node->extra_context_id = extra_context_id;
   node->inline_link = (StackLink) {.node = previous_node, .subtree = subtree};
 
   if (subtree.ptr) {
@@ -413,7 +417,7 @@ static bool stack_node__try_merge_link(
 
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right) {
   return left->state == right->state &&
-    left->after_extra == right->after_extra &&
+    left->after_extra == right->after_extra && left->extra_context_id == right->extra_context_id &&
     left->position.bytes == right->position.bytes &&
     left->error_cost == right->error_cost;
 }
@@ -893,7 +897,7 @@ Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJo
   self->name_role_payload=payload;
   self->join_name_roles = join_name_roles;
   self->prefers_capture = prefers_capture;
-  self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, &self->node_pool, NULL);
+  self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, 0, &self->node_pool, NULL);
   wb_ts_stack_clear(self);
 
   return self;
@@ -966,6 +970,11 @@ uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version) {
 
 void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context) {
   array_get(&self->heads, version)->extra_context_id = context;
+}
+
+void wb_ts_stack_leave_extra(Stack *self, StackVersion version) {
+  StackHead *head = array_get(&self->heads, version);
+  head->extra_context_id = head->node->extra_context_id;
 }
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version) {
@@ -1059,7 +1068,7 @@ void wb_ts_stack_push(
 ) {
   StackHead *head = array_get(&self->heads, version);
   StackNode *new_node =
-    stack_node_new(head->node, subtree, state, &self->node_pool, self->subtree_pool->role_store);
+    stack_node_new(head->node, subtree, state, head->extra_context_id, &self->node_pool, self->subtree_pool->role_store);
   if (!subtree.ptr) head->node_count_at_last_error = new_node->node_count;
   head->node = new_node;
 }
@@ -1820,8 +1829,8 @@ static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
       const Subtree *children = ts_subtree_children(group);
       wb_ts_subtree_retain(children[0]);
       wb_ts_subtree_retain(children[1]);
-      link->node = stack_node_new(link->node, children[0], node->state, &stack->node_pool,
-                                  stack->subtree_pool->role_store);
+      link->node = stack_node_new(link->node, children[0], node->state, link->node->extra_context_id,
+                                  &stack->node_pool, stack->subtree_pool->role_store);
       link->subtree = children[1];
       wb_ts_subtree_release(stack->subtree_pool, group);
     }
