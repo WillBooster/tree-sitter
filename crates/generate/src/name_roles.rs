@@ -11,6 +11,8 @@ pub struct NameRoles {
     file_roles: BTreeSet<String>,
     #[serde(default)]
     pub(crate) required_uses: BTreeSet<String>,
+    #[serde(default)]
+    guarded_uses: BTreeSet<String>,
     bindings: Vec<Binding>,
     #[serde(default)]
     scopes: Vec<Scope>,
@@ -132,48 +134,62 @@ impl NameRoles {
             .filter(|(names, _)| !names.is_empty())
     }
 
-    pub(crate) fn validate_required_uses(
+    pub(crate) fn validate_use_rules(
         &self,
         grammar: &crate::prepare_grammar::PreparedGrammar,
     ) -> Result<(), String> {
-        use crate::rules::SymbolType;
         let syntax = &grammar.syntax_grammar;
         for (index, var) in syntax.variables.iter().enumerate() {
             let name = grammar.str_pool.resolve(var.name);
-            if !self.required_uses.contains(name) {
+            let guarded = self.guarded_uses.contains(name);
+            if !guarded && !self.required_uses.contains(name) {
                 continue;
             }
             let valid = syntax
                 .variable_prod_ids(index)
                 .flat_map(|id| grammar.inlines.final_prod_ids(id))
                 .all(|id| {
-                    syntax.production(id).steps.first().is_some_and(|step| {
-                        let symbol = step.symbol();
-                        let raw = match symbol.kind {
-                            SymbolType::Terminal => {
-                                grammar.lexical_grammar.variables[symbol.index as usize].name
-                            }
-                            SymbolType::External => {
-                                syntax.external_tokens[symbol.index as usize].name
-                            }
-                            _ => return false,
-                        };
-                        let published = step
-                            .alias()
-                            .or_else(|| grammar.default_aliases.get(&symbol).copied())
-                            .map_or(raw, |alias| alias.value);
-                        self.identifiers
-                            .iter()
-                            .any(|id| id == grammar.str_pool.resolve(published))
-                    })
+                    let steps = &syntax.production(id).steps;
+                    (!guarded || steps.len() == 1)
+                        && steps
+                            .first()
+                            .is_some_and(|step| self.is_identifier_token(grammar, step))
                 });
             if !valid {
+                if guarded {
+                    return Err(format!(
+                        "guarded use '{name}' must reduce a single direct identifier token in every production"
+                    ));
+                }
                 return Err(format!(
                     "required use '{name}' must begin with a direct identifier token in every production"
                 ));
             }
         }
         Ok(())
+    }
+
+    fn is_identifier_token(
+        &self,
+        grammar: &crate::prepare_grammar::PreparedGrammar,
+        step: &crate::grammars::ProductionStep,
+    ) -> bool {
+        use crate::rules::SymbolType;
+        let symbol = step.symbol();
+        let raw = match symbol.kind {
+            SymbolType::Terminal => grammar.lexical_grammar.variables[symbol.index as usize].name,
+            SymbolType::External => {
+                grammar.syntax_grammar.external_tokens[symbol.index as usize].name
+            }
+            _ => return false,
+        };
+        let published = step
+            .alias()
+            .or_else(|| grammar.default_aliases.get(&symbol).copied())
+            .map_or(raw, |alias| alias.value);
+        self.identifiers
+            .iter()
+            .any(|id| id == grammar.str_pool.resolve(published))
     }
 
     pub fn compile<'a>(
@@ -259,17 +275,22 @@ impl NameRoles {
             }
         }
         let mut remaining = self.required_uses.clone();
+        let mut guards = self.guarded_uses.clone();
         for (role, rules) in &self.uses {
             let mut seen = HashSet::new();
             for rule in rules.names().iter().filter(|rule| seen.insert(*rule)) {
                 let flags = u16::from(self.file_roles.contains(role))
-                    | (u16::from(remaining.remove(rule)) << 1);
+                    | (u16::from(remaining.remove(rule)) << 1)
+                    | (u16::from(guards.remove(rule)) << 2);
                 if flags != 0 {
                     for id in compiler.rule_ids(rule)?.to_vec() {
                         compiler.events[id].splice(..0, [12, flags]);
                     }
                 }
             }
+        }
+        if let Some(rule) = guards.first() {
+            return Err(format!("guarded use '{rule}' has no name role"));
         }
         if let Some(rule) = remaining.first() {
             return Err(format!("required use '{rule}' has no name role"));

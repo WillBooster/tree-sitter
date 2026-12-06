@@ -473,7 +473,7 @@ static bool ts_name_roles_check_instruction(const TSLanguage *language, const ui
     return true;
   }
   if (*op == NameRoleUse) {
-    if (remaining < 2 || !op[1] || (op[1] & ~(NameRoleUseFile | NameRoleUseRequired))) return false;
+    if (remaining < 2 || !op[1] || (op[1] & ~(NameRoleUseFile | NameRoleUseRequired | NameRoleUseGuarded))) return false;
     *cursor = op + 2;
     return true;
   }

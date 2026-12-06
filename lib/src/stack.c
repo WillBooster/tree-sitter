@@ -665,7 +665,7 @@ static StackSliceArray stack__iter(
   StackIterationProgress *progress
 ) {
   StackHead *head = array_get(&self->heads, version);
-  bool compact = reduction_status && self->has_ambiguous_extras;
+  bool compact = max_reductions && reduction_status && self->has_ambiguous_extras;
   // The original head pins every borrowed path until the selected arrays retain it.
   uint32_t pop_count = 0;
   bool invalid_path = false;
@@ -728,6 +728,12 @@ static StackSliceArray stack__iter(
       bool should_pop = action & StackActionPop;
       bool should_stop = action & StackActionStop || node->link_count == 0;
 
+      if (should_pop && reduction_status && reduction_status->accept) {
+        Subtree first = NULL_SUBTREE;
+        if (compact && iterator->path != UINT32_MAX) first = array_get(&paths, iterator->path)->subtree;
+        else if (iterator->subtrees.size) first = *array_back(&iterator->subtrees);
+        should_pop = first.ptr && reduction_status->accept(reduction_status->payload, first, node->position);
+      }
       if (should_pop) pop_count++;
       if (should_pop && compact) {
         stack__record_reduction(self->subtree_pool->role_store, &winners, &candidates, iterator, &slots);
@@ -764,7 +770,7 @@ static StackSliceArray stack__iter(
           next_iterator = array_get(&self->iterators, i);
         } else {
           if (self->iterators.size >= MAX_ITERATOR_COUNT &&
-              (!reduction_status || !stack__needs_iterator(self, link.node))) continue;
+              (!max_reductions || !stack__needs_iterator(self, link.node))) continue;
           StackIterator current_iterator = *array_get(&self->iterators, i);
           array_push(&self->iterators, current_iterator);
           next_iterator = array_back(&self->iterators);
@@ -838,7 +844,7 @@ static StackSliceArray stack__iter(
   array_delete(&candidates);
   if (reduction_status) reduction_status->has_multiple_paths = pop_count > 1;
   if (compact && invalid_path) {
-    StackSliceArray result = stack__iter(self, version, callback, payload, goal_subtree_count, 0, NULL, NULL);
+    StackSliceArray result = stack__iter(self, version, callback, payload, goal_subtree_count, 0, reduction_status, NULL);
     reduction_status->has_multiple_paths = result.size > 1;
     return result;
   }
@@ -1152,9 +1158,8 @@ StackSliceArray wb_ts_stack_pop_count_for_reduce(
   uint32_t max_reductions,
   StackReductionStatus *reduction_status
 ) {
-  if (reduction_status) *reduction_status = (StackReductionStatus) {0};
   // On a single path, compacting ambiguous extras has only one candidate to select, so the result is the same.
-  return stack__pop_count_on_single_path(self, version, count)
+  return (!reduction_status || !reduction_status->accept) && stack__pop_count_on_single_path(self, version, count)
     ? self->slices
     : stack__iter(self, version, pop_count_callback, &count, (int)count, max_reductions, reduction_status, NULL);
 }

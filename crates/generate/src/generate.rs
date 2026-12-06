@@ -521,7 +521,7 @@ fn prepare_node_types_grammar(
     let prepared = prepare_grammar(input_grammar, diagnostics)?;
     if let Some(roles) = &name_roles {
         roles
-            .validate_required_uses(&prepared)
+            .validate_use_rules(&prepared)
             .map_err(RenderError::NameRoles)?;
     }
     let PreparedGrammar {

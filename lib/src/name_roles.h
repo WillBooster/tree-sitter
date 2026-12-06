@@ -689,6 +689,42 @@ static uint16_t name_role_for_use(uint32_t roles, uint16_t flags) {
   return (uint16_t)((flags & NameRoleUseFile) ? roles >> 16 : roles);
 }
 
+static bool ts_parser__guarded_use(TSParser *self, ReduceAction action) {
+  return self->tree_pool.role_store && action.child_count == 1 && !action.is_extra &&
+    (name_role_use_flags(self->language, action.symbol) & NameRoleUseGuarded);
+}
+
+typedef struct {
+  TSParser *parser;
+  uint32_t context;
+  TSSymbol alias;
+  uint16_t flags;
+  uint16_t role;
+} NameRoleGuard;
+
+static bool name_role_matches_guard(void *payload, Subtree child, Length start) {
+  const NameRoleGuard *guard = payload;
+  TSSymbol symbol = guard->alias ? guard->alias : ts_subtree_symbol(child);
+  if (ts_subtree_extra(child) || ts_subtree_child_count(child) || !name_role_is_identifier(guard->parser->language, symbol)) return false;
+  start = length_add(start, ts_subtree_padding(child));
+  uint32_t roles = name_roles_at_leaf(guard->parser, guard->context, child, start);
+  return name_role_for_use(roles, guard->flags) == guard->role;
+}
+
+static StackReductionStatus name_role_reduction_filter(
+  TSParser *self, StackVersion version, ReduceAction action, NameRoleGuard *guard
+) {
+  if (!ts_parser__guarded_use(self, action)) return (StackReductionStatus){0};
+  *guard = (NameRoleGuard){
+    .parser = self,
+    .context = *wb_ts_stack_name_roles(self->stack, version),
+    .alias = ts_language_alias_at(self->language, action.production_id, 0),
+    .flags = name_role_use_flags(self->language, action.symbol),
+    .role = self->language->name_roles[action.symbol] & NameRoleValueMask,
+  };
+  return (StackReductionStatus){.accept = name_role_matches_guard, .payload = guard};
+}
+
 static bool name_role_has_unbound_alternative(TSParser *self, StackVersion version, Subtree child, Length start, uint16_t flags) {
   uint32_t end = start.bytes + ts_subtree_size(child).bytes;
   for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {

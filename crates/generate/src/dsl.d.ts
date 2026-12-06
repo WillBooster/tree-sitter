@@ -167,6 +167,8 @@ export interface Grammar<
     fileRoles?: string[];
     /** Use rules whose interpretation requires a matching visible binding when parses compete. */
     requiredUses?: string[];
+    /** Single-identifier use rules that can reduce only with a matching visible binding. */
+    guardedUses?: string[];
     bindings: ({rule: string; field: string; onlyWhenBound?: boolean; fileScope?: boolean} & ({role: string; nextScope?: string} | {role?: never; nextScope?: never}))[];
     scopes?: ({open: string | string[]; reset?: string[]; otherwise?: string[]; transparentIn?: string[]; nextScope?: string; nextScopeIn?: string[]; nextScopeAt?: {rule: string | string[]; scopeField: string; innerField: string}} & ({close: string | string[]; owner?: never} | {owner: string; close?: never}))[];
   };

@@ -13,6 +13,7 @@ enum {
   NameRoleUse = 12,
   NameRoleUseFile = 1,
   NameRoleUseRequired = 2,
+  NameRoleUseGuarded = 4,
   NameRoleOpen = 8,
   NameRoleClose = 3,
   NameRoleReset = 4,

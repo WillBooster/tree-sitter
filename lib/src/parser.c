@@ -1727,6 +1727,7 @@ typedef enum {
   ReductionSingleAction,
   ReductionMultipleActions,
   ReductionWithoutLookahead,
+  ReductionRejectedExtraName,
 } ReductionContext;
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
@@ -1758,10 +1759,19 @@ static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, S
   return true;
 }
 
-static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
+typedef struct {
+  StackVersion version;
+  bool accepted;
+} ReductionResult;
+
+static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
                                       ReductionContext context, const NameRoleConflict *ranking) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
-  StackReductionStatus reduction_status;
+  NameRoleGuard guard;
+  bool rejected_name = context == ReductionRejectedExtraName;
+  StackReductionStatus reduction_status = rejected_name
+    ? (StackReductionStatus){0}
+    : name_role_reduction_filter(self, version, action, &guard);
   StackSliceArray pop = wb_ts_stack_pop_count_for_reduce(
     self->stack, version, action.child_count, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW,
     &reduction_status
@@ -1775,7 +1785,8 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
     MutableSubtree parent = ts_parser__build_slice_parent(
-      self, &pop, &i, slice_version, action.symbol, action.production_id, ranking
+      self, &pop, &i, slice_version, rejected_name ? ts_builtin_sym_error : action.symbol,
+      rejected_name ? 0 : action.production_id, ranking
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
@@ -1797,9 +1808,10 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
     removed_version_count++;
   }
 
-  return wb_ts_stack_version_count(self->stack) > initial_version_count
-    ? initial_version_count
-    : STACK_VERSION_NONE;
+  return (ReductionResult){
+    .version = wb_ts_stack_version_count(self->stack) > initial_version_count ? initial_version_count : STACK_VERSION_NONE,
+    .accepted = pop.size > 0,
+  };
 }
 
 // code-gauge-allow functionParameterCount -- each candidate needs the stack route, reduction production and competing roles associated with this action
@@ -2071,10 +2083,11 @@ static bool ts_parser__do_all_potential_reductions(
     for (uint32_t j = 0; j < self->reduce_actions.size; j++) {
       ReduceAction action = *array_get(&self->reduce_actions, j);
 
-      reduction_version = ts_parser__reduce_slices(
+      ReductionResult reduction = ts_parser__reduce_slices(
         self, version, action,
         lookahead_symbol ? ReductionMultipleActions : ReductionWithoutLookahead, NULL
       );
+      if (reduction.version != STACK_VERSION_NONE) reduction_version = reduction.version;
     }
 
     if (has_shift_action) {
@@ -2694,6 +2707,20 @@ static TS_NOINLINE void ts_parser__extra_return_entry(
   ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, entry);
 }
 
+static TS_NOINLINE void ts_parser__recover_extra_names(
+  TSParser *self, StackVersion version, TableEntry entry, ReductionResult *result
+) {
+  for (unsigned i = 0; i < entry.action_count; i++) {
+    uint32_t packed = entry.actions[i];
+    if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
+    ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+    if (!ts_parser__guarded_use(self, action)) continue;
+    ReductionResult recovered = ts_parser__reduce_slices(self, version, action, ReductionRejectedExtraName, NULL);
+    result->accepted |= recovered.accepted;
+    if (recovered.version != STACK_VERSION_NONE) result->version = recovered.version;
+  }
+}
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
@@ -2702,6 +2729,7 @@ static bool ts_parser__advance(
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
   uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
 
+  TableEntry keyword_entry = {0};
   TableEntry table_entry = {.action_count = 0};
   LookaheadToken lookahead = ts_parser__get_cached_token(
     self, version, state, position, scanner_state_id, &table_entry
@@ -2734,7 +2762,7 @@ static bool ts_parser__advance(
       return false;
     }
 
-    bool did_reduce = false;
+    bool handled = false;
     StackVersion last_reduction_version = STACK_VERSION_NONE;
     bool rank_names = self->tree_pool.role_store && !wb_ts_stack_extra_context(self->stack, version);
     const uint32_t *next_action = table_entry.actions;
@@ -2744,6 +2772,7 @@ static bool ts_parser__advance(
         case TSParseActionTypeShift:
           ts_parser__shift(self, version, state, lookahead.subtree, packed, remaining > 1);
           if (remaining == 1) return true;
+          handled = true;
           break;
 
         case TSParseActionTypeReduce:
@@ -2754,13 +2783,14 @@ static bool ts_parser__advance(
           NameRoleConflict conflict = {&table_entry, action.child_count};
           const NameRoleConflict *ranking =
             rank_names && !action.is_extra && name_role_reduction(self->language, table_entry, action) ? &conflict : NULL;
-          if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, ranking)) {
+          bool guarded = ts_parser__guarded_use(self, action);
+          if (!guarded && context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, ranking)) {
             goto reduced;
           }
-          StackVersion reduction_version = ts_parser__reduce_slices(self, version, action, context, ranking);
-          did_reduce = true;
-          if (reduction_version != STACK_VERSION_NONE) {
-            last_reduction_version = reduction_version;
+          ReductionResult reduction = ts_parser__reduce_slices(self, version, action, context, ranking);
+          handled |= !guarded || reduction.accepted;
+          if (reduction.version != STACK_VERSION_NONE) {
+            last_reduction_version = reduction.version;
           }
           break;
         }
@@ -2778,26 +2808,16 @@ static bool ts_parser__advance(
       }
     }
 
-    if (last_reduction_version != STACK_VERSION_NONE) {
-      wb_ts_stack_renumber_version(self->stack, last_reduction_version, version);
-      goto reduced;
-    }
-
-    if (did_reduce) {
-      if (lookahead.subtree.ptr) {
-        wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
-      }
-      wb_ts_stack_halt(self->stack, version);
-      return true;
-    }
-
     if (
-      lookahead.is_keyword &&
+      !handled && lookahead.is_keyword &&
       ts_subtree_symbol(lookahead.subtree) != self->language->keyword_capture_token &&
       !wb_ts_language_is_reserved_word(self->language, state, ts_subtree_symbol(lookahead.subtree))
     ) {
-      ts_table_cache_entry(self->table_cache, self->language, state, self->language->keyword_capture_token, &table_entry);
-      if (table_entry.action_count > 0) {
+      TableEntry word_entry;
+      ts_table_cache_entry(self->table_cache, self->language, state, self->language->keyword_capture_token, &word_entry);
+      if (word_entry.action_count > 0) {
+        keyword_entry = table_entry;
+        table_entry = word_entry;
         LOG(
           "switch from_keyword:%s, to_word_token:%s",
           TREE_NAME(lookahead.subtree),
@@ -2811,6 +2831,38 @@ static bool ts_parser__advance(
       }
     }
 
+    if (!handled && self->tree_pool.role_store && wb_ts_stack_extra_context(self->stack, version)) {
+      ReductionResult recovered = {.version = STACK_VERSION_NONE};
+      if (keyword_entry.action_count && keyword_entry.actions != table_entry.actions) {
+        ts_parser__recover_extra_names(self, version, keyword_entry, &recovered);
+      }
+      ts_parser__recover_extra_names(self, version, table_entry, &recovered);
+      if (recovered.accepted && lookahead.subtree.ptr) {
+        wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
+        lookahead = NULL_LOOKAHEAD;
+      }
+      last_reduction_version = recovered.version;
+      handled = recovered.accepted;
+    }
+
+    if (last_reduction_version != STACK_VERSION_NONE) {
+      wb_ts_stack_renumber_version(self->stack, last_reduction_version, version);
+      goto reduced;
+    }
+
+    if (handled) {
+      if (lookahead.subtree.ptr) {
+        wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
+      }
+      wb_ts_stack_halt(self->stack, version);
+      return true;
+    }
+
+    if (!lookahead.subtree.ptr) {
+      lookahead = ts_parser__lex(self, version, ERROR_STATE);
+      if (!lookahead.subtree.ptr) return false;
+    }
+
     if (state == ERROR_STATE) {
       ts_parser__recover(self, version, lookahead, false);
       return true;
@@ -2821,6 +2873,7 @@ static bool ts_parser__advance(
     return true;
 
 reduced:
+    keyword_entry.action_count = 0;
     LOG_STACK();
     state = wb_ts_stack_state(self->stack, version);
 
