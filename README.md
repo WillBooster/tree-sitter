@@ -85,7 +85,7 @@ cargo run --release -p tree-sitter-cli --features wasm --example parser_study --
 cargo run --release -p tree-sitter-cli --features wasm --example parser_study -- wasm <language> <wasm-file> <input>...
 ```
 
-For an input with suspected ambiguity, pass `--ambiguities` before the backend to trace one full parse per file. The JSON output gives the longest byte span observed across successive steps with multiple stack versions and the most frequent reductions during such steps. The version count includes recovery paths. Interleaved splits and merges can contribute to the same span. Inspect the reported range in the source before changing the grammar. Run the ordinary timing command separately because tracing changes the cost of parsing.
+For an input with suspected ambiguity, pass `--ambiguities` before the backend to trace one full parse per file. The JSON output gives the longest byte span observed across successive steps with multiple stack versions. During those steps, the ranking counts each ordinary reduction attempt logged by the parser, including attempts it later rejects. Recovery paths contribute to the version count, but recovery reductions performed without a log event do not enter the ranking. Interleaved splits and merges can contribute to the same span. Inspect the reported range in the source before changing the grammar. Run the ordinary timing command separately because tracing changes the cost of parsing.
 
 Add `--profile <output.json>` before `native` or `wasm` to record frequencies from these inputs. Recording requires an unprofiled parser. Native recording reads `<src-directory>/parser.c`; Wasm recording reads `src/parser.c` in the module's directory, which must contain the exact unprofiled source used to build that module.
 
