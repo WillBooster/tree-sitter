@@ -401,13 +401,17 @@ static ErrorStatus ts_parser__version_status(
   };
 }
 
+static bool ts_parser__finished_cost_is_bound(const TSParser *self) {
+  return self->finished_tree.ptr && (!self->performed_guard_repair || !ts_subtree_error_cost(self->finished_tree));
+}
+
 static bool ts_parser__better_version_exists(
   TSParser *self,
   StackVersion version,
   bool is_in_error,
   unsigned cost
 ) {
-  if (self->finished_tree.ptr && ts_subtree_error_cost(self->finished_tree) <= cost) {
+  if (ts_parser__finished_cost_is_bound(self) && ts_subtree_error_cost(self->finished_tree) <= cost) {
     return true;
   }
 
@@ -3558,7 +3562,7 @@ TSTree *wb_ts_parser_parse(
     }
     if (self->accept_from_condense) {
       self->accept_from_condense = false;
-      if (self->finished_tree.ptr && ts_subtree_error_cost(self->finished_tree) < self->accept_min_error_cost) {
+      if (ts_parser__finished_cost_is_bound(self) && ts_subtree_error_cost(self->finished_tree) < self->accept_min_error_cost) {
         wb_ts_stack_clear(self->stack);
         goto balance;
       }
@@ -3625,7 +3629,7 @@ TSTree *wb_ts_parser_parse(
     }
 
     // Clear stack references to the finished tree before balancing its subtrees in place.
-    if (self->finished_tree.ptr && ts_subtree_error_cost(self->finished_tree) < min_error_cost) {
+    if (ts_parser__finished_cost_is_bound(self) && ts_subtree_error_cost(self->finished_tree) < min_error_cost) {
       wb_ts_stack_clear(self->stack);
       break;
     }
