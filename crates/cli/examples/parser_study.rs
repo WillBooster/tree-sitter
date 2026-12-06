@@ -8,6 +8,9 @@ use anyhow::{Context, Result, ensure};
 use tree_sitter::{Parser, Tree};
 use tree_sitter_loader::{CompileConfig, Loader};
 
+#[path = "parser_study/ambiguities.rs"]
+mod ambiguities;
+
 fn main() -> Result<()> {
     tree_sitter_cli::logger::init();
     let mut args = env::args().skip(1).collect::<Vec<_>>();
@@ -19,12 +22,35 @@ fn main() -> Result<()> {
     } else {
         None
     };
+    let report_ambiguities = args.first().is_some_and(|arg| arg == "--ambiguities");
+    if report_ambiguities {
+        args.remove(0);
+    }
     ensure!(
         args.len() >= 4,
-        "usage: cargo run --release -p tree-sitter-cli --features wasm --example parser_study -- [--profile <output.json>] <native|wasm> <language> <src-directory|wasm-file> <input>..."
+        "usage: cargo run --release -p tree-sitter-cli --features wasm --example parser_study -- [--profile <output.json>] [--ambiguities] <native|wasm> <language> <src-directory|wasm-file> <input>..."
     );
-    let language_name = args[1].replace('-', "_");
+    let mut parser = load_parser(&args)?;
+    #[cfg(debug_assertions)]
+    eprintln!(
+        "parser_study: debug assertions are enabled; use cargo run --release for comparable performance measurements"
+    );
+    for path in &args[3..] {
+        if report_ambiguities {
+            ambiguities::report(&mut parser, path)?;
+        } else {
+            measure(&mut parser, path)?;
+        }
+    }
+    if let Some(path) = profile_path {
+        record_profile(&mut parser, &args, &path)?;
+    }
+    Ok(())
+}
+
+fn load_parser(args: &[String]) -> Result<Parser> {
     let mut parser = Parser::new();
+    let language_name = args[1].replace('-', "_");
     let language = match args[0].as_str() {
         "native" => {
             let src = Path::new(&args[2]);
@@ -55,17 +81,7 @@ fn main() -> Result<()> {
         backend => anyhow::bail!("unsupported backend: {backend}"),
     };
     parser.set_language(&language)?;
-    #[cfg(debug_assertions)]
-    eprintln!(
-        "parser_study: debug assertions are enabled; use cargo run --release for comparable performance measurements"
-    );
-    for path in &args[3..] {
-        measure(&mut parser, path)?;
-    }
-    if let Some(path) = profile_path {
-        record_profile(&mut parser, &args, &path)?;
-    }
-    Ok(())
+    Ok(parser)
 }
 
 fn record_profile(parser: &mut Parser, args: &[String], output: &str) -> Result<()> {
