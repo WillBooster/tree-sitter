@@ -115,6 +115,7 @@ static uint32_t name_map_remove(NameMapPool *pool, uint32_t map, uint32_t key) {
 
 typedef enum {
   NameMapAgreement,
+  NameMapFileAgreement,
   NameMapOverlay,
   NameMapLocalAlternatives,
   NameMapEquality,
@@ -125,8 +126,12 @@ static bool name_map_disjoint(const NameMapNode *a, const NameMapNode *b) {
   return a->bit > b->bit ? !name_map_contains(a, b->prefix) : !name_map_contains(b, a->prefix);
 }
 
+static bool name_map_requires_agreement(NameMapMerge mode) {
+  return mode == NameMapAgreement || mode == NameMapFileAgreement;
+}
+
 static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
-  if (mode == NameMapAgreement) return 0;
+  if (name_map_requires_agreement(mode)) return 0;
   return mode == NameMapLocalAlternatives && id ? id | NAME_MAP_OPTIONAL : id;
 }
 
@@ -135,11 +140,11 @@ static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, N
   uint32_t left = x.child[0], right = y.child[0];
   if (mode == NameMapOverlay && !(right & NAME_MAP_OPTIONAL)) return b;
   uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
-  if (mode == NameMapAgreement && optional) return 0;
+  if (name_map_requires_agreement(mode) && optional) return 0;
   uint32_t role = left & ~NAME_MAP_OPTIONAL;
   if (role != (right & ~NAME_MAP_OPTIONAL)) {
     uint32_t group = role >> 16;
-    role = mode == NameMapAgreement && group && group == (right >> 16)
+    role = mode == NameMapFileAgreement && group && group == (right >> 16)
       ? (group << 16) | group : NAME_MAP_BOUND_WITHOUT_ROLE;
   }
   if ((role | optional) == left) return a;
@@ -158,7 +163,7 @@ static uint32_t name_map_merge_contained(NameMapPool *pool, uint32_t a, uint32_t
   uint32_t child = wider.child[side];
   uint32_t merged = left_is_wider ? name_map_merge(pool, child, b, mode)
                                   : name_map_merge(pool, a, child, mode);
-  if (mode == NameMapAgreement) return merged;
+  if (name_map_requires_agreement(mode)) return merged;
   uint32_t other = name_map_unmatched(wider.child[!side], mode);
   if (child == merged && other == wider.child[!side]) return left_is_wider ? a : b;
   wider.child[side] = merged;
@@ -247,7 +252,7 @@ static uint32_t name_map_merge(NameMapPool *pool, uint32_t a, uint32_t b, NameMa
 
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   if (name_map_disjoint(&x, &y)) {
-    if (mode == NameMapAgreement) return 0;
+    if (name_map_requires_agreement(mode)) return 0;
     return name_map_split(pool, name_map_unmatched(a, mode), name_map_unmatched(b, mode), x.prefix, y.prefix);
   }
   if (!x.bit && !y.bit) return name_map_merge_leaf(pool, a, b, mode);

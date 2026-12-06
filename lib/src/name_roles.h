@@ -285,7 +285,7 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
   NameScope outer = name_scope_load(self, scope->parent);
   outer.captures = scope->captures;
   outer.file_names = scope->choice
-    ? name_scope_end_choice(maps, scope, scope->joined_file_names, scope->file_names, outer.file_names, NameMapAgreement)
+    ? name_scope_end_choice(maps, scope, scope->joined_file_names, scope->file_names, outer.file_names, NameMapFileAgreement)
     : scope->file_names;
   uint32_t locals = scope->locals;
   if (scope->choice) {
@@ -367,7 +367,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
 static void name_scope_branch(TSParser *self, NameScope *scope, bool otherwise) {
   NameMapPool *pool = &self->name_roles->maps;
   scope->joined_file_names = scope->has_prior
-    ? name_map_merge(pool, scope->joined_file_names, scope->file_names, NameMapAgreement) : scope->file_names;
+    ? name_map_merge(pool, scope->joined_file_names, scope->file_names, NameMapFileAgreement) : scope->file_names;
   scope->joined_names =
     scope->has_prior ? name_map_merge(pool, scope->joined_names, scope->names, NameMapAgreement) : scope->names;
   scope->joined_locals =
