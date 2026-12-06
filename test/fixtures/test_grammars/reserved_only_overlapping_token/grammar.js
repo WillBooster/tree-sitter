@@ -9,6 +9,7 @@ export default grammar({
     source_file: $ => repeat(choice(
       seq(reserved('declaration', $.identifier), ';'),
       seq('as', $.type, $.identifier, ';'),
+      seq('both', choice(reserved('declaration', $.identifier), seq($.type, $.identifier)), ';'),
       seq('signed', ';'),
       seq('do', $.identifier, ';'),
     )),
