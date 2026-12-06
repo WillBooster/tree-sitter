@@ -2707,16 +2707,18 @@ static TS_NOINLINE void ts_parser__extra_return_entry(
   ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, entry);
 }
 
-static TS_NOINLINE ReductionResult ts_parser__recover_extra_name(TSParser *self, StackVersion version, const TableEntry *entry) {
-  for (unsigned i = 0; i < entry->action_count; i++) {
-    uint32_t packed = entry->actions[i];
+static TS_NOINLINE void ts_parser__recover_extra_names(
+  TSParser *self, StackVersion version, TableEntry entry, ReductionResult *result
+) {
+  for (unsigned i = 0; i < entry.action_count; i++) {
+    uint32_t packed = entry.actions[i];
     if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
     ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
     if (!ts_parser__guarded_use(self, action)) continue;
     ReductionResult recovered = ts_parser__reduce_slices(self, version, action, ReductionRejectedExtraName, NULL);
-    if (recovered.accepted) return recovered;
+    result->accepted |= recovered.accepted;
+    if (recovered.version != STACK_VERSION_NONE) result->version = recovered.version;
   }
-  return (ReductionResult){.version = STACK_VERSION_NONE};
 }
 
 static bool ts_parser__advance(
@@ -2727,6 +2729,7 @@ static bool ts_parser__advance(
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
   uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
 
+  TableEntry keyword_entry = {0};
   TableEntry table_entry = {.action_count = 0};
   LookaheadToken lookahead = ts_parser__get_cached_token(
     self, version, state, position, scanner_state_id, &table_entry
@@ -2813,6 +2816,7 @@ static bool ts_parser__advance(
       TableEntry word_entry;
       ts_table_cache_entry(self->table_cache, self->language, state, self->language->keyword_capture_token, &word_entry);
       if (word_entry.action_count > 0) {
+        keyword_entry = table_entry;
         table_entry = word_entry;
         LOG(
           "switch from_keyword:%s, to_word_token:%s",
@@ -2828,7 +2832,15 @@ static bool ts_parser__advance(
     }
 
     if (!handled && self->tree_pool.role_store && wb_ts_stack_extra_context(self->stack, version)) {
-      ReductionResult recovered = ts_parser__recover_extra_name(self, version, &table_entry);
+      ReductionResult recovered = {.version = STACK_VERSION_NONE};
+      if (keyword_entry.action_count && keyword_entry.actions != table_entry.actions) {
+        ts_parser__recover_extra_names(self, version, keyword_entry, &recovered);
+      }
+      ts_parser__recover_extra_names(self, version, table_entry, &recovered);
+      if (recovered.accepted && lookahead.subtree.ptr) {
+        wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
+        lookahead = NULL_LOOKAHEAD;
+      }
       last_reduction_version = recovered.version;
       handled = recovered.accepted;
     }
@@ -2861,6 +2873,7 @@ static bool ts_parser__advance(
     return true;
 
 reduced:
+    keyword_entry.action_count = 0;
     LOG_STACK();
     state = wb_ts_stack_state(self->stack, version);
 
