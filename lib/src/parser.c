@@ -2309,8 +2309,7 @@ static void ts_parser__recover(
         }
         // A peer that skipped a whole statement can reach the same state
         // and byte with a different prefix. Let the normal stack merge compare them.
-        if (would_merge && !(wb_ts_stack_unconfirmed_recovery(self->stack, version) &&
-                             ts_parser__has_guard_repair_peer(self, version))) continue;
+        if (would_merge && !(self->performed_guard_repair && wb_ts_stack_unconfirmed_recovery(self->stack, version))) continue;
 
         unsigned new_cost =
           current_error_cost +
