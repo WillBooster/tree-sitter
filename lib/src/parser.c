@@ -2077,10 +2077,11 @@ static bool ts_parser__do_all_potential_reductions(
     for (uint32_t j = 0; j < self->reduce_actions.size; j++) {
       ReduceAction action = *array_get(&self->reduce_actions, j);
 
-      reduction_version = ts_parser__reduce_slices(
+      StackVersion next_version = ts_parser__reduce_slices(
         self, version, action,
         lookahead_symbol ? ReductionMultipleActions : ReductionWithoutLookahead, NULL
       );
+      if (next_version != STACK_VERSION_NONE) reduction_version = next_version;
     }
 
     if (has_shift_action) {
