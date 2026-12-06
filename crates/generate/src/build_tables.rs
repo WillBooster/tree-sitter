@@ -536,7 +536,12 @@ fn populate_used_symbols(
     let mut non_terminal_usages = vec![false; syntax_grammar.variables.len()];
     let mut external_usages = vec![false; syntax_grammar.external_tokens.len()];
     for state in &parse_table.states {
-        for symbol in state.terminal_entries.keys() {
+        for symbol in state
+            .terminal_entries
+            .keys()
+            .copied()
+            .chain(state.reserved_words.iter())
+        {
             match symbol.kind {
                 SymbolType::Terminal => terminal_usages[symbol.index as usize] = true,
                 SymbolType::External => external_usages[symbol.index as usize] = true,

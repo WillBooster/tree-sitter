@@ -30,6 +30,7 @@ pub struct LexTables {
 }
 
 struct LexStateGroup {
+    raw_reservations: TokenSet,
     tokens: TokenSet,
     guard_keywords: TokenSet,
     keywords_after_extra: TokenSet,
@@ -201,6 +202,20 @@ pub fn build_lex_table(
                 }
             }
         }
+        let raw_reservations = state
+            .reserved_words
+            .iter()
+            .filter(|&symbol| {
+                symbol.is_terminal() && !keywords.contains(symbol) && !has_entry(symbol)
+            })
+            .collect::<TokenSet>();
+        retain_keywords_overlapping_reservations(
+            state,
+            keywords,
+            &raw_reservations,
+            token_conflict_map,
+            &mut retained,
+        );
         let mut fallback_keywords = unsafe_keyword_pairs
             .iter()
             .filter_map(|&(keyword, other)| {
@@ -287,13 +302,15 @@ pub fn build_lex_table(
         for entry in &mut parse_state_ids_by_token_set {
             let group_has_terminals = entry.tokens.iter().any(Symbol::is_terminal);
             let terminal_free = !has_terminals || !group_has_terminals;
-            if entry.keywords_after_extra == keywords_after_extra
+            if entry.raw_reservations == raw_reservations
+                && entry.keywords_after_extra == keywords_after_extra
                 && (terminal_free
                     || (entry.guard_keywords == guard_keywords
                         && entry.preserve_fallback == preserve_fallback
                         && entry.accepts_word == accepts_word))
                 && (entry.tokens == tokens
-                    || ((terminal_free || guard_keywords.is_empty())
+                    || (raw_reservations.is_empty()
+                        && (terminal_free || guard_keywords.is_empty())
                         && merge_token_set(
                             &mut entry.tokens,
                             &tokens,
@@ -314,6 +331,7 @@ pub fn build_lex_table(
 
         if !did_merge {
             parse_state_ids_by_token_set.push(LexStateGroup {
+                raw_reservations,
                 tokens,
                 guard_keywords,
                 keywords_after_extra,
@@ -333,6 +351,7 @@ pub fn build_lex_table(
         .filter(|token| token.is_terminal());
     builder.immediate_keywords = immediate_keywords.clone();
     for LexStateGroup {
+        raw_reservations,
         tokens,
         guard_keywords,
         keywords_after_extra,
@@ -344,6 +363,7 @@ pub fn build_lex_table(
         let lex_state_id = builder.add_state_for_tokens_with_word_guard(
             &tokens,
             &guard_keywords,
+            &raw_reservations,
             preserve_fallback,
             accepts_word,
         );
@@ -372,6 +392,7 @@ pub fn build_lex_table(
         let lex_state_id_after_extra = builder.add_state_for_tokens_with_word_guard(
             &tokens_after_extra,
             &guards_after_extra,
+            &raw_reservations,
             preserve_fallback_after_extra,
             accepts_word_after_extra,
         );
@@ -409,6 +430,31 @@ pub fn build_lex_table(
     LexTables {
         main_lex_table,
         keyword_lex_table,
+    }
+}
+
+fn retain_keywords_overlapping_reservations(
+    state: &ParseState,
+    keywords: &TokenSet,
+    reservations: &TokenSet,
+    conflicts: &TokenConflictMap,
+    retained: &mut Vec<Symbol>,
+) {
+    if reservations.is_empty() {
+        return;
+    }
+    for &keyword in state
+        .terminal_entries
+        .keys()
+        .filter(|&&s| keywords.contains(s))
+    {
+        let overlaps = reservations.iter().any(|reserved| {
+            let (a, b) = (keyword.index as usize, reserved.index as usize);
+            conflicts.does_match_same_string(a, b) || conflicts.does_match_same_string(b, a)
+        });
+        if overlaps && !retained.contains(&keyword) {
+            retained.push(keyword);
+        }
     }
 }
 
@@ -538,12 +584,20 @@ struct QueueEntry {
     guard_id: usize,
 }
 
+#[derive(Default, PartialEq, Eq)]
+struct WordGuard {
+    keywords: TokenSet,
+    preserve_fallback: bool,
+    accepts_word: bool,
+    raw_reservations: TokenSet,
+}
+
 struct LexTableBuilder<'a> {
     lexical_grammar: &'a LexicalGrammar,
     str_pool: &'a StrPool,
     word_token: Option<Symbol>,
     immediate_keywords: TokenSet,
-    word_guards: Vec<(TokenSet, bool, bool)>,
+    word_guards: Vec<WordGuard>,
     cursor: NfaCursor<'a>,
     table: LexTable,
     eof_state: Option<LexStateId>,
@@ -558,7 +612,7 @@ impl<'a> LexTableBuilder<'a> {
             str_pool,
             word_token: None,
             immediate_keywords: TokenSet::new(),
-            word_guards: vec![(TokenSet::new(), false, false)],
+            word_guards: vec![WordGuard::default()],
             cursor: NfaCursor::new(&lexical_grammar.nfa, vec![]),
             table: LexTable::default(),
             eof_state: None,
@@ -568,28 +622,36 @@ impl<'a> LexTableBuilder<'a> {
     }
 
     fn add_state_for_tokens(&mut self, tokens: &TokenSet) -> LexStateId {
-        self.add_state_for_tokens_with_word_guard(tokens, &TokenSet::new(), false, false)
+        self.add_state_for_tokens_with_word_guard(
+            tokens,
+            &TokenSet::new(),
+            &TokenSet::new(),
+            false,
+            false,
+        )
     }
 
     fn add_state_for_tokens_with_word_guard(
         &mut self,
         tokens: &TokenSet,
         guard_keywords: &TokenSet,
+        raw_reservations: &TokenSet,
         preserve_fallback: bool,
         accepts_word: bool,
     ) -> LexStateId {
         let accepts_word = accepts_word && !guard_keywords.is_empty();
+        let guard = WordGuard {
+            keywords: guard_keywords.clone(),
+            raw_reservations: raw_reservations.clone(),
+            preserve_fallback,
+            accepts_word,
+        };
         let guard_id = self
             .word_guards
             .iter()
-            .position(|(keywords, fallback, word)| {
-                keywords == guard_keywords
-                    && *fallback == preserve_fallback
-                    && *word == accepts_word
-            })
+            .position(|other| other == &guard)
             .unwrap_or_else(|| {
-                self.word_guards
-                    .push((guard_keywords.clone(), preserve_fallback, accepts_word));
+                self.word_guards.push(guard);
                 self.word_guards.len() - 1
             });
         let accepts_separators = tokens.iter().any(|token| {
@@ -612,7 +674,9 @@ impl<'a> LexTableBuilder<'a> {
                 }
             })
             .collect();
-        if guard_id != 0 && !tokens.contains(self.word_token.unwrap()) {
+        if !self.word_guards[guard_id].keywords.is_empty()
+            && !tokens.contains(self.word_token.unwrap())
+        {
             let word = self.word_token.unwrap();
             self.cursor
                 .reset([self.lexical_grammar.variables[word.index as usize].start_state]);
@@ -709,10 +773,10 @@ impl<'a> LexTableBuilder<'a> {
             selected_completion.map(|completion| (completion.variable, completion.precedence));
 
         let fallback_completion = self.word_guards[guard_id]
-            .1
+            .preserve_fallback
             .then(|| self.select_completion(nfa_states, guard_id, true))
             .flatten();
-        let transition_completion = if self.word_guards[guard_id].1
+        let transition_completion = if self.word_guards[guard_id].preserve_fallback
             && completion.is_some_and(|(id, _)| self.word_token == Some(Symbol::terminal(id)))
         {
             fallback_completion
@@ -720,16 +784,16 @@ impl<'a> LexTableBuilder<'a> {
             selected_completion
         };
 
-        let shadow_word_complete = self.word_guards[guard_id].1
-            && !self.word_guards[guard_id].2
+        let shadow_word_complete = self.word_guards[guard_id].preserve_fallback
+            && !self.word_guards[guard_id].accepts_word
             && completion.is_some_and(|(id, _)| self.word_token == Some(Symbol::terminal(id)));
-        let retained_immediate_complete = guard_id != 0
+        let retained_immediate_complete = !self.word_guards[guard_id].keywords.is_empty()
             && completion.is_some_and(|(id, _)| {
                 let token = Symbol::terminal(id);
                 (self.immediate_keywords.contains(token)
                     || (self.lexical_grammar.variables[id].is_nonkeyword
-                        && !self.word_guards[guard_id].2))
-                    && !self.word_guards[guard_id].0.contains(token)
+                        && !self.word_guards[guard_id].accepts_word))
+                    && !self.word_guards[guard_id].keywords.contains(token)
             });
         let token_state_limit = self.lexical_grammar.eof_states.start;
         let (transitions, has_sep) = self
@@ -758,13 +822,13 @@ impl<'a> LexTableBuilder<'a> {
         }
 
         for mut transition in transitions {
-            let guarded_keyword_pending = guard_id != 0
+            let guarded_keyword_pending = !self.word_guards[guard_id].keywords.is_empty()
                 && self
                     .lexical_grammar
                     .variable_indices_for_nfa_states(&transition.states)
                     .any(|index| {
                         self.word_guards[guard_id]
-                            .0
+                            .keywords
                             .contains(Symbol::terminal(index))
                     });
             if (retained_immediate_complete || shadow_word_complete) && !guarded_keyword_pending {
@@ -780,9 +844,9 @@ impl<'a> LexTableBuilder<'a> {
                 }
             }
             let preserve_word = completion.is_some_and(|(completed_id, _)| {
-                guard_id != 0
+                !self.word_guards[guard_id].keywords.is_empty()
                     && (self.word_guards[guard_id]
-                        .0
+                        .keywords
                         .contains(Symbol::terminal(completed_id))
                         || (retained_immediate_complete && guarded_keyword_pending))
                     && self.word_token.is_some_and(|word| {
@@ -839,7 +903,7 @@ impl<'a> LexTableBuilder<'a> {
             ));
         }
 
-        if self.word_guards[guard_id].1 {
+        if self.word_guards[guard_id].preserve_fallback {
             self.table.states[state_id as usize].fallback_accept =
                 fallback_completion.map(|candidate| {
                     (
@@ -850,10 +914,16 @@ impl<'a> LexTableBuilder<'a> {
                 });
             self.table.states[state_id as usize].restore_fallback =
                 completion.is_some_and(|(id, _)| {
-                    !self.word_guards[guard_id].0.contains(Symbol::terminal(id))
+                    !self.word_guards[guard_id]
+                        .keywords
+                        .contains(Symbol::terminal(id))
                 });
             self.table.states[state_id as usize].guarded_precedence = completion
-                .filter(|(id, _)| self.word_guards[guard_id].0.contains(Symbol::terminal(*id)))
+                .filter(|(id, _)| {
+                    self.word_guards[guard_id]
+                        .keywords
+                        .contains(Symbol::terminal(*id))
+                })
                 .map(|(_, precedence)| precedence);
         }
         if let Some((complete_id, _)) = completion {
@@ -909,18 +979,33 @@ impl<'a> LexTableBuilder<'a> {
         guard_id: usize,
         fallback_only: bool,
     ) -> Option<LexCompletion> {
-        let immediate_complete = guard_id != 0
+        let immediate_complete = !self.word_guards[guard_id].keywords.is_empty()
             && self.cursor.completions().any(|(id, _)| {
                 self.immediate_keywords.contains(Symbol::terminal(id))
-                    || self.word_guards[guard_id].0.contains(Symbol::terminal(id))
+                    || self.word_guards[guard_id]
+                        .keywords
+                        .contains(Symbol::terminal(id))
                     || (self.lexical_grammar.variables[id].is_nonkeyword
-                        && !self.word_guards[guard_id].2)
+                        && !self.word_guards[guard_id].accepts_word)
+            });
+        let reservations = &self.word_guards[guard_id].raw_reservations;
+        let has_action_match = !reservations.is_empty()
+            && self.cursor.completions().any(|(id, _)| {
+                let symbol = Symbol::terminal(id);
+                self.word_token != Some(symbol)
+                    && !reservations.contains(symbol)
+                    && (!fallback_only || !self.word_guards[guard_id].keywords.contains(symbol))
             });
         let mut completion = None;
         let mut completion_tag = None;
         for (id, prec) in self.cursor.completions() {
+            if has_action_match && reservations.contains(Symbol::terminal(id)) {
+                continue;
+            }
             if fallback_only
-                && (self.word_guards[guard_id].0.contains(Symbol::terminal(id))
+                && (self.word_guards[guard_id]
+                    .keywords
+                    .contains(Symbol::terminal(id))
                     || self.word_token == Some(Symbol::terminal(id)))
             {
                 continue;
