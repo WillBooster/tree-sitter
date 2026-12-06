@@ -46,7 +46,10 @@ pub fn report(parser: &mut Parser, path: &str) -> Result<()> {
     let tree = parser.parse(&source);
     parser.set_logger(None);
     let tree = tree.context("parse cancelled")?;
-    let mut counts = counts.lock().unwrap();
+    let mut counts = Arc::into_inner(counts)
+        .expect("logger removed")
+        .into_inner()
+        .unwrap();
     counts.finish_span();
     let mut reductions: Vec<_> = counts.reductions.iter().collect();
     reductions.sort_by_key(|(rule, count)| (std::cmp::Reverse(**count), *rule));
@@ -79,17 +82,16 @@ impl Counts {
             }
         } else if message.starts_with("version_limit ") {
             self.version_limit_events += 1;
-        } else if let Some(reduction) = message.strip_prefix("reduce sym:")
+        } else if self.current.is_some()
+            && let Some(reduction) = message.strip_prefix("reduce sym:")
             && let Some((symbol, fields)) = reduction.rsplit_once(", child_count:")
             && let Some((_, state)) = fields.rsplit_once(", state:")
             && let Ok(state) = state.parse()
         {
-            if self.current.is_some() {
-                *self
-                    .reductions
-                    .entry((state, symbol.to_owned()))
-                    .or_default() += 1;
-            }
+            *self
+                .reductions
+                .entry((state, symbol.to_owned()))
+                .or_default() += 1;
         }
     }
 
