@@ -2939,6 +2939,12 @@ static bool ts_parser__advance(
 
     LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
     lookahead.rejected_guard = rejected_guard;
+    // At EOF only one paused head may resume. Reduce completed productions on
+    // competing heads first so their bindings participate in that choice.
+    if (self->performed_guard_repair && ts_subtree_is_eof(lookahead.subtree) &&
+        wb_ts_stack_version_count(self->stack) > 1) {
+      ts_parser__do_all_potential_reductions(self, version, 0);
+    }
     wb_ts_stack_pause(self->stack, version, lookahead);
     return true;
 
