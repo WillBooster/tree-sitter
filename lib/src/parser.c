@@ -2774,6 +2774,9 @@ static bool ts_parser__recover_longer_token(TSParser *self, StackVersion version
         ts_subtree_padding(token.subtree).bytes == ts_subtree_padding(prefix).bytes &&
         ts_subtree_size(token.subtree).bytes > ts_subtree_size(prefix).bytes) {
       StackVersion alternative = wb_ts_stack_copy_version(self->stack, version);
+      // The full token starts a separate recovery. Inheriting the prefix repair's
+      // rewind boundary could discard complete statements before this token.
+      wb_ts_stack_start_recovery(self->stack, alternative, false);
       ts_parser__handle_error(self, alternative, token);
     } else {
       wb_ts_subtree_release(&self->tree_pool, token.subtree);
