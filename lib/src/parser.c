@@ -191,6 +191,7 @@ struct TSParser {
   bool canceled_balancing;
   bool exceeded_max_operations;
   bool has_error;
+  bool performed_guard_repair;
   TableCache table_cache;
   NameRolesWorkspace *name_roles;
 };
@@ -1937,6 +1938,46 @@ static void ts_parser__accept(
 static bool ts_parser__check_accept_progress(void *, unsigned);
 static Subtree ts_parser__root_from_stack(TSParser *, SubtreeArray *);
 
+static bool ts_parser__has_complete_final_subtree(Subtree tree) {
+  while (ts_subtree_child_count(tree)) {
+    if (!ts_subtree_error_cost(tree)) return true;
+    const Subtree *children = ts_subtree_children(tree);
+    uint32_t i = ts_subtree_child_count(tree);
+    while (i && (ts_subtree_extra(children[i - 1]) || !ts_subtree_size(children[i - 1]).bytes)) i--;
+    if (!i) return false;
+    tree = children[i - 1];
+  }
+  return false;
+}
+
+static bool ts_parser__ends_in_missing_token(Subtree tree) {
+  while (ts_subtree_child_count(tree)) {
+    const Subtree *children = ts_subtree_children(tree);
+    uint32_t i = ts_subtree_child_count(tree);
+    while (i && (ts_subtree_extra(children[i - 1]) || ts_subtree_is_eof(children[i - 1]))) i--;
+    if (!i) break;
+    tree = children[i - 1];
+  }
+  return ts_subtree_missing(tree);
+}
+
+static bool ts_parser__select_finished_tree(TSParser *self, Subtree root) {
+  Subtree current = self->finished_tree;
+  if (!current.ptr) return true;
+  if (self->performed_guard_repair && ts_subtree_error_cost(current) && ts_subtree_error_cost(root)) {
+    bool current_complete = ts_parser__has_complete_final_subtree(current);
+    bool root_complete = ts_parser__has_complete_final_subtree(root);
+    if (current_complete != root_complete) {
+      bool both_errors = ts_subtree_symbol(current) == ts_builtin_sym_error &&
+        ts_subtree_symbol(root) == ts_builtin_sym_error;
+      if (both_errors || ts_parser__ends_in_missing_token(root_complete ? root : current)) {
+        return root_complete;
+      }
+    }
+  }
+  return ts_parser__select_tree(self, current, root);
+}
+
 static bool ts_parser__finish_accept(TSParser *self) {
   if (!self->accept_collected && !wb_ts_stack_pop_all(
     self->stack, self->accept_version, &self->accept_slices,
@@ -1954,7 +1995,7 @@ static bool ts_parser__finish_accept(TSParser *self) {
     ts_assert(root.ptr);
     self->accept_count++;
 
-    if (!self->finished_tree.ptr || ts_parser__select_tree(self, self->finished_tree, root)) {
+    if (ts_parser__select_finished_tree(self, root)) {
       if (self->finished_tree.ptr) wb_ts_subtree_release(&self->tree_pool, self->finished_tree);
       self->finished_tree = root;
     } else {
@@ -2152,6 +2193,7 @@ static bool ts_parser__recover_to_state(
     if (slice.subtrees.size > 0) {
       Subtree error = wb_ts_subtree_new_error_node(&self->tree_pool, &slice.subtrees, true, self->language);
       wb_ts_stack_push_recovery(self->stack, slice.version, error, goal_state, self->language);
+      self->performed_guard_repair |= rejected_guard;
       wb_ts_stack_start_recovery(self->stack, slice.version, rejected_guard);
     } else {
       array_delete(&slice.subtrees);
@@ -3231,6 +3273,7 @@ TSParser *wb_ts_parser_new(void) {
   self->language = NULL;
   self->has_scanner_error = false;
   self->has_error = false;
+  self->performed_guard_repair = false;
   self->canceled_balancing = false;
   self->external_scanner_payload = NULL;
   self->operation_count = 0;
@@ -3402,6 +3445,7 @@ void wb_ts_parser_reset(TSParser *self) {
   self->accept_from_condense = false;
   self->has_scanner_error = false;
   self->has_error = false;
+  self->performed_guard_repair = false;
   self->canceled_balancing = false;
   self->exceeded_max_operations = false;
   self->max_operations = 0;
