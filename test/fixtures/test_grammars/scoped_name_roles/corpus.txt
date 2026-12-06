@@ -278,3 +278,19 @@ apply T::undef T;member; apply T; read T;
   (branch_if) (define name: (name)) (branch_else) (define name: (name)) (branch_end)
   (invocation (macro_name (name) (file_suffix (undef name: (name)))))
   (ordinary (plain_name (name))) (type_statement (type_use (name))))
+
+===================
+Only defined attribute names can attach a following item during recovery
+===================
+define T;
+prefix T /* gap */ item;
+undef T;
+prefix T item;
+item;
+---
+(document
+  (define name: (name))
+  (decorated_item (attribute_name (name)) (comment) (bare_item))
+  (undef name: (name))
+  (prefix_item (ordinary_name (name)) (ERROR))
+  (bare_item))

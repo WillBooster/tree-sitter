@@ -82,6 +82,8 @@ void wb_ts_stack_record_ambiguous_extra(Stack *self);
 StackSliceArray wb_ts_stack_pop_count(Stack *self, StackVersion version, uint32_t count);
 
 typedef struct {
+  bool (*accept)(void *, Subtree, Length);
+  void *payload;
   bool has_multiple_paths;
   bool was_truncated;
 } StackReductionStatus;

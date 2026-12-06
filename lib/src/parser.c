@@ -1761,7 +1761,8 @@ static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, S
 static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
                                       ReductionContext context, const NameRoleConflict *ranking) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
-  StackReductionStatus reduction_status;
+  NameRoleGuard guard;
+  StackReductionStatus reduction_status = name_role_reduction_filter(self, version, action, &guard);
   StackSliceArray pop = wb_ts_stack_pop_count_for_reduce(
     self->stack, version, action.child_count, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW,
     &reduction_status
@@ -2754,11 +2755,12 @@ static bool ts_parser__advance(
           NameRoleConflict conflict = {&table_entry, action.child_count};
           const NameRoleConflict *ranking =
             rank_names && !action.is_extra && name_role_reduction(self->language, table_entry, action) ? &conflict : NULL;
-          if (context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, ranking)) {
+          bool guarded = ts_parser__guarded_use(self, action);
+          if (!guarded && context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, ranking)) {
             goto reduced;
           }
           StackVersion reduction_version = ts_parser__reduce_slices(self, version, action, context, ranking);
-          did_reduce = true;
+          did_reduce |= !guarded || reduction_version != STACK_VERSION_NONE;
           if (reduction_version != STACK_VERSION_NONE) {
             last_reduction_version = reduction_version;
           }
