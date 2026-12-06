@@ -430,12 +430,12 @@ static uint32_t name_role_identifier(TSParser *self, TSNode node, bool create) {
   return name_role_leaf_spelling(self, *(const Subtree *)node.id, (TSSymbol)node.context[3], start, create);
 }
 
-static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *binding) {
+static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *binding, uint16_t group) {
   NameMapPool *maps = &self->name_roles->maps;
   uint32_t names = binding->scope.file_names;
   if (!key || (binding->only_when_bound && !name_map_get(maps, names, key))) return;
   binding->scope.file_names = binding->role
-    ? name_map_put(maps, names, key, binding->role) : name_map_remove(maps, names, key);
+    ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
 static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
@@ -611,10 +611,13 @@ static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope
 static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t *op, NameBinding *binding) {
   binding->role = op[1] & NameRoleValueMask;
   binding->only_when_bound = (op[1] & NameRoleRequireBinding) != 0;
-  binding->next = op[2];
   uint32_t key = name_role_selected_spelling(self, node, op[3], !binding->only_when_bound);
-  if (*op == NameRoleFileBind) name_role_bind_file(self, key, binding);
-  else name_role_bind(self, key, binding);
+  if (*op == NameRoleFileBind) {
+    name_role_bind_file(self, key, binding, op[2]);
+  } else {
+    binding->next = op[2];
+    name_role_bind(self, key, binding);
+  }
 }
 
 // code-gauge-allow functionCognitiveComplexity -- scope events and bindings share the same reduction context

@@ -165,6 +165,7 @@ export interface Grammar<
     uses: Record<string, string | string[]>;
     /** Roles that share a file-wide namespace independent of block-scoped bindings. */
     fileRoles?: string[];
+    fileRoleGroups?: Record<string, string[]>;
     /** Use rules whose interpretation requires a matching visible binding when parses compete. */
     requiredUses?: string[];
     /** Single-identifier use rules that can reduce only with a matching visible binding. */

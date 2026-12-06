@@ -10,6 +10,8 @@ pub struct NameRoles {
     #[serde(default)]
     file_roles: BTreeSet<String>,
     #[serde(default)]
+    file_role_groups: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     pub(crate) required_uses: BTreeSet<String>,
     #[serde(default)]
     pub(crate) guarded_uses: BTreeSet<String>,
@@ -255,6 +257,7 @@ impl NameRoles {
     }
 
     fn compile_bindings(&self, compiler: &mut ProfileCompiler) -> Result<(), String> {
+        let groups = self.file_role_group_members()?;
         for binding in &self.bindings {
             let file_role = binding
                 .role
@@ -263,9 +266,32 @@ impl NameRoles {
             if binding.file_scope && binding.role.is_some() && !file_role {
                 return Err("fileScope binding requires a file role".into());
             }
-            compiler.add_binding(binding, file_role || binding.file_scope)?;
+            let group = binding
+                .role
+                .as_ref()
+                .and_then(|role| groups.get(role.as_str()))
+                .map_or(0, |name| compiler.roles[*name]);
+            compiler.add_binding(binding, file_role || binding.file_scope, group)?;
         }
         Ok(())
+    }
+
+    fn file_role_group_members(&self) -> Result<BTreeMap<&str, &str>, String> {
+        let mut groups = BTreeMap::new();
+        for (group, members) in &self.file_role_groups {
+            if members.is_empty() {
+                return Err(format!("file role group '{group}' has no members"));
+            }
+            for role in std::iter::once(group).chain(members) {
+                if !self.file_roles.contains(role) || !self.uses.contains_key(role) {
+                    return Err(format!("unknown file role '{role}' in group '{group}'"));
+                }
+                if groups.insert(role.as_str(), group.as_str()).is_some() {
+                    return Err(format!("repeated file role group membership for '{role}'"));
+                }
+            }
+        }
+        Ok(groups)
     }
 
     fn compile_use_flags(&self, compiler: &mut ProfileCompiler) -> Result<(), String> {
@@ -469,7 +495,12 @@ impl<'a> ProfileCompiler<'a> {
         Ok(())
     }
 
-    fn add_binding(&mut self, binding: &Binding, file_scope: bool) -> Result<(), String> {
+    fn add_binding(
+        &mut self,
+        binding: &Binding,
+        file_scope: bool,
+        group: u16,
+    ) -> Result<(), String> {
         if file_scope && binding.next_scope.is_some() {
             return Err("a file role cannot target a local scope".into());
         }
@@ -495,7 +526,7 @@ impl<'a> ProfileCompiler<'a> {
         let op = [
             if file_scope { 11 } else { 7 },
             role,
-            next,
+            if file_scope { group } else { next },
             self.field_selector(&binding.field)?,
         ];
         self.emit_rules(std::slice::from_ref(&binding.rule), &op)

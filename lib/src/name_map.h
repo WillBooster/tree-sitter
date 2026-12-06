@@ -81,7 +81,7 @@ static uint32_t name_map_split(NameMapPool *pool, uint32_t a, uint32_t b, uint32
   return ka & bit ? name_map_fork(pool, prefix, bit, b, a) : name_map_fork(pool, prefix, bit, a, b);
 }
 
-static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint16_t role) {
+static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint32_t role) {
   if (!map) {
     return name_map_leaf(pool, key, role);
   }
@@ -137,7 +137,11 @@ static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, N
   uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
   if (mode == NameMapAgreement && optional) return 0;
   uint32_t role = left & ~NAME_MAP_OPTIONAL;
-  if (role != (right & ~NAME_MAP_OPTIONAL)) role = NAME_MAP_BOUND_WITHOUT_ROLE;
+  if (role != (right & ~NAME_MAP_OPTIONAL)) {
+    uint32_t group = role >> 16;
+    role = mode == NameMapAgreement && group && group == (right >> 16)
+      ? (group << 16) | group : NAME_MAP_BOUND_WITHOUT_ROLE;
+  }
   if ((role | optional) == left) return a;
   if ((role | optional) == right) return b;
   return name_map_leaf(pool, x.prefix, role) | optional;
