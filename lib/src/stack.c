@@ -1329,6 +1329,11 @@ void wb_ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_
   *head->summary = summary;
 }
 
+bool wb_ts_stack_has_guard_repair(const Stack *self, StackVersion version) {
+  const StackHead *head = array_get(&self->heads, version);
+  return head->unconfirmed_recovery && head->recovering_rejected_guard;
+}
+
 static inline bool stack_head_is_recovery_peer(const StackHead *head, const StackHead *other) {
   return other->status == StackStatusActive && other->node->state != ERROR_STATE &&
     other->unconfirmed_recovery != head->unconfirmed_recovery;

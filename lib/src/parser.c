@@ -357,9 +357,17 @@ static ErrorComparison ts_parser__compare_versions(
 static ErrorComparison ts_parser__compare_ranked_versions(
   TSParser *self,
   ErrorStatus higher,
-  ErrorStatus lower
+  ErrorStatus lower,
+  bool has_guard_repair
 ) {
   ErrorComparison comparison = ts_parser__compare_versions(self, higher, lower);
+  // A skip can be the only version still able to lex a whole opener across a failed repair.
+  if (has_guard_repair) {
+    if (comparison == ErrorComparisonTakeLeft && higher.unconfirmed_recovery &&
+        lower.is_in_error && !lower.is_paused && !lower.unconfirmed_recovery) return ErrorComparisonPreferLeft;
+    if (comparison == ErrorComparisonTakeRight && lower.unconfirmed_recovery &&
+        higher.is_in_error && !higher.is_paused && !higher.unconfirmed_recovery) return ErrorComparisonPreferRight;
+  }
   bool displaces_higher = comparison == ErrorComparisonPreferRight || comparison == ErrorComparisonTakeRight;
   bool paused_recovery = higher.is_paused && higher.unconfirmed_recovery;
   bool has_unconfirmed_recovery = lower.unconfirmed_recovery &&
@@ -2919,8 +2927,13 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
       : wb_ts_stack_error_cost(self->stack, 0);
   }
 
+  bool has_guard_repair = false;
   for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > 0;) {
-    if (wb_ts_stack_is_halted(self->stack, i)) wb_ts_stack_remove_version(self->stack, i);
+    if (wb_ts_stack_is_halted(self->stack, i)) {
+      wb_ts_stack_remove_version(self->stack, i);
+    } else if (wb_ts_stack_has_guard_repair(self->stack, i)) {
+      has_guard_repair = true;
+    }
   }
 
   bool made_changes = ts_parser__compact_binding_versions(self);
@@ -2954,7 +2967,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     for (StackVersion j = 0; j < i; j++) {
       ErrorStatus status_j = ts_parser__version_status(self, j);
 
-      switch (ts_parser__compare_ranked_versions(self, status_j, status_i)) {
+      switch (ts_parser__compare_ranked_versions(self, status_j, status_i, has_guard_repair)) {
         case ErrorComparisonTakeLeft:
           made_changes = true;
           wb_ts_stack_remove_version(self->stack, i);
