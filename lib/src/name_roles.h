@@ -731,7 +731,6 @@ static TS_NOINLINE bool ts_parser__guard_allows_shift(
   // A scope operation on the shifted token can change the binding before reduction.
   if (!token.ptr || ts_subtree_child_count(token) || ts_subtree_extra(token) ||
       wb_ts_stack_extra_context(self->stack, version) ||
-      (*wb_ts_stack_name_roles(self->stack, version) & NAME_SCOPE_PENDING) ||
       name_role_ops(self->language, ts_subtree_symbol(token))) return true;
 
   LookaheadIterator it = ts_language_lookaheads(self->language, ts_packed_shift_state(action));
