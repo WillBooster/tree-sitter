@@ -76,6 +76,8 @@ tree-sitter generate typescript/grammar.js --profile profile.json
 
 For the sparse format, a nonempty action profile lets the generator use smaller row encodings outside the states accounting for 99% of visits. Dense states and rows shared with frequently visited states retain their lookup encoding. When shared blocks take fewer words overall, the generator uses them for all terminals outside the dense prefix and for all nonterminal gotos.
 
+Use `tree-sitter generate --profile profile.json --max-dense-states 16` to compare dense-row limits with the same training data. The limit applies to that build and includes the two mandatory dense states.
+
 Compare parsing on held-out valid and malformed inputs before choosing the profile-guided layout. The [parser_study example](crates/cli/examples/parser_study.rs) measures parsing time and reports tree hashes and error status:
 
 ```sh

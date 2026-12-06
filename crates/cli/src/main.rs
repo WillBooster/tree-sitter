@@ -105,6 +105,9 @@ struct Generate {
     /// Apply state frequencies recorded from the same unprofiled parser
     #[arg(long, conflicts_with_all = ["no_parser", "report_states_for_rule"])]
     pub profile: Option<PathBuf>,
+    /// Override the profiled dense-state limit for this build (at least 2)
+    #[arg(long, requires = "profile", value_parser = clap::value_parser!(u32).range(2..))]
+    pub max_dense_states: Option<u32>,
     /// The path to the grammar file
     #[arg(index = 1)]
     pub grammar_path: Option<PathBuf>,
@@ -788,16 +791,7 @@ impl Generate {
         };
 
         let mut diagnostics = Vec::new();
-        let profile = self
-            .profile
-            .as_ref()
-            .map(|path| -> Result<tree_sitter_generate::GenerationProfile> {
-                let bytes = fs::read(path)
-                    .with_context(|| format!("Failed to read profile {}", path.display()))?;
-                serde_json::from_slice(&bytes)
-                    .with_context(|| format!("Failed to parse profile {}", path.display()))
-            })
-            .transpose()?;
+        let profile = self.read_profile()?;
         let result = tree_sitter_generate::generate_parser_in_directory_with_profile(
             current_dir,
             self.output.as_deref(),
@@ -847,6 +841,21 @@ impl Generate {
             loader.languages_at_path(current_dir)?;
         }
         Ok(())
+    }
+
+    fn read_profile(&self) -> Result<Option<tree_sitter_generate::GenerationProfile>> {
+        let Some(path) = &self.profile else {
+            return Ok(None);
+        };
+        let bytes =
+            fs::read(path).with_context(|| format!("Failed to read profile {}", path.display()))?;
+        let mut profile: tree_sitter_generate::GenerationProfile =
+            serde_json::from_slice(&bytes)
+                .with_context(|| format!("Failed to parse profile {}", path.display()))?;
+        if let Some(limit) = self.max_dense_states {
+            profile.max_dense_states = profile.parse_states.len().min(limit as usize);
+        }
+        Ok(Some(profile))
     }
 }
 
