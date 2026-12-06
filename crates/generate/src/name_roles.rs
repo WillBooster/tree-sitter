@@ -12,7 +12,7 @@ pub struct NameRoles {
     #[serde(default)]
     pub(crate) required_uses: BTreeSet<String>,
     #[serde(default)]
-    guarded_uses: BTreeSet<String>,
+    pub(crate) guarded_uses: BTreeSet<String>,
     bindings: Vec<Binding>,
     #[serde(default)]
     scopes: Vec<Scope>,

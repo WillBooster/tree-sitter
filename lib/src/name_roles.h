@@ -725,6 +725,29 @@ static StackReductionStatus name_role_reduction_filter(
   return (StackReductionStatus){.accept = name_role_matches_guard, .payload = guard};
 }
 
+static TS_NOINLINE bool ts_parser__guard_allows_shift(
+  TSParser *self, StackVersion version, uint32_t action, Subtree token
+) {
+  // A scope operation on the shifted token can change the binding before reduction.
+  if (!token.ptr || ts_subtree_child_count(token) || ts_subtree_extra(token) ||
+      wb_ts_stack_extra_context(self->stack, version) ||
+      name_role_ops(self->language, ts_subtree_symbol(token))) return true;
+
+  LookaheadIterator it = ts_language_lookaheads(self->language, ts_packed_shift_state(action));
+  while (ts_lookahead_iterator__next(&it)) {
+    if (it.symbol >= self->language->token_count) continue;
+    for (unsigned i = 0; i < it.action_count; i++) {
+      uint32_t next = it.actions[i];
+      if ((next & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
+      NameRoleGuard guard;
+      ReduceAction reduce = ts_language_reduce_action(self->language, self->table_cache.layout, next);
+      StackReductionStatus filter = name_role_reduction_filter(self, version, reduce, &guard);
+      return !filter.accept || filter.accept(filter.payload, token, wb_ts_stack_position(self->stack, version));
+    }
+  }
+  return true;
+}
+
 static bool name_role_has_unbound_alternative(TSParser *self, StackVersion version, Subtree child, Length start, uint16_t flags) {
   uint32_t end = start.bytes + ts_subtree_size(child).bytes;
   for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
