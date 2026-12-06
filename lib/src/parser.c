@@ -2813,6 +2813,13 @@ static bool ts_parser__advance(
       }
     }
 
+    if (!lookahead.subtree.ptr) {
+      // A guarded reduction can reject the synthetic end of a structured extra.
+      // Recovery needs an input token at the current stack position.
+      lookahead = ts_parser__lex(self, version, ERROR_STATE);
+      if (!lookahead.subtree.ptr) return false;
+    }
+
     if (state == ERROR_STATE) {
       ts_parser__recover(self, version, lookahead, false);
       return true;
