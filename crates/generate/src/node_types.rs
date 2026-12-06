@@ -3506,6 +3506,7 @@ mod tests {
                 start_state: 0,
                 is_immediate: false,
                 is_nonkeyword: false,
+                is_word_literal: false,
             });
         }
         lexical_grammar

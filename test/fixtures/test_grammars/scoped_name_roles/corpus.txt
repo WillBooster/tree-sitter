@@ -303,10 +303,14 @@ An unknown annotation leaves the initialized declarator available to recovery
 define ATTR;
 let X ATTR();
 let UNKNOWN ACTUAL = VALUE;
+let X Y =
+apply ATTR;
 let NEXT = VALUE;
 ---
 (document
   (define name: (name))
   (annotated declarator: (name) (attribute_name (name)))
   (initialized (ERROR) declarator: (name) (name))
+  (ERROR (ERROR))
+  (invocation (macro_name (name)))
   (initialized declarator: (name) (name)))

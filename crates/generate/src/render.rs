@@ -925,10 +925,13 @@ impl Generator {
         };
         let immediate = symbol.is_terminal()
             && self.lexical_grammar.variables[symbol.index as usize].is_immediate;
+        let direct_keyword = symbol.is_terminal()
+            && self.lexical_grammar.variables[symbol.index as usize].is_word_literal;
         u8::from(visible)
             | (u8::from(named) << 1)
             | (u8::from(supertype) << 2)
             | (u8::from(immediate) << 3)
+            | (u8::from(direct_keyword) << 4)
     }
 
     fn add_alias_sequences(&mut self) {

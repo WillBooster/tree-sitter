@@ -2216,6 +2216,13 @@ static bool ts_parser__recover_to_entry(
 
 static bool ts_parser__state_finishes_root(TSParser *self, TSStateId state);
 
+static bool ts_parser__is_recovery_keyword(TSParser *self, LookaheadToken token) {
+  TSSymbol symbol = ts_subtree_symbol(token.subtree);
+  return token.is_keyword_exact || (symbol < self->language->token_count &&
+    !ts_subtree_has_external_tokens(token.subtree) &&
+    (self->language->symbol_metadata[symbol] & TS_SYMBOL_METADATA_DIRECT_KEYWORD));
+}
+
 static void ts_parser__recover(
   TSParser *self,
   StackVersion version,
@@ -2278,7 +2285,7 @@ static void ts_parser__recover(
           recovery_entry = entry;
           found_entry = true;
           break;
-        } else if (recovery_pass == 0 && lookahead.is_keyword_exact) {
+        } else if (recovery_pass == 0 && ts_parser__is_recovery_keyword(self, lookahead)) {
           reached_prefix = false;
         }
       }
@@ -2319,7 +2326,7 @@ static void ts_parser__recover(
   if (
     did_recover &&
     (lookahead.has_external_scanner_state_change ||
-     (can_commit_keyword_recovery && recovered_root && lookahead.is_keyword_exact &&
+     (can_commit_keyword_recovery && recovered_root && ts_parser__is_recovery_keyword(self, lookahead) &&
       ts_subtree_symbol(lookahead.subtree) != self->language->keyword_capture_token))
   ) {
     wb_ts_stack_halt(self->stack, version);
@@ -2468,7 +2475,7 @@ static void ts_parser__handle_error(
     self, version, previous_version_count, version_count, lookahead.subtree, position
   );
 
-  bool restored_root = did_insert_missing_token && lookahead.is_keyword_exact &&
+  bool restored_root = did_insert_missing_token && ts_parser__is_recovery_keyword(self, lookahead) &&
     ts_parser__missing_token_completes_recovery(self, version, version_count);
   for (StackVersion v = version; v < version_count;) {
     if (restored_root) {
