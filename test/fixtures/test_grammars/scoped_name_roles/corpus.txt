@@ -297,3 +297,27 @@ prefix T entry;
   (prefix_item (ordinary_name (name)) (ERROR))
   (attribute_directive (ERROR))
   (bare_item))
+
+===================
+A nested conditional keeps a common file role across different definitions
+===================
+#if LEFT
+alias A; use_alias A;
+#else
+#if MIDDLE
+define A;
+#else
+alias A;
+#endif
+#endif
+apply A;
+#if MAYBE
+alias B;
+#endif
+apply B;
+---
+(document
+  (branch_if) (define_alias name: (name)) (alias_use (alias_name (name))) (branch_else)
+  (branch_if) (define name: (name)) (branch_else) (define_alias name: (name)) (branch_end)
+  (branch_end) (invocation (macro_name (name)))
+  (branch_if) (define_alias name: (name)) (branch_end) (ordinary (plain_name (name))))

@@ -453,7 +453,8 @@ static const uint16_t *ts_name_roles_after_contexts(const TSLanguage *language, 
 
 static bool ts_name_roles_bind_valid(const TSLanguage *language, const uint16_t *op) {
   uint16_t field = op[3] & NameRoleValueMask;
-  return field && field <= language->field_count && (*op != NameRoleFileBind || !op[2]);
+  return field && field <= language->field_count && (*op != NameRoleFileBind || !op[2] ||
+    ((op[1] & NameRoleValueMask) && op[2] <= NameRoleValueMask));
 }
 
 // code-gauge-allow functionNcss -- every validated instruction advances the same bounded program cursor
