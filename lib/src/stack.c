@@ -1313,6 +1313,7 @@ forceinline StackAction summarize_stack_callback(void *payload, const StackItera
     .depth = depth,
     .state = state,
     .has_root_subtree = has_root_subtree,
+    .node_count = iterator->node->node_count,
   }));
   return StackActionNone;
 }
@@ -1328,7 +1329,7 @@ void wb_ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_
   *head->summary = summary;
 }
 
-static unsigned stack__guard_recovery_limit(const Stack *self, StackVersion version) {
+unsigned wb_ts_stack_guard_recovery_limit(const Stack *self, StackVersion version) {
   const StackHead *head = array_get(&self->heads, version);
   if (!head->recovering_rejected_guard || !head->unconfirmed_recovery) return 0;
   for (unsigned i = 0; i < self->heads.size; i++) {
@@ -1346,7 +1347,7 @@ StackSummary wb_ts_stack_current_summary(Stack *self, StackVersion version, unsi
     .stack = self,
     .summary = &summary,
     .max_depth = max_depth,
-    .guard_node_limit = stack__guard_recovery_limit(self, version),
+    .guard_node_limit = wb_ts_stack_guard_recovery_limit(self, version),
   };
   stack__iter(self, version, summarize_stack_callback, &session, -1, 0, NULL, NULL);
   return summary;

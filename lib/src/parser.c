@@ -2233,6 +2233,7 @@ static void ts_parser__recover(
 
   if (summary && !ts_subtree_is_error(lookahead.subtree)) {
     TSSymbol symbol = ts_subtree_symbol(lookahead.subtree);
+    unsigned guard_limit = wb_ts_stack_guard_recovery_limit(self->stack, version);
     unsigned recovery_pass_count = lookahead.is_keyword &&
       symbol != self->language->keyword_capture_token ? 2 : 1;
     for (unsigned recovery_pass = 0; recovery_pass < recovery_pass_count && !did_recover; recovery_pass++) {
@@ -2242,6 +2243,7 @@ static void ts_parser__recover(
       bool reached_prefix = false;
       for (unsigned i = 0; i < summary->size && !reached_prefix; i++) {
         StackSummaryEntry entry = *array_get(summary, i);
+        if (guard_limit && entry.node_count >= guard_limit) continue;
         reached_prefix = entry.has_root_subtree && ts_parser__state_finishes_root(self, entry.state);
 
         if (entry.state == ERROR_STATE) continue;

@@ -25,6 +25,7 @@ typedef struct {
   unsigned depth;
   TSStateId state;
   bool has_root_subtree;
+  unsigned node_count;
 } StackSummaryEntry;
 typedef Array(StackSummaryEntry) StackSummary;
 
@@ -150,6 +151,8 @@ void wb_ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version
 TSRoleRank wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version);
 
 bool wb_ts_stack_has_advanced_since_error(const Stack *self, StackVersion version);
+
+unsigned wb_ts_stack_guard_recovery_limit(const Stack *self, StackVersion version);
 
 // The caller owns the returned array.
 StackSummary wb_ts_stack_current_summary(Stack *self, StackVersion version, unsigned max_depth);
