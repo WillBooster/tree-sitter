@@ -2394,7 +2394,7 @@ impl Generator {
             ));
         }
 
-        let leading_role_states = self.add_name_role_table(&parse_table_entries)?;
+        let role_shifts = self.add_name_role_table(&parse_table_entries)?;
         add_line!(self, "static const uint32_t ts_parse_actions[] = {{");
         indent!(self);
         for (i, id) in parse_table_entries {
@@ -2404,9 +2404,7 @@ impl Generator {
             }
             let actions = actions
                 .iter()
-                .map(|action| {
-                    self.packed_parse_action(action, &reduce_records, &leading_role_states)
-                })
+                .map(|action| self.packed_parse_action(action, &reduce_records, &role_shifts))
                 .collect::<Vec<_>>();
             add_line!(
                 self,
@@ -2465,7 +2463,7 @@ impl Generator {
         &self,
         action: &ParseAction,
         reduce_records: &ReduceRecords,
-        leading_role_states: &BTreeSet<u32>,
+        role_shifts: &name_roles::NameRoleShifts,
     ) -> String {
         match *action {
             ParseAction::Accept => "ACCEPT_INPUT()".to_string(),
@@ -2477,10 +2475,16 @@ impl Generator {
             } if self.track_extra_callers || self.name_roles.is_some() => {
                 format!("SHIFT_EXTRA_START({state})")
             }
-            ParseAction::Shift { state, .. } if leading_role_states.contains(&state) => {
-                format!("SHIFT({state}) | TS_PARSE_ACTION_ROLE_SNAPSHOT")
+            ParseAction::Shift { state, .. } => {
+                let mut shift = format!("SHIFT({state})");
+                if role_shifts.snapshot.contains(&state) {
+                    shift.push_str(" | TS_PARSE_ACTION_ROLE_SNAPSHOT");
+                }
+                if role_shifts.guarded.contains(&state) {
+                    shift.push_str(" | TS_PARSE_ACTION_GUARDED_SHIFT");
+                }
+                shift
             }
-            ParseAction::Shift { state, .. } => format!("SHIFT({state})"),
             ParseAction::Reduce {
                 symbol,
                 child_count,

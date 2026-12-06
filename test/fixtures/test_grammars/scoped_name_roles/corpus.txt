@@ -297,3 +297,16 @@ prefix T entry;
   (prefix_item (ordinary_name (name)) (ERROR))
   (attribute_directive (ERROR))
   (bare_item))
+===================
+An unknown annotation leaves the initialized declarator available to recovery
+===================
+define ATTR;
+let X ATTR();
+let UNKNOWN ACTUAL = VALUE;
+let NEXT = VALUE;
+---
+(document
+  (define name: (name))
+  (annotated declarator: (name) (attribute_name (name)))
+  (initialized (ERROR) declarator: (name) (name))
+  (initialized declarator: (name) (name)))

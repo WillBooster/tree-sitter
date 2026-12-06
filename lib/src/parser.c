@@ -2770,6 +2770,8 @@ static bool ts_parser__advance(
       uint32_t packed = *next_action++;
       switch (packed & TS_PARSE_ACTION_TYPE_MASK) {
         case TSParseActionTypeShift:
+          if ((packed & TS_PARSE_ACTION_GUARDED_SHIFT) &&
+              !ts_parser__guard_allows_shift(self, version, packed, lookahead.subtree)) break;
           ts_parser__shift(self, version, state, lookahead.subtree, packed, remaining > 1);
           if (remaining == 1) return true;
           handled = true;
