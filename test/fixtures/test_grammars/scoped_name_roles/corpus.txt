@@ -285,12 +285,14 @@ Only defined attribute names can attach a following item during recovery
 define T;
 prefix T /* gap */ item;
 undef T;
-prefix T item;
+prefix T /* gap */ item;
+prefix T entry;
 item;
 ---
 (document
   (define name: (name))
   (decorated_item (attribute_name (name)) (comment) (bare_item))
   (undef name: (name))
+  (prefix_item (ordinary_name (name)) (comment))
   (prefix_item (ordinary_name (name)) (ERROR))
   (bare_item))
