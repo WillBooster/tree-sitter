@@ -105,6 +105,9 @@ struct Generate {
     /// Apply state frequencies recorded from the same unprofiled parser
     #[arg(long, conflicts_with_all = ["no_parser", "report_states_for_rule"])]
     pub profile: Option<PathBuf>,
+    /// Override the profiled dense-state limit for this build (at least 2)
+    #[arg(long, requires = "profile", value_parser = clap::value_parser!(u32).range(2..))]
+    pub max_dense_states: Option<u32>,
     /// The path to the grammar file
     #[arg(index = 1)]
     pub grammar_path: Option<PathBuf>,
@@ -788,7 +791,7 @@ impl Generate {
         };
 
         let mut diagnostics = Vec::new();
-        let profile = self
+        let mut profile = self
             .profile
             .as_ref()
             .map(|path| -> Result<tree_sitter_generate::GenerationProfile> {
@@ -798,6 +801,9 @@ impl Generate {
                     .with_context(|| format!("Failed to parse profile {}", path.display()))
             })
             .transpose()?;
+        if let (Some(profile), Some(limit)) = (&mut profile, self.max_dense_states) {
+            profile.max_dense_states = profile.parse_states.len().min(limit as usize);
+        }
         let result = tree_sitter_generate::generate_parser_in_directory_with_profile(
             current_dir,
             self.output.as_deref(),
