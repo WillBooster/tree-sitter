@@ -1961,15 +1961,33 @@ static bool ts_parser__ends_in_missing_token(Subtree tree) {
   return ts_subtree_missing(tree);
 }
 
+static Subtree ts_parser__unwrap_error_root(Subtree root) {
+  if (ts_subtree_is_error(root) || !ts_subtree_child_count(root)) return root;
+  Subtree error = NULL_SUBTREE;
+  const Subtree *children = ts_subtree_children(root);
+  for (uint32_t i = 0; i < ts_subtree_child_count(root); i++) {
+    Subtree child = children[i];
+    if (ts_subtree_symbol(child) == ts_builtin_sym_error) {
+      if (error.ptr) return root;
+      error = child;
+    } else if (!ts_subtree_extra(child) && ts_subtree_size(child).bytes) {
+      return root;
+    }
+  }
+  return error.ptr ? error : root;
+}
+
 static bool ts_parser__select_finished_tree(TSParser *self, Subtree root) {
   Subtree current = self->finished_tree;
   if (!current.ptr) return true;
   if (self->performed_guard_repair && ts_subtree_error_cost(current) && ts_subtree_error_cost(root)) {
-    bool current_complete = ts_parser__has_complete_final_subtree(current);
-    bool root_complete = ts_parser__has_complete_final_subtree(root);
+    Subtree current_end = ts_parser__unwrap_error_root(current);
+    Subtree root_end = ts_parser__unwrap_error_root(root);
+    bool current_complete = ts_parser__has_complete_final_subtree(current_end);
+    bool root_complete = ts_parser__has_complete_final_subtree(root_end);
     if (current_complete != root_complete) {
-      bool both_errors = ts_subtree_symbol(current) == ts_builtin_sym_error &&
-        ts_subtree_symbol(root) == ts_builtin_sym_error;
+      bool both_errors = ts_subtree_symbol(current_end) == ts_builtin_sym_error &&
+        ts_subtree_symbol(root_end) == ts_builtin_sym_error;
       if (both_errors || ts_parser__ends_in_missing_token(root_complete ? root : current)) {
         return root_complete;
       }
