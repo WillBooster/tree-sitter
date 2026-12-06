@@ -106,7 +106,8 @@ typedef struct {
   unsigned node_count_at_recovery;
   bool capture_fallback;
   bool has_unconfirmed_missing_token;
-  bool recovering_rejected_guard;
+  bool recovering_rejected_guard : 1;
+  bool guarded_recovery_history : 1;
   uint8_t status;
 } StackHead;
 
@@ -481,6 +482,7 @@ static StackVersion ts_stack__add_version(
     .unconfirmed_recovery = original->unconfirmed_recovery,
     .node_count_at_recovery = original->node_count_at_recovery,
     .recovering_rejected_guard = original->recovering_rejected_guard,
+    .guarded_recovery_history = original->guarded_recovery_history,
   };
   array_push(&self->heads, head);
   stack_node_retain(node);
@@ -1029,10 +1031,16 @@ uint64_t wb_ts_stack_unconfirmed_recovery(const Stack *self, StackVersion versio
   return array_get(&self->heads, version)->unconfirmed_recovery;
 }
 
-void wb_ts_stack_start_recovery(Stack *self, StackVersion version, bool rejected_guard) {
+bool wb_ts_stack_has_guarded_history(const Stack *self, StackVersion version) {
+  const StackHead *head = array_get(&self->heads, version);
+  return head->unconfirmed_recovery && head->guarded_recovery_history;
+}
+
+void wb_ts_stack_start_recovery(Stack *self, StackVersion version, StackRecoveryCause cause) {
   StackHead *head = array_get(&self->heads, version);
+  head->guarded_recovery_history = cause != StackRecoveryOrdinary || wb_ts_stack_has_guarded_history(self, version);
   head->unconfirmed_recovery = ++self->recovery_generation;
-  head->recovering_rejected_guard = rejected_guard;
+  head->recovering_rejected_guard = cause == StackRecoveryRejectedGuard;
   head->node_count_at_recovery = head->node->node_count;
 }
 
@@ -1610,6 +1618,7 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
   head1->capture_fallback &= head2->capture_fallback;
   stack_node_expand_extra_groups(self, head1->node);
   stack_node_expand_extra_groups(self, head2->node);
+  head1->guarded_recovery_history |= wb_ts_stack_has_guarded_history(self, version2);
   head1->recovering_rejected_guard &= head2->recovering_rejected_guard &&
     head1->unconfirmed_recovery == head2->unconfirmed_recovery;
   if (!head2->unconfirmed_recovery) head1->unconfirmed_recovery = 0;

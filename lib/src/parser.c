@@ -2191,7 +2191,7 @@ static bool ts_parser__recover_to_state(
       Subtree error = wb_ts_subtree_new_error_node(&self->tree_pool, &slice.subtrees, true, self->language);
       wb_ts_stack_push_recovery(self->stack, slice.version, error, goal_state, self->language);
       self->performed_guard_repair |= rejected_guard;
-      wb_ts_stack_start_recovery(self->stack, slice.version, rejected_guard);
+      wb_ts_stack_start_recovery(self->stack, slice.version, rejected_guard ? StackRecoveryRejectedGuard : StackRecoveryOrdinary);
     } else {
       array_delete(&slice.subtrees);
     }
@@ -2261,6 +2261,13 @@ static bool ts_parser__has_guard_repair_peer(TSParser *self, StackVersion versio
     if (i != version && wb_ts_stack_has_guard_repair(self->stack, i)) return true;
   }
   return false;
+}
+
+static void ts_parser__accept_incomplete(TSParser *self, StackVersion version, Subtree end) {
+  SubtreeArray children = array_new();
+  Subtree error = wb_ts_subtree_new_error_node(&self->tree_pool, &children, false, self->language);
+  wb_ts_stack_push(self->stack, version, error, 1);
+  ts_parser__accept(self, version, end);
 }
 
 static void ts_parser__recover(
@@ -2353,10 +2360,7 @@ static void ts_parser__recover(
 
   if (ts_subtree_is_eof(lookahead.subtree)) {
     LOG("recover_eof");
-    SubtreeArray children = array_new();
-    Subtree parent = wb_ts_subtree_new_error_node(&self->tree_pool, &children, false, self->language);
-    wb_ts_stack_push(self->stack, version, parent, 1);
-    ts_parser__accept(self, version, lookahead.subtree);
+    ts_parser__accept_incomplete(self, version, lookahead.subtree);
     return;
   }
 
@@ -2782,7 +2786,7 @@ static bool ts_parser__recover_longer_token(TSParser *self, StackVersion version
       StackVersion alternative = wb_ts_stack_copy_version(self->stack, version);
       // The full token starts a separate recovery. Inheriting the prefix repair's
       // rewind boundary could discard complete statements before this token.
-      wb_ts_stack_start_recovery(self->stack, alternative, false);
+      wb_ts_stack_start_recovery(self->stack, alternative, StackRecoveryGuardAlternative);
       ts_parser__handle_error(self, alternative, token);
     } else {
       wb_ts_subtree_release(&self->tree_pool, token.subtree);
@@ -2802,7 +2806,7 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   TSStateId reduced_state = wb_ts_stack_state(self->stack, version);
   if (guarded_peer && (initial_state != reduced_state ||
       (!wb_ts_stack_unconfirmed_recovery(self->stack, version) && ts_parser__state_finishes_root(self, reduced_state)))) {
-    wb_ts_stack_start_recovery(self->stack, version, false);
+    wb_ts_stack_start_recovery(self->stack, version, StackRecoveryGuardAlternative);
   }
 }
 
@@ -3084,15 +3088,14 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     made_changes = true;
   }
 
-  // While any version is active, resume at most one paused version, and only if its recovery is
-  // still provisional or its penalized cost beats every active version; remove the others.
-  // If no active parse precedes a provisional guard repair, a second, independent
-  // repair can retain a different completed statement across the same skipped token.
+  // A second paused history from an independent guard repair can own a completed
+  // statement even when a cheaper skip has already resumed.
   if (wb_ts_stack_version_count(self->stack) > 0) {
     unsigned active_cost = UINT_MAX;
     bool has_active_version = false;
     bool resumed_paused_version = false;
     uint64_t first_recovery = 0;
+    TSStateId first_recovery_state = ERROR_STATE;
     for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
       if (!wb_ts_stack_is_paused(self->stack, i)) {
         unsigned cost = wb_ts_stack_error_cost(self->stack, i);
@@ -3101,24 +3104,43 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
         continue;
       }
       uint64_t generation = wb_ts_stack_unconfirmed_recovery(self->stack, i);
-      bool distinct_repair = first_recovery && generation && generation != first_recovery;
+      TSStateId state = wb_ts_stack_state(self->stack, i);
+      bool comparable_repair = !has_active_version || wb_ts_stack_has_guarded_history(self->stack, i);
+      bool distinct_repair = first_recovery && generation && generation != first_recovery &&
+        (first_recovery_state == ERROR_STATE || first_recovery_state == state);
       bool can_resume_recovery = distinct_repair || (!resumed_paused_version &&
         (generation || ts_parser__version_status(self, i).cost < active_cost));
-      if ((has_active_version && !can_resume_recovery) || self->accept_count >= MAX_VERSION_COUNT) {
-        ts_parser__log_version_limit(self, "accept", i, self->accept_count >= MAX_VERSION_COUNT);
+      bool accept_limit = self->accept_count >= MAX_VERSION_COUNT;
+      if ((has_active_version && !can_resume_recovery) || (accept_limit && !(self->performed_guard_repair && generation))) {
+        ts_parser__log_version_limit(self, "accept", i, accept_limit);
         wb_ts_stack_remove_version(self->stack, i);
         made_changes = true;
         i--;
         n--;
         continue;
       }
+      if (!resumed_paused_version && self->performed_guard_repair && comparable_repair) {
+        first_recovery = generation;
+        first_recovery_state = has_active_version ? state : ERROR_STATE;
+      } else {
+        first_recovery = 0;
+      }
       LOG("resume version:%u", i);
       unsigned cost = wb_ts_stack_error_cost(self->stack, i);
       if (cost < min_error_cost) min_error_cost = cost;
       LookaheadToken lookahead = wb_ts_stack_resume(self->stack, i);
-      ts_parser__handle_error(self, i, lookahead);
+      if (accept_limit) {
+        if (ts_subtree_is_eof(lookahead.subtree)) {
+          ts_parser__accept_incomplete(self, i, lookahead.subtree);
+        } else {
+          wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
+          wb_ts_stack_halt(self->stack, i);
+        }
+      } else {
+        ts_parser__handle_error(self, i, lookahead);
+      }
       if (self->accept_version != STACK_VERSION_NONE) {
-        for (StackVersion j = i + 1; j < n; j++) {
+        for (StackVersion j = i + 1; !self->performed_guard_repair && j < n; j++) {
           if (wb_ts_stack_is_paused(self->stack, j)) {
             wb_ts_stack_remove_version(self->stack, j--);
             n--;
@@ -3126,7 +3148,6 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
         }
         return min_error_cost;
       }
-      first_recovery = self->performed_guard_repair && !has_active_version ? generation : 0;
       resumed_paused_version = true;
       has_active_version = true;
     }

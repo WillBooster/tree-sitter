@@ -134,7 +134,13 @@ unsigned wb_ts_stack_node_count_since_error(const Stack *self, StackVersion vers
 // and merging with a confirmed version clears it.
 uint64_t wb_ts_stack_unconfirmed_recovery(const Stack *self, StackVersion version);
 
-void wb_ts_stack_start_recovery(Stack *self, StackVersion version, bool rejected_guard);
+bool wb_ts_stack_has_guarded_history(const Stack *self, StackVersion version);
+typedef enum {
+  StackRecoveryOrdinary,
+  StackRecoveryRejectedGuard,
+  StackRecoveryGuardAlternative,
+} StackRecoveryCause;
+void wb_ts_stack_start_recovery(Stack *self, StackVersion version, StackRecoveryCause cause);
 void wb_ts_stack_confirm_recovery(Stack *self, StackVersion version);
 
 // Get the number of tree nodes reachable from this version beyond those reachable when its
