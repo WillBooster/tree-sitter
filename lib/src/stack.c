@@ -990,6 +990,22 @@ uint32_t *wb_ts_stack_name_roles(Stack *stack, StackVersion version) {
   return &array_get(&stack->heads, version)->name_role_context_id;
 }
 
+bool wb_ts_stack_inside_recovered_opener(const Stack *self, uint32_t position, const TSLanguage *language) {
+  for (unsigned i = 0; i < self->heads.size; ++i) {
+    const StackHead *head = array_get(&self->heads, i);
+    const StackNode *node = head->node;
+    if (head->status != StackStatusActive || !head->unconfirmed_recovery ||
+        node->position.bytes <= position || node->link_count != 1) continue;
+    Subtree token = node->inline_link.subtree;
+    if (!token.ptr || ts_subtree_child_count(token)) continue;
+    TSSymbol symbol = ts_subtree_symbol(token);
+    if (symbol < language->token_count &&
+        (language->symbol_metadata[symbol] & TS_SYMBOL_METADATA_PRODUCTION_OPENER) &&
+        node->position.bytes - ts_subtree_size(token).bytes < position) return true;
+  }
+  return false;
+}
+
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->extra_context_id;
 }

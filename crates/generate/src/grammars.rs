@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     node_types::ChildType,
@@ -69,7 +69,6 @@ pub struct LexicalVariable {
     pub start_state: u32,
     pub is_immediate: bool,
     pub is_nonkeyword: bool,
-    pub is_word_literal: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -330,6 +329,40 @@ pub struct SyntaxGrammar {
 }
 
 impl SyntaxGrammar {
+    #[must_use]
+    pub fn root_item_openers(&self) -> FxHashSet<Symbol> {
+        let mut pending = vec![0];
+        let mut visited = FxHashSet::default();
+        let mut openers = FxHashSet::default();
+        while let Some(variable) = pending.pop() {
+            if !visited.insert(variable) {
+                continue;
+            }
+            for id in self.variable_prod_ids(variable) {
+                let steps = self.production(id).steps;
+                match steps {
+                    [only] if only.symbol().is_non_terminal() => {
+                        pending.push(only.symbol().index as usize);
+                    }
+                    [first, _, ..] if variable != 0 && first.symbol().is_terminal() => {
+                        openers.insert(first.symbol());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let other_uses = self.productions.iter().flat_map(|production| {
+            match &self.steps[production.step_range()] {
+                [_, tail @ ..] if !tail.is_empty() => tail,
+                single => single,
+            }
+        });
+        for step in other_uses {
+            openers.remove(&step.symbol());
+        }
+        openers
+    }
+
     #[must_use]
     pub fn conflict_owner(&self, symbol: Symbol) -> Symbol {
         self.conflict_owners.get(&symbol).copied().unwrap_or(symbol)

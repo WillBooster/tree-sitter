@@ -92,8 +92,7 @@ pub fn expand_tokens(
                 pool.resolve(variable.name).to_string(),
             ))?;
         }
-        let (is_immediate_token, is_nonkeyword, is_word_literal) =
-            token_properties(pool, variable.root);
+        let (is_immediate_token, is_nonkeyword) = token_properties(pool, variable.root);
 
         builder.is_sep = false;
         builder.nfa.states.push(NfaState::Accept {
@@ -125,7 +124,6 @@ pub fn expand_tokens(
             start_state: builder.nfa.last_state_id(),
             is_immediate: is_immediate_token,
             is_nonkeyword,
-            is_word_literal,
         });
     }
 
@@ -144,7 +142,7 @@ pub fn expand_tokens(
     })
 }
 
-fn token_properties(pool: &RulePool, root: RuleId) -> (bool, bool, bool) {
+fn token_properties(pool: &RulePool, root: RuleId) -> (bool, bool) {
     let immediate = matches!(pool.node(root), Rule::Metadata { params, .. } if pool.params(params).is_main_token);
     let mut current = root;
     let mut nonkeyword = false;
@@ -152,12 +150,7 @@ fn token_properties(pool: &RulePool, root: RuleId) -> (bool, bool, bool) {
         nonkeyword |= pool.params(params).is_nonkeyword;
         current = rule;
     }
-    let word_literal = matches!(pool.node(current), Rule::String(value) if {
-        let text = pool.resolve(value);
-        text.starts_with(|c: char| c.is_alphabetic() || c == '_')
-            && text.chars().all(|c| c.is_alphanumeric() || c == '_')
-    });
-    (immediate, nonkeyword, word_literal && !nonkeyword)
+    (immediate, nonkeyword)
 }
 
 fn build_separator(pool: &mut RulePool, separator_roots: &[RuleId]) -> RuleId {

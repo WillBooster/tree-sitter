@@ -180,6 +180,8 @@ void wb_ts_stack_halt(Stack *self, StackVersion version);
 
 bool wb_ts_stack_is_active(const Stack *self, StackVersion version);
 
+bool wb_ts_stack_inside_recovered_opener(const Stack *, uint32_t, const TSLanguage *);
+
 bool wb_ts_stack_is_paused(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_is_halted(const Stack *self, StackVersion version);

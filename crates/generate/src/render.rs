@@ -878,8 +878,11 @@ impl Generator {
     }
 
     fn add_symbol_metadata_list(&mut self) {
+        let openers = self.syntax_grammar.root_item_openers();
         let entries = self.symbol_and_alias_entries(
-            |symbol| self.symbol_metadata_flags(symbol),
+            |symbol| {
+                self.symbol_metadata_flags(symbol) | (u8::from(openers.contains(&symbol)) << 4)
+            },
             |alias| 0x01u8 | if alias.is_named { 0x02 } else { 0 },
         );
         self.add_designated_array("uint8_t", "ts_symbol_metadata", entries);
@@ -925,13 +928,10 @@ impl Generator {
         };
         let immediate = symbol.is_terminal()
             && self.lexical_grammar.variables[symbol.index as usize].is_immediate;
-        let direct_keyword = symbol.is_terminal()
-            && self.lexical_grammar.variables[symbol.index as usize].is_word_literal;
         u8::from(visible)
             | (u8::from(named) << 1)
             | (u8::from(supertype) << 2)
             | (u8::from(immediate) << 3)
-            | (u8::from(direct_keyword) << 4)
     }
 
     fn add_alias_sequences(&mut self) {
