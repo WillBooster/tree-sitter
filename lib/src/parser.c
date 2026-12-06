@@ -2805,7 +2805,29 @@ static bool ts_parser__advance(
       }
     }
 
-    if (!handled && !lookahead.subtree.ptr) {
+    if (
+      !handled && lookahead.is_keyword &&
+      ts_subtree_symbol(lookahead.subtree) != self->language->keyword_capture_token &&
+      !wb_ts_language_is_reserved_word(self->language, state, ts_subtree_symbol(lookahead.subtree))
+    ) {
+      TableEntry word_entry;
+      ts_table_cache_entry(self->table_cache, self->language, state, self->language->keyword_capture_token, &word_entry);
+      if (word_entry.action_count > 0) {
+        table_entry = word_entry;
+        LOG(
+          "switch from_keyword:%s, to_word_token:%s",
+          TREE_NAME(lookahead.subtree),
+          SYM_NAME(self->language->keyword_capture_token)
+        );
+
+        MutableSubtree mutable_lookahead = wb_ts_subtree_make_mut(&self->tree_pool, lookahead.subtree);
+        wb_ts_subtree_set_symbol(&self->tree_pool, &mutable_lookahead, self->language->keyword_capture_token, self->language);
+        lookahead.subtree = ts_subtree_from_mut(mutable_lookahead);
+        continue;
+      }
+    }
+
+    if (!handled && self->tree_pool.role_store && wb_ts_stack_extra_context(self->stack, version)) {
       ReductionResult recovered = ts_parser__recover_extra_name(self, version, &table_entry);
       last_reduction_version = recovered.version;
       handled = recovered.accepted;
@@ -2822,26 +2844,6 @@ static bool ts_parser__advance(
       }
       wb_ts_stack_halt(self->stack, version);
       return true;
-    }
-
-    if (
-      lookahead.is_keyword &&
-      ts_subtree_symbol(lookahead.subtree) != self->language->keyword_capture_token &&
-      !wb_ts_language_is_reserved_word(self->language, state, ts_subtree_symbol(lookahead.subtree))
-    ) {
-      ts_table_cache_entry(self->table_cache, self->language, state, self->language->keyword_capture_token, &table_entry);
-      if (table_entry.action_count > 0) {
-        LOG(
-          "switch from_keyword:%s, to_word_token:%s",
-          TREE_NAME(lookahead.subtree),
-          SYM_NAME(self->language->keyword_capture_token)
-        );
-
-        MutableSubtree mutable_lookahead = wb_ts_subtree_make_mut(&self->tree_pool, lookahead.subtree);
-        wb_ts_subtree_set_symbol(&self->tree_pool, &mutable_lookahead, self->language->keyword_capture_token, self->language);
-        lookahead.subtree = ts_subtree_from_mut(mutable_lookahead);
-        continue;
-      }
     }
 
     if (!lookahead.subtree.ptr) {
