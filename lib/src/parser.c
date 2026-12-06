@@ -2250,6 +2250,13 @@ static bool ts_parser__recover_to_entry(
 
 static bool ts_parser__state_finishes_root(TSParser *self, TSStateId state);
 
+static bool ts_parser__has_guard_repair_peer(TSParser *self, StackVersion version) {
+  for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
+    if (i != version && wb_ts_stack_has_guard_repair(self->stack, i)) return true;
+  }
+  return false;
+}
+
 static void ts_parser__recover(
   TSParser *self,
   StackVersion version,
@@ -2294,7 +2301,10 @@ static void ts_parser__recover(
             break;
           }
         }
-        if (would_merge) continue;
+        // A peer that skipped a whole statement can reach the same root state
+        // and byte with a different prefix. Let the normal stack merge compare them.
+        if (would_merge && !(reached_prefix && wb_ts_stack_unconfirmed_recovery(self->stack, version) &&
+                             ts_parser__has_guard_repair_peer(self, version))) continue;
 
         unsigned new_cost =
           current_error_cost +
@@ -2776,6 +2786,20 @@ static bool ts_parser__recover_longer_token(TSParser *self, StackVersion version
   return !self->has_scanner_error && !self->exceeded_max_operations;
 }
 
+static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion version, Subtree token) {
+  if (!self->performed_guard_repair || wb_ts_stack_version_count(self->stack) == 1) return;
+  bool guarded_peer = ts_parser__has_guard_repair_peer(self, version);
+  if (!guarded_peer && !ts_subtree_is_eof(token)) return;
+
+  // Condensation can resume only one paused head. Complete pending reductions
+  // before comparing the bindings and cost of the competing continuations.
+  ts_parser__do_all_potential_reductions(self, version, 0);
+  if (guarded_peer && !wb_ts_stack_unconfirmed_recovery(self->stack, version) &&
+      ts_parser__state_finishes_root(self, wb_ts_stack_state(self->stack, version))) {
+    wb_ts_stack_start_recovery(self->stack, version, false);
+  }
+}
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
@@ -2939,12 +2963,7 @@ static bool ts_parser__advance(
 
     LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
     lookahead.rejected_guard = rejected_guard;
-    // At EOF only one paused head may resume. Reduce completed productions on
-    // competing heads first so their bindings participate in that choice.
-    if (self->performed_guard_repair && ts_subtree_is_eof(lookahead.subtree) &&
-        wb_ts_stack_version_count(self->stack) > 1) {
-      ts_parser__do_all_potential_reductions(self, version, 0);
-    }
+    ts_parser__prepare_competing_recovery(self, version, lookahead.subtree);
     wb_ts_stack_pause(self->stack, version, lookahead);
     return true;
 
