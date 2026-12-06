@@ -2307,9 +2307,9 @@ static void ts_parser__recover(
             break;
           }
         }
-        // A peer that skipped a whole statement can reach the same root state
+        // A peer that skipped a whole statement can reach the same state
         // and byte with a different prefix. Let the normal stack merge compare them.
-        if (would_merge && !(reached_prefix && wb_ts_stack_unconfirmed_recovery(self->stack, version) &&
+        if (would_merge && !(wb_ts_stack_unconfirmed_recovery(self->stack, version) &&
                              ts_parser__has_guard_repair_peer(self, version))) continue;
 
         unsigned new_cost =
@@ -2797,11 +2797,12 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   bool guarded_peer = ts_parser__has_guard_repair_peer(self, version);
   if (!guarded_peer && !ts_subtree_is_eof(token)) return;
 
-  // Condensation can resume only one paused head. Complete pending reductions
-  // before comparing the bindings and cost of the competing continuations.
+  // Complete pending reductions before condensation compares bindings and recovery costs.
+  TSStateId initial_state = wb_ts_stack_state(self->stack, version);
   ts_parser__do_all_potential_reductions(self, version, 0);
-  if (guarded_peer && !wb_ts_stack_unconfirmed_recovery(self->stack, version) &&
-      ts_parser__state_finishes_root(self, wb_ts_stack_state(self->stack, version))) {
+  TSStateId reduced_state = wb_ts_stack_state(self->stack, version);
+  if (guarded_peer && (initial_state != reduced_state ||
+      (!wb_ts_stack_unconfirmed_recovery(self->stack, version) && ts_parser__state_finishes_root(self, reduced_state)))) {
     wb_ts_stack_start_recovery(self->stack, version, false);
   }
 }
@@ -3086,12 +3087,13 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
 
   // While any version is active, resume at most one paused version, and only if its recovery is
   // still provisional or its penalized cost beats every active version; remove the others.
-  // Resuming every paused version absorbs preceding valid declarations into ERROR nodes, and
-  // resuming none loses declarations that only a paused path keeps.
+  // If no active parse precedes a provisional guard repair, a second, independent
+  // repair can retain a different completed statement across the same skipped token.
   if (wb_ts_stack_version_count(self->stack) > 0) {
     unsigned active_cost = UINT_MAX;
     bool has_active_version = false;
     bool resumed_paused_version = false;
+    uint64_t first_recovery = 0;
     for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
       if (!wb_ts_stack_is_paused(self->stack, i)) {
         unsigned cost = wb_ts_stack_error_cost(self->stack, i);
@@ -3099,9 +3101,10 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
         has_active_version = true;
         continue;
       }
-      bool can_resume_recovery = !resumed_paused_version &&
-        (wb_ts_stack_unconfirmed_recovery(self->stack, i) ||
-         ts_parser__version_status(self, i).cost < active_cost);
+      uint64_t generation = wb_ts_stack_unconfirmed_recovery(self->stack, i);
+      bool distinct_repair = first_recovery && generation && generation != first_recovery;
+      bool can_resume_recovery = distinct_repair || (!resumed_paused_version &&
+        (generation || ts_parser__version_status(self, i).cost < active_cost));
       if ((has_active_version && !can_resume_recovery) || self->accept_count >= MAX_VERSION_COUNT) {
         ts_parser__log_version_limit(self, "accept", i, self->accept_count >= MAX_VERSION_COUNT);
         wb_ts_stack_remove_version(self->stack, i);
@@ -3124,6 +3127,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
         }
         return min_error_cost;
       }
+      first_recovery = self->performed_guard_repair && !has_active_version ? generation : 0;
       resumed_paused_version = true;
       has_active_version = true;
     }
