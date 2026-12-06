@@ -106,6 +106,7 @@ typedef struct {
   unsigned node_count_at_recovery;
   bool capture_fallback;
   bool has_unconfirmed_missing_token;
+  bool recovering_rejected_guard;
   uint8_t status;
 } StackHead;
 
@@ -479,6 +480,7 @@ static StackVersion ts_stack__add_version(
     .has_unconfirmed_missing_token = original->has_unconfirmed_missing_token,
     .unconfirmed_recovery = original->unconfirmed_recovery,
     .node_count_at_recovery = original->node_count_at_recovery,
+    .recovering_rejected_guard = original->recovering_rejected_guard,
   };
   array_push(&self->heads, head);
   stack_node_retain(node);
@@ -990,22 +992,6 @@ uint32_t *wb_ts_stack_name_roles(Stack *stack, StackVersion version) {
   return &array_get(&stack->heads, version)->name_role_context_id;
 }
 
-bool wb_ts_stack_inside_recovered_opener(const Stack *self, uint32_t position, const TSLanguage *language) {
-  for (unsigned i = 0; i < self->heads.size; ++i) {
-    const StackHead *head = array_get(&self->heads, i);
-    const StackNode *node = head->node;
-    if (head->status != StackStatusActive || !head->unconfirmed_recovery ||
-        node->position.bytes <= position || node->link_count != 1) continue;
-    Subtree token = node->inline_link.subtree;
-    if (!token.ptr || ts_subtree_child_count(token)) continue;
-    TSSymbol symbol = ts_subtree_symbol(token);
-    if (symbol < language->token_count &&
-        (language->symbol_metadata[symbol] & TS_SYMBOL_METADATA_PRODUCTION_OPENER) &&
-        node->position.bytes - ts_subtree_size(token).bytes < position) return true;
-  }
-  return false;
-}
-
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->extra_context_id;
 }
@@ -1043,10 +1029,16 @@ uint64_t wb_ts_stack_unconfirmed_recovery(const Stack *self, StackVersion versio
   return array_get(&self->heads, version)->unconfirmed_recovery;
 }
 
-void wb_ts_stack_set_unconfirmed_recovery(Stack *self, StackVersion version, bool value) {
+void wb_ts_stack_start_recovery(Stack *self, StackVersion version, bool rejected_guard) {
   StackHead *head = array_get(&self->heads, version);
-  head->unconfirmed_recovery = value ? ++self->recovery_generation : 0;
+  head->unconfirmed_recovery = ++self->recovery_generation;
+  head->recovering_rejected_guard = rejected_guard;
   head->node_count_at_recovery = head->node->node_count;
+}
+
+void wb_ts_stack_confirm_recovery(Stack *self, StackVersion version) {
+  StackHead *head = array_get(&self->heads, version);
+  head->unconfirmed_recovery = 0;
 }
 
 unsigned wb_ts_stack_node_count_since_recovery(const Stack *self, StackVersion version) {
@@ -1291,6 +1283,7 @@ typedef struct {
   Stack *stack;
   StackSummary *summary;
   unsigned max_depth;
+  unsigned guard_node_limit;
 } SummarizeStackSession;
 
 forceinline StackAction summarize_stack_callback(void *payload, const StackIterator *iterator) {
@@ -1298,6 +1291,8 @@ forceinline StackAction summarize_stack_callback(void *payload, const StackItera
   TSStateId state = iterator->node->state;
   unsigned depth = iterator->subtree_count;
   if (depth > session->max_depth) return StackActionStop;
+  // Retrying inside a failed repair can consume a statement that another stack is already parsing.
+  if (session->guard_node_limit && iterator->node->node_count >= session->guard_node_limit) return StackActionNone;
   for (unsigned i = session->summary->size - 1; i + 1 > 0; i--) {
     StackSummaryEntry entry = *array_get(session->summary, i);
     if (entry.depth < depth) break;
@@ -1333,12 +1328,25 @@ void wb_ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_
   *head->summary = summary;
 }
 
+static unsigned stack__guard_recovery_limit(const Stack *self, StackVersion version) {
+  const StackHead *head = array_get(&self->heads, version);
+  if (!head->recovering_rejected_guard || !head->unconfirmed_recovery) return 0;
+  for (unsigned i = 0; i < self->heads.size; i++) {
+    const StackHead *other = array_get(&self->heads, i);
+    if (other->status == StackStatusActive && other->node->state != ERROR_STATE &&
+        other->unconfirmed_recovery != head->unconfirmed_recovery &&
+        other->node->position.bytes >= head->node->position.bytes) return head->node_count_at_recovery;
+  }
+  return 0;
+}
+
 StackSummary wb_ts_stack_current_summary(Stack *self, StackVersion version, unsigned max_depth) {
   StackSummary summary = array_new();
   SummarizeStackSession session = {
     .stack = self,
     .summary = &summary,
-    .max_depth = max_depth
+    .max_depth = max_depth,
+    .guard_node_limit = stack__guard_recovery_limit(self, version),
   };
   stack__iter(self, version, summarize_stack_callback, &session, -1, 0, NULL, NULL);
   return summary;
@@ -1581,6 +1589,8 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
   head1->capture_fallback &= head2->capture_fallback;
   stack_node_expand_extra_groups(self, head1->node);
   stack_node_expand_extra_groups(self, head2->node);
+  head1->recovering_rejected_guard &= head2->recovering_rejected_guard &&
+    head1->unconfirmed_recovery == head2->unconfirmed_recovery;
   if (!head2->unconfirmed_recovery) head1->unconfirmed_recovery = 0;
   const StackLink *links2 = stack_node_links_const(head2->node);
   for (uint32_t i = 0; i < stack_node_link_count(head2->node); i++) {

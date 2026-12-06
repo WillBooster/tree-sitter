@@ -133,10 +133,11 @@ unsigned wb_ts_stack_node_count_since_error(const Stack *self, StackVersion vers
 // and merging with a confirmed version clears it.
 uint64_t wb_ts_stack_unconfirmed_recovery(const Stack *self, StackVersion version);
 
-void wb_ts_stack_set_unconfirmed_recovery(Stack *self, StackVersion version, bool value);
+void wb_ts_stack_start_recovery(Stack *self, StackVersion version, bool rejected_guard);
+void wb_ts_stack_confirm_recovery(Stack *self, StackVersion version);
 
 // Get the number of tree nodes reachable from this version beyond those reachable when its
-// unconfirmed recovery was last set or cleared.
+// unconfirmed recovery started.
 unsigned wb_ts_stack_node_count_since_recovery(const Stack *self, StackVersion version);
 
 // Whether the version holds a missing token that error recovery inserted although the lookahead
@@ -179,8 +180,6 @@ void wb_ts_stack_pause(Stack *self, StackVersion version, LookaheadToken lookahe
 void wb_ts_stack_halt(Stack *self, StackVersion version);
 
 bool wb_ts_stack_is_active(const Stack *self, StackVersion version);
-
-bool wb_ts_stack_inside_recovered_opener(const Stack *, uint32_t, const TSLanguage *);
 
 bool wb_ts_stack_is_paused(const Stack *self, StackVersion version);
 

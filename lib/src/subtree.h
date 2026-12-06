@@ -108,6 +108,7 @@ typedef struct {
   bool is_keyword;
   bool is_keyword_exact;
   bool has_external_scanner_state_change;
+  bool rejected_guard;
 } LookaheadToken;
 
 #define NULL_LOOKAHEAD ((LookaheadToken) {.subtree = {.bits = 0}})
