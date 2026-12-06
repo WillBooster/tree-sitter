@@ -365,6 +365,11 @@ static ErrorComparison ts_parser__compare_ranked_versions(
   bool paused_recovery = higher.is_paused && higher.unconfirmed_recovery;
   bool has_unconfirmed_recovery = lower.unconfirmed_recovery &&
     lower.unconfirmed_recovery != higher.unconfirmed_recovery;
+  if (self->performed_guard_repair && higher.is_in_error && lower.is_in_error &&
+      lower.unconfirmed_recovery != higher.unconfirmed_recovery) {
+    if (comparison == ErrorComparisonTakeLeft && lower.unconfirmed_recovery) return ErrorComparisonPreferLeft;
+    if (comparison == ErrorComparisonTakeRight && higher.unconfirmed_recovery) return ErrorComparisonPreferRight;
+  }
   if (comparison == ErrorComparisonTakeLeft && higher.unconfirmed_recovery &&
       higher.unconfirmed_recovery != lower.unconfirmed_recovery &&
       (!lower.is_in_error || lower.is_paused)) {
