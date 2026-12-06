@@ -2805,11 +2805,18 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   if (!guarded_peer && !ts_subtree_is_eof(token)) return;
 
   // Complete pending reductions before condensation compares bindings and recovery costs.
+  StackVersion first_sibling = wb_ts_stack_version_count(self->stack);
   TSStateId initial_state = wb_ts_stack_state(self->stack, version);
   ts_parser__do_all_potential_reductions(self, version, 0);
+  if (!guarded_peer) return;
+  for (StackVersion i = first_sibling; i < wb_ts_stack_version_count(self->stack); i++) {
+    if (!wb_ts_stack_unconfirmed_recovery(self->stack, i)) {
+      wb_ts_stack_start_recovery(self->stack, i, StackRecoveryGuardAlternative);
+    }
+  }
   TSStateId reduced_state = wb_ts_stack_state(self->stack, version);
-  if (guarded_peer && (initial_state != reduced_state ||
-      (!wb_ts_stack_unconfirmed_recovery(self->stack, version) && ts_parser__state_finishes_root(self, reduced_state)))) {
+  if (initial_state != reduced_state ||
+      (!wb_ts_stack_unconfirmed_recovery(self->stack, version) && ts_parser__state_finishes_root(self, reduced_state))) {
     wb_ts_stack_start_recovery(self->stack, version, StackRecoveryGuardAlternative);
   }
 }
