@@ -1329,13 +1329,28 @@ void wb_ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_
   *head->summary = summary;
 }
 
+static inline bool stack_head_is_recovery_peer(const StackHead *head, const StackHead *other) {
+  return other->status == StackStatusActive && other->node->state != ERROR_STATE &&
+    other->unconfirmed_recovery != head->unconfirmed_recovery;
+}
+
+bool wb_ts_stack_guard_recovery_waits(const Stack *self, StackVersion version) {
+  const StackHead *head = array_get(&self->heads, version);
+  if (head->node->state != ERROR_STATE || !head->recovering_rejected_guard || !head->unconfirmed_recovery) return false;
+  for (unsigned i = 0; i < self->heads.size; i++) {
+    const StackHead *other = array_get(&self->heads, i);
+    if (stack_head_is_recovery_peer(head, other) &&
+        other->node->position.bytes < head->node->position.bytes) return true;
+  }
+  return false;
+}
+
 unsigned wb_ts_stack_guard_recovery_limit(const Stack *self, StackVersion version) {
   const StackHead *head = array_get(&self->heads, version);
   if (!head->recovering_rejected_guard || !head->unconfirmed_recovery) return 0;
   for (unsigned i = 0; i < self->heads.size; i++) {
     const StackHead *other = array_get(&self->heads, i);
-    if (other->status == StackStatusActive && other->node->state != ERROR_STATE &&
-        other->unconfirmed_recovery != head->unconfirmed_recovery &&
+    if (stack_head_is_recovery_peer(head, other) &&
         other->node->position.bytes >= head->node->position.bytes) return head->node_count_at_recovery;
   }
   return 0;

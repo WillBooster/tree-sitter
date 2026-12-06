@@ -152,6 +152,7 @@ TSRoleRank wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version);
 
 bool wb_ts_stack_has_advanced_since_error(const Stack *self, StackVersion version);
 
+bool wb_ts_stack_guard_recovery_waits(const Stack *self, StackVersion version);
 unsigned wb_ts_stack_guard_recovery_limit(const Stack *self, StackVersion version);
 
 // The caller owns the returned array.

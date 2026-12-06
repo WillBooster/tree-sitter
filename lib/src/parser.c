@@ -3464,6 +3464,7 @@ TSTree *wb_ts_parser_parse(
       if (version >= starting_version_count && last_position &&
           wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
       while (wb_ts_stack_is_active(self->stack, version)) {
+        if (wb_ts_stack_guard_recovery_waits(self->stack, version)) break;
         LOG(
           "process version:%u, version_count:%u, state:%d, row:%u, col:%u",
           version,
