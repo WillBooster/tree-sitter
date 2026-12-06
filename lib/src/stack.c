@@ -1000,7 +1000,7 @@ void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t c
   array_get(&self->heads, version)->extra_context_id = context;
 }
 
-void wb_ts_stack_leave_extra(Stack *self, StackVersion version) {
+void wb_ts_stack_restore_extra_context(Stack *self, StackVersion version) {
   StackHead *head = array_get(&self->heads, version);
   head->extra_context_id = head->node->extra_context_id;
 }

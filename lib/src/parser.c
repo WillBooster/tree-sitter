@@ -1879,7 +1879,7 @@ TS_SPEED_INLINE void ts_parser__push_reduced_node(
   TSStateId state = wb_ts_stack_state(self->stack, slice_version);
   TSStateId next_state = state;
   if (is_extra) {
-    wb_ts_stack_leave_extra(self->stack, slice_version);
+    wb_ts_stack_restore_extra_context(self->stack, slice_version);
     ts_subtree_heap_set_flag(parent.ptr, SUBTREE_FLAG_EXTRA, true);
   } else {
     next_state = ts_table_cache_next_state(self->table_cache, self->language, state, symbol);
@@ -2176,6 +2176,7 @@ static bool ts_parser__recover_to_state(
     }
 
     ts_parser__prepend_popped_error(self, slice.version, &slice.subtrees);
+    wb_ts_stack_restore_extra_context(self->stack, slice.version);
     wb_ts_subtree_array_remove_trailing_extras(&slice.subtrees, &self->trailing_extras);
     // A missing token inside an ERROR no longer opens a construct; keeping it unconfirmed
     // would alter how ambiguities in unrelated code that follows are resolved.
