@@ -171,7 +171,7 @@ unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version);
 // if they were successfully merged and false otherwise.
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2);
 typedef Array(uint8_t) StackBudgetChoices;
-bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion, unsigned role_limit, StackBudgetChoices *);
+bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion, unsigned role_limit, bool compare_recoveries, StackBudgetChoices *);
 StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current);
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded);
 

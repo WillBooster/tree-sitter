@@ -1703,7 +1703,7 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, uns
 }
 
 bool wb_ts_stack_is_first_viable_version_in_state(
-  Stack *self, StackVersion version, unsigned role_limit, StackBudgetChoices *choices
+  Stack *self, StackVersion version, unsigned role_limit, bool compare_recoveries, StackBudgetChoices *choices
 ) {
   const StackHead *head = array_get(&self->heads, version);
   if (!stack__is_viable_budget_head(head)) return false;
@@ -1716,11 +1716,14 @@ bool wb_ts_stack_is_first_viable_version_in_state(
     if (i < version && ++earlier_in_state >= self->state_count) return false;
     if (!stack__same_lexical_context(head, other)) continue;
     if (i < version && other->node->error_cost <= head->node->error_cost) earlier_in_lexical_context++;
+    if (compare_recoveries && head->unconfirmed_recovery &&
+        head->unconfirmed_recovery != other->unconfirmed_recovery) continue;
     if (retain_role_histories && head->name_role_context_id != other->name_role_context_id) continue;
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
-  return earlier_in_lexical_context < role_limit || stack__new_budget_environment(self, version, role_limit, choices);
+  return earlier_in_lexical_context < role_limit ||
+    (retain_role_histories && stack__new_budget_environment(self, version, role_limit, choices));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live
