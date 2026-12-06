@@ -3099,8 +3099,10 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     made_changes = true;
   }
 
-  // A second paused history from an independent guard repair can own a completed
-  // statement even when a cheaper skip has already resumed.
+  // Resuming every paused path can absorb valid declarations into ERROR nodes. Dropping them
+  // all can lose a declaration that only a paused path retained. Alongside active paths, normally
+  // resume one provisional or cheaper repair. After a rejected guard, a second independent
+  // repair can preserve a completed statement even when a cheaper skip has already resumed.
   if (wb_ts_stack_version_count(self->stack) > 0) {
     unsigned active_cost = UINT_MAX;
     bool has_active_version = false;
