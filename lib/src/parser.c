@@ -1727,6 +1727,7 @@ typedef enum {
   ReductionSingleAction,
   ReductionMultipleActions,
   ReductionWithoutLookahead,
+  ReductionRejectedExtraName,
 } ReductionContext;
 
 static bool ts_parser__reduce_in_place(TSParser *self, StackVersion version, ReduceAction action,
@@ -1762,7 +1763,10 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
                                       ReductionContext context, const NameRoleConflict *ranking) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
   NameRoleGuard guard;
-  StackReductionStatus reduction_status = name_role_reduction_filter(self, version, action, &guard);
+  bool rejected_name = context == ReductionRejectedExtraName;
+  StackReductionStatus reduction_status = rejected_name
+    ? (StackReductionStatus){0}
+    : name_role_reduction_filter(self, version, action, &guard);
   StackSliceArray pop = wb_ts_stack_pop_count_for_reduce(
     self->stack, version, action.child_count, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW,
     &reduction_status
@@ -1776,7 +1780,8 @@ static StackVersion ts_parser__reduce_slices(TSParser *self, StackVersion versio
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
     MutableSubtree parent = ts_parser__build_slice_parent(
-      self, &pop, &i, slice_version, action.symbol, action.production_id, ranking
+      self, &pop, &i, slice_version, rejected_name ? ts_builtin_sym_error : action.symbol,
+      rejected_name ? 0 : action.production_id, ranking
     );
     parent.ptr->dynamic_precedence =
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
@@ -2695,6 +2700,20 @@ static TS_NOINLINE void ts_parser__extra_return_entry(
   ts_table_cache_entry(self->table_cache, self->language, state, ts_builtin_sym_end, entry);
 }
 
+static TS_NOINLINE bool ts_parser__recover_extra_name(TSParser *self, StackVersion version, const TableEntry *entry) {
+  for (unsigned i = 0; i < entry->action_count; i++) {
+    uint32_t packed = entry->actions[i];
+    if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
+    ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+    if (!ts_parser__guarded_use(self, action)) continue;
+    StackVersion recovered = ts_parser__reduce_slices(self, version, action, ReductionRejectedExtraName, NULL);
+    if (recovered == STACK_VERSION_NONE) continue;
+    wb_ts_stack_renumber_version(self->stack, recovered, version);
+    return true;
+  }
+  return false;
+}
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
@@ -2814,8 +2833,7 @@ static bool ts_parser__advance(
     }
 
     if (!lookahead.subtree.ptr) {
-      // A guarded reduction can reject the synthetic end of a structured extra.
-      // Recovery needs an input token at the current stack position.
+      if (ts_parser__recover_extra_name(self, version, &table_entry)) goto reduced;
       lookahead = ts_parser__lex(self, version, ERROR_STATE);
       if (!lookahead.subtree.ptr) return false;
     }

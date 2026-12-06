@@ -287,7 +287,7 @@ prefix T /* gap */ item;
 undef T;
 prefix T /* gap */ item;
 prefix T entry;
-item;
+@attribute T item;
 ---
 (document
   (define name: (name))
@@ -295,4 +295,5 @@ item;
   (undef name: (name))
   (prefix_item (ordinary_name (name)) (comment))
   (prefix_item (ordinary_name (name)) (ERROR))
+  (attribute_directive (ERROR))
   (bare_item))

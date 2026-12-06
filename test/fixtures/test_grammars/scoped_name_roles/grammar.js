@@ -34,7 +34,7 @@ export default grammar({
       },
     ],
   },
-  extras: $ => [/\s/, $.comment, $.directive],
+  extras: $ => [/\s/, $.comment, $.directive, $.attribute_directive],
   conflicts: $ => [[$.attribute_name, $.ordinary_name], [$.macro_name, $.plain_name], [$.unknown_binding, $.mention], [$._type_use, $.value_use], [$.when_statement], [$._parameter, $.unnamed], [$._function_prefix, $._alternate_prefix], [$._type_prefix, $._value_prefix]],
   rules: {
     document: $ => repeat($._item),
@@ -111,6 +111,7 @@ export default grammar({
     branch_else: () => '#else',
     branch_end: () => '#endif',
     export_directive: $ => seq(token(seq('@', /\s*/, 'export')), field('name', identifier($)), ';'),
+    attribute_directive: $ => seq('@attribute', $.attribute_name),
     directive: $ => seq('@', 'directive', $._parameter, ';'),
     comment: () => seq('/*', optional(/[^*]+/), '*/'),
     _word: () => /[A-ZΑ-Ω][A-ZΑ-Ω0-9]*/,
