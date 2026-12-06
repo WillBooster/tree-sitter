@@ -1938,60 +1938,33 @@ static void ts_parser__accept(
 static bool ts_parser__check_accept_progress(void *, unsigned);
 static Subtree ts_parser__root_from_stack(TSParser *, SubtreeArray *);
 
-static bool ts_parser__has_complete_final_subtree(Subtree tree) {
-  while (ts_subtree_child_count(tree)) {
-    if (!ts_subtree_error_cost(tree)) return true;
-    const Subtree *children = ts_subtree_children(tree);
-    uint32_t i = ts_subtree_child_count(tree);
-    while (i && (ts_subtree_extra(children[i - 1]) || !ts_subtree_size(children[i - 1]).bytes)) i--;
-    if (!i) return false;
-    tree = children[i - 1];
-  }
-  return false;
-}
-
-static bool ts_parser__ends_in_missing_token(Subtree tree) {
-  while (ts_subtree_child_count(tree)) {
-    const Subtree *children = ts_subtree_children(tree);
-    uint32_t i = ts_subtree_child_count(tree);
-    while (i && (ts_subtree_extra(children[i - 1]) || ts_subtree_is_eof(children[i - 1]))) i--;
-    if (!i) break;
-    tree = children[i - 1];
-  }
-  return ts_subtree_missing(tree);
-}
-
-static Subtree ts_parser__unwrap_error_root(Subtree root) {
-  if (ts_subtree_is_error(root) || !ts_subtree_child_count(root)) return root;
-  Subtree error = NULL_SUBTREE;
-  const Subtree *children = ts_subtree_children(root);
-  for (uint32_t i = 0; i < ts_subtree_child_count(root); i++) {
-    Subtree child = children[i];
-    if (ts_subtree_symbol(child) == ts_builtin_sym_error) {
-      if (error.ptr) return root;
-      error = child;
-    } else if (!ts_subtree_extra(child) && ts_subtree_size(child).bytes) {
-      return root;
+static uint32_t ts_parser__completed_source_size(Subtree root) {
+  uint32_t size = 0;
+  SubtreeArray pending = array_new();
+  array_push(&pending, root);
+  while (pending.size) {
+    Subtree tree = array_pop(&pending);
+    if (!ts_subtree_child_count(tree)) continue;
+    if (!ts_subtree_error_cost(tree) && ts_subtree_visible(tree) && ts_subtree_named(tree)) {
+      size += ts_subtree_size(tree).bytes;
+    } else {
+      const Subtree *children = ts_subtree_children(tree);
+      for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
+        if (ts_subtree_child_count(children[i])) array_push(&pending, children[i]);
+      }
     }
   }
-  return error.ptr ? error : root;
+  array_delete(&pending);
+  return size;
 }
 
 static bool ts_parser__select_finished_tree(TSParser *self, Subtree root) {
   Subtree current = self->finished_tree;
   if (!current.ptr) return true;
   if (self->performed_guard_repair && ts_subtree_error_cost(current) && ts_subtree_error_cost(root)) {
-    Subtree current_end = ts_parser__unwrap_error_root(current);
-    Subtree root_end = ts_parser__unwrap_error_root(root);
-    bool current_complete = ts_parser__has_complete_final_subtree(current_end);
-    bool root_complete = ts_parser__has_complete_final_subtree(root_end);
-    if (current_complete != root_complete) {
-      bool both_errors = ts_subtree_symbol(current_end) == ts_builtin_sym_error &&
-        ts_subtree_symbol(root_end) == ts_builtin_sym_error;
-      if (both_errors || ts_parser__ends_in_missing_token(root_complete ? root : current)) {
-        return root_complete;
-      }
-    }
+    uint32_t current_size = ts_parser__completed_source_size(current);
+    uint32_t root_size = ts_parser__completed_source_size(root);
+    if (current_size != root_size) return root_size > current_size;
   }
   return ts_parser__select_tree(self, current, root);
 }
