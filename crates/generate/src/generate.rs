@@ -49,6 +49,7 @@ use crate::{
 };
 
 struct PreparedOutput {
+    name_roles: Option<name_roles::NameRoles>,
     syntax_grammar: SyntaxGrammar,
     lexical_grammar: LexicalGrammar,
     inlines: InlinedProductionMap,
@@ -513,16 +514,23 @@ pub fn generate_parser_for_grammar(
 }
 
 fn prepare_node_types_grammar(
-    input_grammar: InputGrammar,
+    mut input_grammar: InputGrammar,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> GenerateResult<PreparedOutput> {
+    let name_roles = input_grammar.name_roles.take();
+    let prepared = prepare_grammar(input_grammar, diagnostics)?;
+    if let Some(roles) = &name_roles {
+        roles
+            .validate_use_rules(&prepared)
+            .map_err(RenderError::NameRoles)?;
+    }
     let PreparedGrammar {
         syntax_grammar,
         lexical_grammar,
         mut inlines,
         default_aliases,
         str_pool,
-    } = prepare_grammar(input_grammar, diagnostics)?;
+    } = prepared;
     let variable_info = node_types::get_variable_info(
         &syntax_grammar,
         &inlines,
@@ -534,6 +542,7 @@ fn prepare_node_types_grammar(
     inlines.discard_fully_inlined();
 
     Ok(PreparedOutput {
+        name_roles,
         syntax_grammar,
         lexical_grammar,
         inlines,
@@ -551,10 +560,9 @@ fn generate_parser_for_grammar_with_opts(
     diagnostics: &mut Vec<Diagnostic>,
     profile: Option<&GenerationProfile>,
 ) -> GenerateResult<GeneratedParser> {
-    let mut input_grammar = input_grammar;
-    let name_roles = input_grammar.name_roles.take();
     let grammar_name = input_grammar.name;
     let PreparedOutput {
+        name_roles,
         syntax_grammar,
         lexical_grammar,
         inlines,

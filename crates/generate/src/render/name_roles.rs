@@ -5,6 +5,12 @@ use std::{
 
 use super::{ActionListId, Generator, ParseAction, RenderError, RenderResult};
 
+#[derive(Default)]
+pub(super) struct NameRoleShifts {
+    pub(super) snapshot: BTreeSet<u32>,
+    pub(super) guarded: BTreeSet<u32>,
+}
+
 impl Generator {
     pub(super) fn compile_name_roles(&mut self) -> RenderResult<()> {
         if let Some(profile) = &self.name_roles {
@@ -68,9 +74,9 @@ impl Generator {
     pub(super) fn add_name_role_table(
         &mut self,
         entries: &[(u32, ActionListId)],
-    ) -> RenderResult<BTreeSet<u32>> {
+    ) -> RenderResult<NameRoleShifts> {
         if self.name_role_words.is_empty() {
-            return Ok(BTreeSet::new());
+            return Ok(NameRoleShifts::default());
         }
         let mut words = self.name_role_words.clone();
         let mut suffix_lengths = rustc_hash::FxHashMap::default();
@@ -102,7 +108,53 @@ impl Generator {
             add_line!(self, "  {values},");
         }
         add_line!(self, "}};");
-        Ok(self.leading_role_states(&suffix_lengths))
+        Ok(NameRoleShifts {
+            snapshot: self.leading_role_states(&suffix_lengths),
+            guarded: self.guarded_shift_states(),
+        })
+    }
+
+    fn guarded_shift_states(&self) -> BTreeSet<u32> {
+        let Some(profile) = &self.name_roles else {
+            return BTreeSet::new();
+        };
+        if profile.guarded_uses.is_empty() {
+            return BTreeSet::new();
+        }
+        self.parse_table
+            .states
+            .iter()
+            .enumerate()
+            .filter_map(|(index, state)| {
+                let mut ordinary = state
+                    .terminal_entries
+                    .iter()
+                    .flat_map(|(_, entry)| self.parse_table.action_lists.get(*entry))
+                    .filter(|action| {
+                        !matches!(
+                            action,
+                            ParseAction::ShiftExtra
+                                | ParseAction::Shift {
+                                    starts_extra: true,
+                                    ..
+                                }
+                        )
+                    });
+                let first = ordinary.next()?;
+                let ParseAction::Reduce {
+                    symbol,
+                    child_count: 1,
+                    is_extra: false,
+                    ..
+                } = first
+                else {
+                    return None;
+                };
+                let rule = self.str_pool.resolve(self.metadata_for_symbol(*symbol).0);
+                (profile.guarded_uses.contains(rule) && ordinary.all(|action| action == first))
+                    .then_some(index as u32)
+            })
+            .collect()
     }
 
     fn leading_role_states(
@@ -154,6 +206,16 @@ impl Generator {
                 continue;
             };
             let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
+            if *child_count > 1 && role != 0 {
+                let profile = self.name_roles.as_ref().unwrap();
+                if !profile.required_uses.is_empty()
+                    && profile
+                        .required_uses
+                        .contains(self.str_pool.resolve(self.metadata_for_symbol(*symbol).0))
+                {
+                    lengths.insert(*child_count);
+                }
+            }
             if *child_count > 0
                 && role != 0
                 && roles_by_length

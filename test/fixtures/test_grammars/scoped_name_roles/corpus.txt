@@ -234,11 +234,90 @@ section unknown T; read T; mask
 Repeated uses retain the preferred parameter unless its binding contradicts the body
 ===================
 fn(int T) { T(j); T(j); }
-type T; fn(int T) { T(!); }
+type T, U, V;
+fn(int T) { fn(int U) { fn(int V) { fn(int T) {
+  { value T; value U; read T; } fn(int T) { T(j); } T(!); T(j); U(!); U(j);
+} } } }
 ---
 (document
   (function parameters: (parameters (named name: (name)))
     (block (call (value_use (name)) (value_argument)) (call (value_use (name)) (value_argument))))
-  (type_binding name: (name))
+  (type_binding name: (name) name: (name) name: (name))
   (function parameters: (parameters (abstract (unnamed (name))))
-    (block (declaration (type_use (name)) (type_argument)))))
+    (block (function parameters: (parameters (abstract (unnamed (name))))
+      (block (function parameters: (parameters (named name: (name)))
+        (block (function parameters: (parameters (abstract (unnamed (name))))
+          (block (block (value_binding name: (name)) (value_binding name: (name)) (value_statement (value_use (name))))
+                 (function parameters: (parameters (named name: (name)))
+                   (block (call (value_use (name)) (value_argument))))
+                 (declaration (type_use (name)) (type_argument))
+                 (declaration (type_use (name)) (type_argument))
+                 (declaration (type_use (name)) (type_argument))
+                 (declaration (type_use (name)) (type_argument)))))))))))
+
+===================
+File bindings survive blocks and join conditional branches without hiding the local type
+===================
+type T; { define T; } apply T; read T;
+#if FLAG
+undef T;
+#endif
+apply T; read T;
+#if OTHER
+define T;
+#else
+define T;
+#endif
+apply T::undef T;member; apply T; read T;
+---
+(document
+  (type_binding name: (name)) (block (define name: (name)))
+  (invocation (macro_name (name))) (type_statement (type_use (name)))
+  (branch_if) (undef name: (name)) (branch_end)
+  (ordinary (plain_name (name))) (type_statement (type_use (name)))
+  (branch_if) (define name: (name)) (branch_else) (define name: (name)) (branch_end)
+  (invocation (macro_name (name) (file_suffix (undef name: (name)))))
+  (ordinary (plain_name (name))) (type_statement (type_use (name))))
+
+===================
+Only defined attribute names can attach a following item during recovery
+===================
+define T;
+prefix T /* gap */ item;
+undef T;
+prefix T /* gap */ item;
+prefix T entry;
+@attribute T item;
+---
+(document
+  (define name: (name))
+  (decorated_item (attribute_name (name)) (comment) (bare_item))
+  (undef name: (name))
+  (prefix_item (ordinary_name (name)) (comment))
+  (prefix_item (ordinary_name (name)) (ERROR))
+  (attribute_directive (ERROR))
+  (bare_item))
+
+===================
+A nested conditional keeps a common file role across different definitions
+===================
+#if LEFT
+alias A; use_alias A;
+#else
+#if MIDDLE
+define A;
+#else
+alias A;
+#endif
+#endif
+apply A;
+#if MAYBE
+alias B;
+#endif
+apply B;
+---
+(document
+  (branch_if) (define_alias name: (name)) (alias_use (alias_name (name))) (branch_else)
+  (branch_if) (define name: (name)) (branch_else) (define_alias name: (name)) (branch_end)
+  (branch_end) (invocation (macro_name (name)))
+  (branch_if) (define_alias name: (name)) (branch_end) (ordinary (plain_name (name))))

@@ -79,7 +79,7 @@ typedef struct {
     struct {
       int32_t lookahead_char;
       uint32_t scanner_state_id;
-      uint16_t identifier_role;
+      uint32_t identifier_roles;
       bool promoted_identifier;
     };
   };
@@ -108,6 +108,7 @@ typedef struct {
   bool is_keyword;
   bool is_keyword_exact;
   bool has_external_scanner_state_change;
+  bool rejected_guard;
 } LookaheadToken;
 
 #define NULL_LOOKAHEAD ((LookaheadToken) {.subtree = {.bits = 0}})
@@ -192,7 +193,7 @@ Subtree wb_ts_subtree_new_missing_leaf(
   const TSLanguage *language
 );
 void wb_ts_subtree_compact_identifiers(SubtreePool *, MutableSubtree);
-Subtree wb_ts_subtree_set_identifier_role(SubtreePool *, Subtree, uint16_t);
+Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *, Subtree, uint32_t);
 MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);
 void wb_ts_subtree_release(SubtreePool *pool, Subtree self);
@@ -296,8 +297,8 @@ static inline bool ts_subtree_has_external_tokens(Subtree self) {
     : ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS);
 }
 
-static inline uint16_t ts_subtree_identifier_role(Subtree self) {
-  return self.ptr && !ts_subtree_is_inline(self) && self.ptr->child_count == 0 ? self.ptr->identifier_role : 0;
+static inline uint32_t ts_subtree_identifier_roles(Subtree self) {
+  return self.ptr && !ts_subtree_is_inline(self) && self.ptr->child_count == 0 ? self.ptr->identifier_roles : 0;
 }
 
 static inline uint32_t ts_subtree_scanner_state_id(Subtree self) {

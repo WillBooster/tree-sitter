@@ -7,6 +7,14 @@ use serde::Deserialize;
 pub struct NameRoles {
     pub(crate) identifiers: Vec<String>,
     uses: BTreeMap<String, SymbolNames>,
+    #[serde(default)]
+    file_roles: BTreeSet<String>,
+    #[serde(default)]
+    file_role_groups: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub(crate) required_uses: BTreeSet<String>,
+    #[serde(default)]
+    pub(crate) guarded_uses: BTreeSet<String>,
     bindings: Vec<Binding>,
     #[serde(default)]
     scopes: Vec<Scope>,
@@ -21,6 +29,8 @@ struct Binding {
     next_scope: Option<String>,
     #[serde(default)]
     only_when_bound: bool,
+    #[serde(default)]
+    file_scope: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -126,6 +136,64 @@ impl NameRoles {
             .filter(|(names, _)| !names.is_empty())
     }
 
+    pub(crate) fn validate_use_rules(
+        &self,
+        grammar: &crate::prepare_grammar::PreparedGrammar,
+    ) -> Result<(), String> {
+        let syntax = &grammar.syntax_grammar;
+        for (index, var) in syntax.variables.iter().enumerate() {
+            let name = grammar.str_pool.resolve(var.name);
+            let guarded = self.guarded_uses.contains(name);
+            if !guarded && !self.required_uses.contains(name) {
+                continue;
+            }
+            let valid = syntax
+                .variable_prod_ids(index)
+                .flat_map(|id| grammar.inlines.final_prod_ids(id))
+                .all(|id| {
+                    let steps = &syntax.production(id).steps;
+                    (!guarded || steps.len() == 1)
+                        && steps
+                            .first()
+                            .is_some_and(|step| self.is_identifier_token(grammar, step))
+                });
+            if !valid {
+                if guarded {
+                    return Err(format!(
+                        "guarded use '{name}' must reduce a single direct identifier token in every production"
+                    ));
+                }
+                return Err(format!(
+                    "required use '{name}' must begin with a direct identifier token in every production"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn is_identifier_token(
+        &self,
+        grammar: &crate::prepare_grammar::PreparedGrammar,
+        step: &crate::grammars::ProductionStep,
+    ) -> bool {
+        use crate::rules::SymbolType;
+        let symbol = step.symbol();
+        let raw = match symbol.kind {
+            SymbolType::Terminal => grammar.lexical_grammar.variables[symbol.index as usize].name,
+            SymbolType::External => {
+                grammar.syntax_grammar.external_tokens[symbol.index as usize].name
+            }
+            _ => return false,
+        };
+        let published = step
+            .alias()
+            .or_else(|| grammar.default_aliases.get(&symbol).copied())
+            .map_or(raw, |alias| alias.value);
+        self.identifiers
+            .iter()
+            .any(|id| id == grammar.str_pool.resolve(published))
+    }
+
     pub fn compile<'a>(
         &'a self,
         names: &[&'a str],
@@ -183,10 +251,77 @@ impl NameRoles {
             compiler.emit_scope_handoff(scope, word(i + 1)?)?;
         }
         compiler.assigned.clear();
-        for binding in &self.bindings {
-            compiler.add_binding(binding)?;
-        }
+        self.compile_bindings(&mut compiler)?;
+        self.compile_use_flags(&mut compiler)?;
         compiler.finish()
+    }
+
+    fn compile_bindings(&self, compiler: &mut ProfileCompiler) -> Result<(), String> {
+        let groups = self.file_role_group_members()?;
+        for binding in &self.bindings {
+            let file_role = binding
+                .role
+                .as_ref()
+                .is_some_and(|role| self.file_roles.contains(role));
+            if binding.file_scope && binding.role.is_some() && !file_role {
+                return Err("fileScope binding requires a file role".into());
+            }
+            let group = binding
+                .role
+                .as_ref()
+                .and_then(|role| groups.get(role.as_str()))
+                .map_or(0, |name| compiler.roles[*name]);
+            compiler.add_binding(binding, file_role || binding.file_scope, group)?;
+        }
+        Ok(())
+    }
+
+    fn file_role_group_members(&self) -> Result<BTreeMap<&str, &str>, String> {
+        let mut groups = BTreeMap::new();
+        for (group, members) in &self.file_role_groups {
+            if members.is_empty() {
+                return Err(format!("file role group '{group}' has no members"));
+            }
+            for role in std::iter::once(group).chain(members) {
+                if !self.file_roles.contains(role) || !self.uses.contains_key(role) {
+                    return Err(format!("unknown file role '{role}' in group '{group}'"));
+                }
+                if groups.insert(role.as_str(), group.as_str()).is_some() {
+                    return Err(format!("repeated file role group membership for '{role}'"));
+                }
+            }
+        }
+        Ok(groups)
+    }
+
+    fn compile_use_flags(&self, compiler: &mut ProfileCompiler) -> Result<(), String> {
+        for role in &self.file_roles {
+            if !self.uses.contains_key(role) {
+                return Err(format!("unknown file role '{role}'"));
+            }
+        }
+        let mut remaining = self.required_uses.clone();
+        let mut guards = self.guarded_uses.clone();
+        for (role, rules) in &self.uses {
+            let mut seen = HashSet::new();
+            for rule in rules.names().iter().filter(|rule| seen.insert(*rule)) {
+                let flags = u16::from(self.file_roles.contains(role))
+                    | (u16::from(remaining.remove(rule)) << 1)
+                    | (u16::from(guards.remove(rule)) << 2);
+                if flags != 0 {
+                    for id in compiler.rule_ids(rule)?.to_vec() {
+                        compiler.events[id].splice(..0, [12, flags]);
+                    }
+                }
+            }
+        }
+        if let Some(rule) = guards.first() {
+            return Err(format!("guarded use '{rule}' has no name role"));
+        }
+        if let Some(rule) = remaining.first() {
+            return Err(format!("required use '{rule}' has no name role"));
+        }
+        Ok(())
     }
 }
 
@@ -360,7 +495,15 @@ impl<'a> ProfileCompiler<'a> {
         Ok(())
     }
 
-    fn add_binding(&mut self, binding: &Binding) -> Result<(), String> {
+    fn add_binding(
+        &mut self,
+        binding: &Binding,
+        file_scope: bool,
+        group: u16,
+    ) -> Result<(), String> {
+        if file_scope && binding.next_scope.is_some() {
+            return Err("a file role cannot target a local scope".into());
+        }
         let role = binding
             .role
             .as_deref()
@@ -380,7 +523,12 @@ impl<'a> ProfileCompiler<'a> {
         }
         let next = self.destination(binding.next_scope.as_deref())?;
         let role = role | if binding.only_when_bound { 0x8000 } else { 0 };
-        let op = [7, role, next, self.field_selector(&binding.field)?];
+        let op = [
+            if file_scope { 11 } else { 7 },
+            role,
+            if file_scope { group } else { next },
+            self.field_selector(&binding.field)?,
+        ];
         self.emit_rules(std::slice::from_ref(&binding.rule), &op)
     }
 
@@ -438,7 +586,7 @@ impl<'a> ProfileCompiler<'a> {
     fn assign(&mut self, id: usize, name: &str, op: &[u16]) -> Result<(), String> {
         if !self.assigned.insert(id) {
             let event = match op[0] {
-                7 => "name bindings",
+                7 | 11 => "name bindings",
                 9 | 10 => "parameter handoffs",
                 _ => "structural scope events",
             };

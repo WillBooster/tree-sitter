@@ -25,6 +25,7 @@ typedef struct {
   unsigned depth;
   TSStateId state;
   bool has_root_subtree;
+  unsigned node_count;
 } StackSummaryEntry;
 typedef Array(StackSummaryEntry) StackSummary;
 
@@ -32,7 +33,8 @@ typedef Array(StackSummaryEntry) StackSummary;
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
 typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode);
 typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
-Stack *wb_ts_stack_new(SubtreePool *, void *, StackNameRoleJoin, StackNameRoleCapturePreference);
+typedef uint32_t (*StackRoleSharedDepth)(void *, uint32_t, uint32_t);
+Stack *wb_ts_stack_new(SubtreePool *, void *, StackNameRoleJoin, StackNameRoleCapturePreference, StackRoleSharedDepth);
 
 // Release the memory reserved for a given stack.
 void wb_ts_stack_delete(Stack *self);
@@ -52,7 +54,7 @@ bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
 uint32_t *wb_ts_stack_name_roles(Stack *, StackVersion);
 uint32_t wb_ts_stack_extra_context(const Stack *self, StackVersion version);
-void wb_ts_stack_leave_extra(Stack *self, StackVersion version);
+void wb_ts_stack_restore_extra_context(Stack *self, StackVersion version);
 void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context);
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version);
@@ -81,6 +83,8 @@ void wb_ts_stack_record_ambiguous_extra(Stack *self);
 StackSliceArray wb_ts_stack_pop_count(Stack *self, StackVersion version, uint32_t count);
 
 typedef struct {
+  bool (*accept)(void *, Subtree, Length);
+  void *payload;
   bool has_multiple_paths;
   bool was_truncated;
 } StackReductionStatus;
@@ -130,10 +134,17 @@ unsigned wb_ts_stack_node_count_since_error(const Stack *self, StackVersion vers
 // and merging with a confirmed version clears it.
 uint64_t wb_ts_stack_unconfirmed_recovery(const Stack *self, StackVersion version);
 
-void wb_ts_stack_set_unconfirmed_recovery(Stack *self, StackVersion version, bool value);
+bool wb_ts_stack_has_guarded_history(const Stack *self, StackVersion version);
+typedef enum {
+  StackRecoveryOrdinary,
+  StackRecoveryRejectedGuard,
+  StackRecoveryGuardAlternative,
+} StackRecoveryCause;
+void wb_ts_stack_start_recovery(Stack *self, StackVersion version, StackRecoveryCause cause);
+void wb_ts_stack_confirm_recovery(Stack *self, StackVersion version);
 
 // Get the number of tree nodes reachable from this version beyond those reachable when its
-// unconfirmed recovery was last set or cleared.
+// unconfirmed recovery started.
 unsigned wb_ts_stack_node_count_since_recovery(const Stack *self, StackVersion version);
 
 // Whether the version holds a missing token that error recovery inserted although the lookahead
@@ -146,6 +157,10 @@ void wb_ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version
 TSRoleRank wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version);
 
 bool wb_ts_stack_has_advanced_since_error(const Stack *self, StackVersion version);
+
+bool wb_ts_stack_has_guard_repair(const Stack *self, StackVersion version);
+bool wb_ts_stack_guard_recovery_waits(const Stack *self, StackVersion version);
+unsigned wb_ts_stack_guard_recovery_limit(const Stack *self, StackVersion version);
 
 // The caller owns the returned array.
 StackSummary wb_ts_stack_current_summary(Stack *self, StackVersion version, unsigned max_depth);
@@ -161,7 +176,8 @@ unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version);
 // Merge the given two stack versions if possible, returning true
 // if they were successfully merged and false otherwise.
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2);
-bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion);
+typedef Array(uint8_t) StackBudgetChoices;
+bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion, unsigned role_limit, bool compare_recoveries, StackBudgetChoices *);
 StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current);
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded);
 
