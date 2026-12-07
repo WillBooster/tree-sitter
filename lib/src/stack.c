@@ -317,11 +317,22 @@ static void stack__invalidate_extra_chains(Stack *stack, const StackNode *node) 
   }
 }
 
+typedef struct {
+  StackNode *parent;
+  StackLink existing;
+  StackNode *source;
+  unsigned next_link;
+} StackLinkMerge;
+
+typedef Array(StackLinkMerge) StackLinkMergePath;
+
 static void stack_node_update_node_count(StackNode *self);
 static void stack_node_expand_extra_groups(Stack *, StackNode *);
+static void stack_node_add_one_link(Stack *, StackNode *, StackLink, StackLinkMergePath *);
 static bool stack_node__try_merge_link(
-  Stack *stack, StackNode *self, StackLink *existing_link, StackLink link, SubtreePool *subtree_pool
+  Stack *stack, StackNode *self, StackLink *existing_link, StackLink link, StackLinkMergePath *path
 );
+static void stack_node_finish_merge(StackNode *, StackLink, SubtreePool *, bool);
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right);
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
@@ -354,18 +365,35 @@ static bool stack_node_append_link(StackNode *node, StackLink link) {
   return true;
 }
 
-static void stack_node_add_link(
-  Stack *stack,
-  StackNode *self,
-  StackLink link,
-  SubtreePool *subtree_pool
+static void stack_node_add_link(Stack *stack, StackNode *self, StackLink link) {
+  StackLinkMergePath path = array_new();
+  for (;;) {
+    stack_node_add_one_link(stack, self, link, &path);
+    while (path.size > 0) {
+      StackLinkMerge *frame = array_back(&path);
+      if (frame->next_link < stack_node_link_count(frame->source)) {
+        self = frame->existing.node;
+        link = stack_node_links_const(frame->source)[frame->next_link++];
+        break;
+      }
+      stack_node_finish_merge(frame->parent, frame->existing, stack->subtree_pool, true);
+      path.size--;
+    }
+    if (path.size == 0) break;
+  }
+  array_delete(&path);
+}
+
+static void stack_node_add_one_link(
+  Stack *stack, StackNode *self, StackLink link, StackLinkMergePath *path
 ) {
+  SubtreePool *subtree_pool = stack->subtree_pool;
   if (link.node == self) return;
   stack_node_expand_extra_groups(stack, self);
 
   StackLink *links = stack_node_links(self);
   for (unsigned i = 0; i < stack_node_link_count(self); i++) {
-    if (stack_node__try_merge_link(stack, self, &links[i], link, subtree_pool)) return;
+    if (stack_node__try_merge_link(stack, self, &links[i], link, path)) return;
   }
 
   if (!stack_node_append_link(self, link)) return;
@@ -391,8 +419,9 @@ static bool stack_node__try_merge_link(
   StackNode *self,
   StackLink *existing_link,
   StackLink link,
-  SubtreePool *subtree_pool
+  StackLinkMergePath *path
 ) {
+  SubtreePool *subtree_pool = stack->subtree_pool;
   if (!stack__subtree_is_equivalent(existing_link->subtree, link.subtree)) return false;
   bool same_predecessor = existing_link->node == link.node;
   if (!same_predecessor && (
@@ -414,19 +443,22 @@ static bool stack_node__try_merge_link(
   }
   if (!same_predecessor) {
     stack_node_expand_extra_groups(stack, link.node);
-    const StackLink *pred_links = stack_node_links_const(link.node);
-    for (unsigned j = 0; j < stack_node_link_count(link.node); j++) {
-      stack_node_add_link(stack, existing_link->node, pred_links[j], subtree_pool);
-    }
+    array_push(path, ((StackLinkMerge) {.parent = self, .existing = *existing_link, .source = link.node}));
+  } else {
+    stack_node_finish_merge(self, *existing_link, subtree_pool, subtree_changed);
   }
-  if (subtree_changed || !same_predecessor) stack_node_update_node_count(self);
-  TSRoleRank dynamic_precedence =
-    ts_rank_add(subtree_pool->role_store, existing_link->node->dynamic_precedence,
-                existing_link->subtree.ptr ? ts_subtree_dynamic_precedence(existing_link->subtree) : 0);
+  return true;
+}
+
+static void stack_node_finish_merge(StackNode *self, StackLink existing, SubtreePool *subtree_pool, bool changed) {
+  if (changed) stack_node_update_node_count(self);
+  TSRoleRank dynamic_precedence = ts_rank_add(
+    subtree_pool->role_store, existing.node->dynamic_precedence,
+    existing.subtree.ptr ? ts_subtree_dynamic_precedence(existing.subtree) : 0
+  );
   if (ts_rank_better(subtree_pool->role_store, dynamic_precedence, self->dynamic_precedence)) {
     self->dynamic_precedence = dynamic_precedence;
   }
-  return true;
 }
 
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right) {
@@ -1624,7 +1656,7 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
   if (!head2->unconfirmed_recovery) head1->unconfirmed_recovery = 0;
   const StackLink *links2 = stack_node_links_const(head2->node);
   for (uint32_t i = 0; i < stack_node_link_count(head2->node); i++) {
-    stack_node_add_link(self, head1->node, links2[i], self->subtree_pool);
+    stack_node_add_link(self, head1->node, links2[i]);
   }
   if (head1->node->state == ERROR_STATE) {
     head1->node_count_at_last_error = head1->node->node_count;
