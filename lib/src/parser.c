@@ -1870,9 +1870,10 @@ static TS_NOINLINE void ts_parser__apply_reduced_name_roles(
     if (rank.capture_fallbacks < UINT32_MAX) rank.capture_fallbacks++;
     parent.ptr->dynamic_precedence = wb_ts_rank_save(self->tree_pool.role_store, rank);
   }
-  wb_ts_subtree_compact_identifiers(&self->tree_pool, parent);
+  if (self->tree_pool.has_promoted_identifiers) wb_ts_subtree_compact_identifiers(&self->tree_pool, parent);
   const uint16_t *op = name_role_ops(self->language, symbol);
-  if (!wb_ts_stack_extra_context(self->stack, slice_version)) {
+  // A live scope capture always references an entry retained in subtree_values until reset.
+  if ((op || self->name_roles->subtree_values.size) && !wb_ts_stack_extra_context(self->stack, slice_version)) {
     ts_name_roles_reduce(self, slice_version, parent, op, has_lookahead);
   }
 }

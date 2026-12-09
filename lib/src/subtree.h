@@ -139,6 +139,7 @@ typedef struct {
 
 typedef struct {
   TSNameRoleStore *role_store;
+  bool has_promoted_identifiers;
   TreeArena arena;
   MutableSubtreeArray tree_stack;
 } SubtreePool;

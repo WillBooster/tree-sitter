@@ -117,6 +117,7 @@ SubtreePool wb_ts_subtree_pool_new(uint32_t capacity) {
 }
 
 void wb_ts_subtree_pool_clear(SubtreePool *self) {
+  self->has_promoted_identifiers = false;
   wb_ts_tree_arena_slab_free_all(self->arena.head);
   self->arena = (TreeArena) {0};
   array_clear(&self->tree_stack);
@@ -329,6 +330,7 @@ Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *pool, Subtree leaf, uint
     uint8_t flags = (ts_subtree_visible(leaf) ? SUBTREE_FLAG_VISIBLE : 0) |
                     (ts_subtree_named(leaf) ? SUBTREE_FLAG_NAMED : 0) |
                     (ts_subtree_has_external_tokens(leaf) ? SUBTREE_FLAG_HAS_EXTERNAL_TOKENS : 0);
+    pool->has_promoted_identifiers = true;
     result.ptr = wb_ts_subtree_pool_alloc_node(pool, 0);
     *result.ptr = (SubtreeHeapData){
       .symbol = ts_subtree_symbol(leaf), .padding = ts_subtree_padding(leaf), .size = ts_subtree_size(leaf),
@@ -719,7 +721,7 @@ MutableSubtree wb_ts_subtree_new_node(
   }
   array_delete(children);
   MutableSubtree result = wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
-  if (pool->role_store && (symbol == ts_builtin_sym_error || symbol == ts_builtin_sym_error_repeat)) {
+  if (pool->has_promoted_identifiers && (symbol == ts_builtin_sym_error || symbol == ts_builtin_sym_error_repeat)) {
     wb_ts_subtree_compact_identifiers(pool, result);
   }
   return result;
