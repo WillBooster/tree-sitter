@@ -58,6 +58,9 @@ jobs:
       # first runs for a build configuration, so they are created before any build to compile that embedding here too.
       - run: touch lib/binding_web/web-tree-sitter.js lib/binding_web/web-tree-sitter.wasm
       - run: rustup toolchain install
+      - name: Install Clang PGO tooling
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang llvm lld
       - uses: ./.github/actions/cache
         id: cache
       - run: cargo xtask fetch-fixtures
@@ -70,9 +73,13 @@ jobs:
       # its archives.
       - name: Build the CLI as the release attaches it
         if: runner.os != 'Windows'
+        env:
+          TREE_SITTER_NATIVE_PGO: '1'
         run: |
           cargo build --release --locked -p tree-sitter-cli --features wasm
           ./target/release/tree-sitter test --help | grep -q -- --wasm
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/native-pgo.c"
+          ./target/release/tree-sitter parse --grammar-path test/fixtures/grammars/c -q "$RUNNER_TEMP/native-pgo.c"
       - name: Check out the Ruby grammar with more than 65,535 unmerged states
         if: matrix.os == 'ubuntu-24.04'
         uses: actions/checkout@v7.0.1

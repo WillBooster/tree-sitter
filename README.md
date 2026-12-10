@@ -91,6 +91,28 @@ Add `--profile <output.json>` before `native` or `wasm` to record frequencies fr
 
 `build --optimization` selects `2`, `3`, `s`, or `z` for native or Wasm builds. The defaults are native `2` and Wasm `z`. Compare build time, artifact size, and parsing time for the target compiler and runtime.
 
+### Native runtime profile
+
+The bundled compiler profile (`lib/binding_rust/native-pgo.proftext`) is separate from grammar-generation profiles.
+The current profile was trained with 1,167 inputs across all 33 WillBooster grammar variants. Use a representative mix
+of production code and keep a separate evaluation set when refreshing the profile after runtime changes.
+
+Run `script/train-native-pgo <manifest.json>` with Clang and its matching `llvm-profdata` (set `LLVM_PROFDATA` to
+the executable if needed). The manifest is a JSON array of entries with paths relative to the current directory:
+
+```json
+[
+  {
+    "language": "cpp",
+    "grammar": "../tree-sitter-cpp",
+    "inputs": ["../tree-sitter-cpp/examples/fmt/src/format.cc"]
+  }
+]
+```
+
+Use the generated parser's language symbol suffix for `language`. Include several grammar variants and files in a
+real training manifest, then compare `TREE_SITTER_NATIVE_PGO=1` and `TREE_SITTER_NATIVE_PGO=0` release builds.
+
 ## Scoped name roles
 
 A grammar can prefer an interpretation of an ambiguous identifier using a binding that appears earlier in the source. For example, the same tokens can denote a declaration when a name refers to a type and a call when it refers to a value.

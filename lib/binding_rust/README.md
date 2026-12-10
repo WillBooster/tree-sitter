@@ -13,6 +13,16 @@ To use both native runtimes, add upstream `tree-sitter` and alias the fork with
 `fork_tree_sitter` in Rust. For direct C integration, call the fork's `wb_ts_` symbols and use
 `DEP_WILLBOOSTER_TREE_SITTER_INCLUDE` in dependent Cargo build scripts.
 
+## Native release builds
+
+Native release builds (optimization level 2 or 3) on macOS and Linux use Clang with `-Os`, the bundled profile,
+and link-time optimization when the toolchain supports them. The C runtime is optimized independently of the Rust code. Linux requires Clang, its matching
+`llvm-profdata`, and LLD; macOS uses the Apple Clang toolchain.
+
+Set `TREE_SITTER_NATIVE_PGO=1` to require these optimizations, or `TREE_SITTER_NATIVE_PGO=0` to disable them. The
+standard C build is used for debug builds, cross-compilation, Wasm targets, custom CFLAGS, or an explicitly selected
+non-Clang compiler. `LLVM_PROFDATA` can specify the profile conversion tool.
+
 ## Basic Usage
 
 First, create a parser:

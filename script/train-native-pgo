@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train the native C runtime's Clang profile.")
+    parser.add_argument(
+        "manifest",
+        type=Path,
+        help="JSON array of {language, grammar, inputs}; grammar contains src/parser.c",
+    )
+    parser.add_argument(
+        "--output", type=Path, default=ROOT / "lib/binding_rust/native-pgo.proftext"
+    )
+    args = parser.parse_args()
+    rows = json.loads(args.manifest.read_text())
+    if not rows:
+        parser.error("The manifest must contain at least one grammar")
+    clang = os.environ.get("CC", "clang")
+    profdata = os.environ.get("LLVM_PROFDATA")
+    if profdata is None:
+        profdata = shutil.which("llvm-profdata")
+        if profdata is None and sys.platform == "darwin":
+            profdata = subprocess.check_output(
+                ["xcrun", "--find", "llvm-profdata"], text=True
+            ).strip()
+        if profdata is None:
+            parser.error("Set LLVM_PROFDATA to the tool matching CC")
+    scratch = ROOT / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="native-pgo-", dir=scratch) as directory:
+        train(rows, clang, profdata, args.output.resolve(), Path(directory))
+
+
+def train(rows, clang, profdata, output, directory):
+    runtime = directory / "runtime.o"
+    trainer = directory / "trainer"
+    includes = ["-I", ROOT / "lib/include", "-I", ROOT / "lib/src"]
+    flags = [
+        "-std=c11",
+        "-DNDEBUG",
+        "-D_POSIX_C_SOURCE=200112L",
+        "-D_DEFAULT_SOURCE",
+        "-D_BSD_SOURCE",
+        "-D_DARWIN_C_SOURCE",
+        "-fvisibility=hidden",
+    ]
+    run([
+        clang, "-O2", "-fprofile-instr-generate", *flags, *includes,
+        "-c", ROOT / "lib/src/lib.c", "-o", runtime,
+    ])
+    run([
+        clang, "-O2", *includes, "-c", ROOT / "script/native-pgo-trainer.c",
+        "-o", directory / "trainer.o",
+    ])
+    run([clang, "-fprofile-instr-generate", runtime, directory / "trainer.o", "-o", trainer, "-ldl"])
+
+    profiles = []
+    for index, row in enumerate(rows):
+        src = Path(row["grammar"]).resolve() / "src"
+        inputs = [Path(path).resolve() for path in row["inputs"]]
+        if not inputs:
+            raise ValueError(f'No training inputs for {row["language"]}')
+        grammar = directory / f"grammar-{index}.so"
+        sources = [src / "parser.c", *src.glob("scanner.c")]
+        run([clang, "-O2", "-shared", "-fPIC", "-I", src, *sources, "-o", grammar])
+        profile = directory / f"grammar-{index}.profraw"
+        run(
+            [trainer, grammar, f'tree_sitter_{row["language"]}', *inputs],
+            env={**os.environ, "LLVM_PROFILE_FILE": str(profile)},
+        )
+        profiles.append(profile)
+        print(f'Trained {row["language"]} on {len(inputs)} files', flush=True)
+    text_profile = directory / "merged.proftext"
+    run([profdata, "merge", "-text", "-o", text_profile, *profiles])
+    output.write_text(text_profile.read_text().rstrip() + "\n")
+
+
+def run(args, **kwargs):
+    subprocess.run([str(arg) for arg in args], check=True, **kwargs)
+
+
+if __name__ == "__main__":
+    main()
