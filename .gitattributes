@@ -36,3 +36,5 @@
 *.md text eol=lf
 
 dist/** linguist-generated=true
+
+lib/binding_rust/native-pgo.proftext text eol=lf linguist-generated=true

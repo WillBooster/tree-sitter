@@ -79,6 +79,9 @@ jobs:
           ref: ${{ needs.release.outputs.tag }}
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Install Clang PGO tooling
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang llvm lld
       # The CLI embeds the web runtime that its playground loads, so it takes the one that this release published.
       # The `release` job has waited for the registry to list the version. Each attempt checks the tarball against the
       # integrity that the manifest of the version lists.
@@ -104,6 +107,7 @@ jobs:
       # The grammar repositories run `tree-sitter test --wasm`, which needs the wasm feature.
       - run: cargo build --release --locked -p tree-sitter-cli --features wasm
         env:
+          TREE_SITTER_NATIVE_PGO: '1'
           TREE_SITTER_FORK_VERSION: ${{ needs.release.outputs.tag }}
       # clap shows `--wasm` only in a build with the wasm feature.
       - run: ./target/release/tree-sitter test --help | grep -q -- --wasm

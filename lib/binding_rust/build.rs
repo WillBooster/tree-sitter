@@ -3,6 +3,8 @@ use std::{env, fs, path::PathBuf};
 #[cfg(feature = "bindgen")]
 mod bindgen_config;
 
+mod native_pgo;
+
 fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let target = env::var("TARGET").unwrap();
@@ -58,9 +60,12 @@ fn main() {
         .define("_DEFAULT_SOURCE", None)
         .define("_BSD_SOURCE", None)
         .define("_DARWIN_C_SOURCE", None)
-        .warnings(false)
-        .file(src_path.join("lib.c"))
-        .compile("willbooster-tree-sitter");
+        .warnings(false);
+
+    let source = src_path.join("lib.c");
+    if !native_pgo::compile(&mut config, &source, &out_dir) {
+        config.file(source).compile("willbooster-tree-sitter");
+    }
 
     println!("cargo:include={}", include_path.display());
 }
