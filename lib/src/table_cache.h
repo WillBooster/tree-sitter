@@ -9,29 +9,27 @@ extern "C" {
 #include <string.h>
 #include "./language.h"
 
-#define TABLE_CACHE_BITS 11
+#define TABLE_CACHE_BITS 12
 #define TABLE_CACHE_SLOT_COUNT (1u << TABLE_CACHE_BITS)
 
-// A direct-mapped memo of compact parse-table lookups. Each slot holds
-// `epoch << 48 | state << 32 | symbol << 16 | value` and matches only while `epoch` is current, so a
-// zero-initialized cache is empty and invalidating it rewrites no slot until the epoch wraps.
 typedef struct {
-  // Keeping the epoch in the parser lets the slot allocation fit a 16 KiB size class.
-  uint64_t *slots;
-  uint16_t epoch;
-  // Decodes the entries of the parser's current language; it stays with the parser when caches are swapped.
+  uint32_t *slots;
+  // The layout belongs to the language and stays with the parser when slots are exchanged.
   ActionLayout layout;
 } TableCache;
 
-// Called whenever the language changes, so that no slot stored for another language matches.
 static inline void ts_table_cache_invalidate(TableCache *self) {
-  if (++self->epoch == 0) {
-    memset(self->slots, 0, TABLE_CACHE_SLOT_COUNT * sizeof(*self->slots));
-    self->epoch = 1;
-  }
+  if (self->slots) memset(self->slots, 0, TABLE_CACHE_SLOT_COUNT * sizeof(*self->slots));
 }
 
-// Terminal cells and nonterminal gotos share slots because terminal and nonterminal symbols are disjoint.
+static inline uint16_t ts_table_lookup_uncached(
+  const TSLanguage *language, TSStateId state, TSSymbol symbol, bool is_goto
+) {
+  return is_goto
+    ? ts_language_lookup_goto(language, state, symbol)
+    : ts_language_lookup(language, state, symbol);
+}
+
 static inline uint16_t ts_table_cache_lookup(
   TableCache self,
   const TSLanguage *language,
@@ -42,14 +40,17 @@ static inline uint16_t ts_table_cache_lookup(
   if (!is_goto && state < language->large_state_count) {
     return language->parse_table[(uint32_t)state * language->token_count + symbol];
   }
-  uint32_t key = (uint32_t)state << 16 | symbol;
-  uint64_t *slot = &self.slots[(key * 0x9E3779B1u) >> (32 - TABLE_CACHE_BITS)];
-  uint64_t tagged = (uint64_t)self.epoch << 48 | (uint64_t)key << 16;
-  if ((*slot ^ tagged) <= UINT16_MAX) return (uint16_t)*slot;
-  uint16_t value = is_goto
-    ? ts_language_lookup_goto(language, state, symbol)
-    : ts_language_lookup(language, state, symbol);
-  *slot = tagged | value;
+  // XOR is one-to-one for symbols that fit in the index. With the state tag, the slot
+  // position therefore identifies the entire key. Wider symbols must bypass the cache.
+  if (symbol >= TABLE_CACHE_SLOT_COUNT) return ts_table_lookup_uncached(language, state, symbol, is_goto);
+  uint32_t state_hash = (uint32_t)state * 0x9e3779b1u;
+  uint32_t index = (state_hash >> (32 - TABLE_CACHE_BITS)) ^ symbol;
+  uint32_t cached = self.slots[index];
+  // Zero denotes an empty slot. For UINT16_MAX the tag is 65536 and can never hit.
+  uint32_t tag = (uint32_t)state + 1;
+  if ((cached >> 16) == tag) return (uint16_t)cached;
+  uint16_t value = ts_table_lookup_uncached(language, state, symbol, is_goto);
+  self.slots[index] = (tag << 16) | value;
   return value;
 }
 

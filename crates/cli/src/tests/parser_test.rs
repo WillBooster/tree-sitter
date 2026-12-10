@@ -1142,7 +1142,7 @@ fn test_parser_that_never_parses_allocates_no_table_cache() {
 }
 
 #[test]
-fn test_parsing_after_many_language_switches() {
+fn test_parsing_after_language_switches() {
     // C++ extends the C grammar, so their parse-table lookups share many (state, symbol) pairs whose
     // values differ, and a lookup answered for the wrong language changes the tree.
     let source = std::fs::read(GRAMMARS_DIR.join("c").join("examples").join("malloc.c")).unwrap();
@@ -1153,17 +1153,10 @@ fn test_parsing_after_many_language_switches() {
         parser.parse(&source).unwrap().root_node().to_sexp()
     });
 
-    // The parser's 16-bit table-cache epoch advances on every language change and returns to the
-    // first parse's epoch after `u16::MAX` changes. Parsing nothing in between leaves that parse's
-    // entries in the cache, where a missed invalidation would serve them to the other language.
-    let wrap = u16::MAX as usize;
     let mut parser = Parser::new();
-    for i in 0..=wrap + 2 {
-        parser.set_language(&languages[i % 2]).unwrap();
-        if i == 0 || i >= wrap {
-            let sexp = parser.parse(&source).unwrap().root_node().to_sexp();
-            assert_eq!(sexp, expected[i % 2], "after {i} language switches");
-        }
+    for (language, sexp) in languages.iter().zip(&expected).cycle().take(4) {
+        parser.set_language(language).unwrap();
+        assert_eq!(&parser.parse(&source).unwrap().root_node().to_sexp(), sexp);
     }
 }
 

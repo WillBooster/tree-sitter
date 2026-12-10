@@ -305,11 +305,11 @@ static TSParser *create_limited_parser(
   // An allocation failure can leave a stack half-updated, so the caller's parser is not used for a limited parse.
   TSParser *limited_parser = wb_ts_parser_new();
   budget->parser = limited_parser;
+  wb_ts_parser_set_language(limited_parser, wb_ts_parser_language(self));
   // Only one of the two parsers parses at a time, and the caller's cache lies outside the budget, which
   // frees only allocations made under it.
   wb_ts_parser_swap_table_cache(limited_parser, self);
   budget->lender = self;
-  wb_ts_parser_set_language(limited_parser, wb_ts_parser_language(self));
   wb_ts_parser_set_logger(limited_parser, wb_ts_parser_logger(self));
   apply_included_ranges(limited_parser, (TSRange **)&budget->ranges, parsed->range_count);
   wb_ts_parser_set_max_operations(limited_parser, parsed->max_operations);

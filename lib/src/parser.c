@@ -3388,11 +3388,11 @@ const TSLanguage *wb_ts_parser_language(const TSParser *self) {
 }
 
 bool wb_ts_parser_set_language(TSParser *self, const TSLanguage *language) {
+  if (self->language != language) ts_table_cache_invalidate(&self->table_cache);
   wb_ts_parser_reset(self);
   wb_ts_language_delete(self->language);
   self->tree_pool.role_store = NULL;
   self->language = NULL;
-  if (self->table_cache.slots) ts_table_cache_invalidate(&self->table_cache);
   wb_ts_lexer_clear_cache(&self->lexer);
 
   if (language) {
@@ -3424,22 +3424,17 @@ bool wb_ts_parser_set_language(TSParser *self, const TSLanguage *language) {
 void *wb_ts_parser_reserve_table_cache(TSParser *self) {
   if (self->table_cache.slots || !self->language) return NULL;
   self->table_cache.slots = ts_calloc(TABLE_CACHE_SLOT_COUNT, sizeof(*self->table_cache.slots));
-  ts_table_cache_invalidate(&self->table_cache);
   return self->table_cache.slots;
 }
 
-// Exchange the table caches of two parsers, so that a parser created for one parse can use another parser's
-// cache instead of allocating its own. Either parser's language may change while it holds the other's cache,
-// so both caches are invalidated.
 void wb_ts_parser_swap_table_cache(TSParser *self, TSParser *other) {
-  uint64_t *slots = self->table_cache.slots;
-  uint16_t epoch = self->table_cache.epoch;
+  uint32_t *slots = self->table_cache.slots;
   self->table_cache.slots = other->table_cache.slots;
-  self->table_cache.epoch = other->table_cache.epoch;
   other->table_cache.slots = slots;
-  other->table_cache.epoch = epoch;
-  if (self->table_cache.slots) ts_table_cache_invalidate(&self->table_cache);
-  if (other->table_cache.slots) ts_table_cache_invalidate(&other->table_cache);
+  if (self->language != other->language) {
+    ts_table_cache_invalidate(&self->table_cache);
+    ts_table_cache_invalidate(&other->table_cache);
+  }
 }
 
 TSLogger wb_ts_parser_logger(const TSParser *self) {
