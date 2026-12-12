@@ -290,6 +290,7 @@ TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *lexer, uint32_t rec
   self->scanned_comment = true;
   TSUnterminatedComments *comments = &self->comments;
   Length start = self->current_position;
+  uint32_t opener_end = wb_ts_lexer_current_end(self).bytes;
   if (!comments->eof.bytes || start.bytes < comments->start) {
     TSBlockCommentResult result = ts_lex_scan_comment_body(self);
     if (result != TSBlockCommentUnterminated || self->aborted) return result;
@@ -302,7 +303,7 @@ TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *lexer, uint32_t rec
     ts_lex_seek_comment_boundary(self, start, recovery_stops & 127u);
   }
   if (!self->external_error_mode) return TSBlockCommentUnterminated;
-  self->recovered_comment = true;
+  if (!self->recovered_opener_end) self->recovered_opener_end = opener_end;
   return TSBlockCommentRecovered;
 }
 

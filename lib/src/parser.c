@@ -815,7 +815,7 @@ TS_SPEED_INLINE bool ts_parser__reuse_ext_scan_cache(
     self->lexer.token_start_position = c->token_start;
     self->lexer.token_end_position = c->token_end;
     self->lexer.data.result_symbol = c->result_symbol;
-    self->lexer.recovered_comment = c->recovered_comment;
+    self->lexer.recovered_opener_end = c->recovered_opener_end;
     self->lexer.token_has_decode_error = false;
     st->new_scanner_state_id = c->new_scanner_state_id;
     st->external_scanner_state_changed = c->new_scanner_state_id != st->external_scanner_state_id;
@@ -876,7 +876,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
       .token_end = self->lexer.token_end_position,
       .start_byte = current_position.bytes,
       .error_mode = st->error_mode,
-      .recovered_comment = self->lexer.recovered_comment,
+      .recovered_opener_end = self->lexer.recovered_opener_end,
       .scanner_state_id = st->external_scanner_state_id,
       .new_scanner_state_id = found ? st->new_scanner_state_id : 0,
       .external_lex_state = st->lex_mode.external_lex_state,
@@ -1030,7 +1030,7 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   Length size = length_sub(self->lexer.token_end_position, self->lexer.token_start_position);
 
   if (st->found_external_token) {
-    result_symbol = self->lexer.recovered_comment
+    result_symbol = ts_lexer_token_includes_recovered_comment(&self->lexer)
       ? ts_builtin_sym_error
       : self->language->external_scanner.symbol_map[result_symbol];
   } else if (

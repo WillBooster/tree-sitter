@@ -103,7 +103,7 @@ typedef struct {
   TSSymbol result_symbol;
   bool found_token;
   bool error_mode;
-  bool recovered_comment;
+  uint32_t recovered_opener_end;
   bool valid;
 } TSLexExtScanCache;
 
@@ -167,7 +167,7 @@ typedef struct {
   TSUnterminatedComments comments;
   bool external_error_mode;
   bool scanned_comment;
-  bool recovered_comment;
+  uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
@@ -195,6 +195,7 @@ void wb_ts_lexer_reset(Lexer *self, Length position);
 void wb_ts_lexer_start(Lexer *self);
 void wb_ts_lexer_get_lookahead(Lexer *self);
 bool wb_ts_lexer_flush_operations(Lexer *self);
+Length wb_ts_lexer_current_end(const Lexer *self);
 void wb_ts_lexer_mark_end(Lexer *self);
 void wb_ts_lexer_advance_ascii_columns(Lexer *self, Length from, Length to, bool marked_end);
 bool wb_ts_lexer_set_included_ranges(Lexer *self, const TSRange *ranges, uint32_t count);
@@ -244,10 +245,16 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
 static inline void ts_lexer_begin_external_scan(Lexer *self, bool error_mode) {
   self->external_error_mode = error_mode;
   self->scanned_comment = false;
-  self->recovered_comment = false;
+  self->recovered_opener_end = 0;
   if (TS_UNLIKELY(self->ext_eof_guard.active)) {
     wb_ts_lexer_arm_ext_eof_guard(self);
   }
+}
+
+static inline bool ts_lexer_token_includes_recovered_comment(const Lexer *self) {
+  return self->recovered_opener_end &&
+    self->token_start_position.bytes < self->recovered_opener_end &&
+    self->token_end_position.bytes >= self->recovered_opener_end;
 }
 
 static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, bool found_token) {
