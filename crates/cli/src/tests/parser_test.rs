@@ -2887,7 +2887,12 @@ fn test_external_block_comment_recovery() {
         "rules": {
             "document": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
                 {"type": "SYMBOL", "name": "statement"},
-                {"type": "SYMBOL", "name": "comment"}
+                {"type": "SYMBOL", "name": "comment"},
+                {"type": "SEQ", "members": [
+                    {"type": "STRING", "value": "x"},
+                    {"type": "STRING", "value": "/"},
+                    {"type": "STRING", "value": "x"}
+                ]}
             ]}},
             "statement": {"type": "SEQ", "members": [
                 {"type": "STRING", "value": "int"},
@@ -2916,7 +2921,7 @@ bool tree_sitter_comment_recovery_external_scanner_scan(void *p, TSLexer *lexer,
   uint32_t stops = TSCommentStopLF | (doc ? TSCommentStopCR | TSCommentStopLS : 0);
   TSBlockCommentResult result = lexer->scan_block_comment(lexer, stops);
   lexer->result_symbol = 0;
-  return result == TSBlockCommentClosed || (doc && result == TSBlockCommentRecovered);
+  return result == TSBlockCommentClosed || (doc && result == TSBlockCommentUnterminated);
 }
 "#,
     )

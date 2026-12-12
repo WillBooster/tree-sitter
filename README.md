@@ -163,16 +163,14 @@ For a non-nesting block comment with a literal `*/` terminator, consume the open
 The lexer consumes it and returns `TSBlockCommentClosed` or `TSBlockCommentClosedWithNul` if the body
 contained a NUL. Scanners with nesting, escapes or line splicing must implement their own search.
 
-If no terminator exists, the ordinary scan reaches EOF and returns `TSBlockCommentUnterminated`.
-Decline the token to let the parser try other rules. On an error recovery scan the same call returns
-`TSBlockCommentRecovered` and stops **before** the first selected character, or at EOF. When the scanner
-accepts that recovery span, the parser reports an error. A scanner can also decline it to let recovery
-look for tokens inside the unfinished comment.
+If no terminator exists, the call returns `TSBlockCommentUnterminated` and stops **before** the first selected
+line break or at EOF. Return a token spanning the opener to report an error immediately, including when the grammar
+also accepts `/` as an operator. A scanner can instead decline the token to allow other rules to match inside the
+unfinished comment. Looking ahead beyond a marked token end does not turn that earlier token into an error.
 
 ```c
 TSBlockCommentResult result = lexer->scan_block_comment(lexer, TSCommentStopLF | TSCommentStopCR);
-if (result == TSBlockCommentUnterminated) return false;
-lexer->result_symbol = COMMENT;
+lexer->result_symbol = result == TSBlockCommentClosedWithNul ? INVALID_COMMENT : COMMENT;
 return true;
 ```
 

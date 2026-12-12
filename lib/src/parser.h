@@ -76,7 +76,6 @@ typedef enum {
   TSBlockCommentClosed,
   TSBlockCommentClosedWithNul,
   TSBlockCommentUnterminated,
-  TSBlockCommentRecovered,
 } TSBlockCommentResult;
 
 enum {
@@ -120,7 +119,7 @@ struct TSLexer {
    */
   void (*advance_units)(TSLexer *, uint32_t count, uint32_t line_feeds, uint32_t tail);
   /** After the opening slash and star, consume a non-nesting block comment.
-   * Only an unterminated comment in recovery stops before a selected line break. */
+   * An unterminated comment stops before a selected line break or at EOF. */
   TSBlockCommentResult (*scan_block_comment)(TSLexer *, uint32_t recovery_stops);
 };
 

@@ -567,7 +567,6 @@ static bool ts_parser__can_reuse_cached_token(
   bool is_immediate = wb_ts_language_symbol_metadata(self->language, leaf_symbol).immediate;
   bool after_extra = wb_ts_stack_after_extra(self->stack, version);
   if (after_extra != leaf_after_extra) return false;
-  if ((cached.parse_state == ERROR_STATE) != (state == ERROR_STATE)) return false;
   if (after_extra && is_immediate) {
     return false;
   }
@@ -785,7 +784,6 @@ static inline bool ts_parser__ext_scan_cache_matches(
   if (
     !c->valid ||
     c->start_byte != start_byte ||
-    c->error_mode != st->error_mode ||
     c->external_lex_state != st->lex_mode.external_lex_state ||
     c->scanner_state_id != st->external_scanner_state_id
   ) return false;
@@ -856,7 +854,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
     &self->scanner_states, st->external_scanner_state_id, &previous_len
   );
   ts_parser__external_scanner_deserialize(self, previous_state, previous_len);
-  ts_lexer_begin_external_scan(&self->lexer, st->error_mode);
+  ts_lexer_begin_external_scan(&self->lexer);
   bool found = ts_parser__external_scanner_scan(self, st->lex_mode.external_lex_state);
   ts_lexer_end_external_scan(&self->lexer, current_position, found);
   if (self->has_scanner_error || self->exceeded_max_operations) return -1;
@@ -875,7 +873,6 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
       .token_start = self->lexer.token_start_position,
       .token_end = self->lexer.token_end_position,
       .start_byte = current_position.bytes,
-      .error_mode = st->error_mode,
       .recovered_opener_end = self->lexer.recovered_opener_end,
       .scanner_state_id = st->external_scanner_state_id,
       .new_scanner_state_id = found ? st->new_scanner_state_id : 0,
@@ -2759,7 +2756,6 @@ static TS_NOINLINE bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersio
     LexLoopState st = {
       .lex_mode = mode, .start_position = position, .external_scanner_state_id = scanner_state_id,
       .extra_probe_caller = caller,
-      .error_mode = caller == ERROR_STATE,
     };
     int external = mode.external_lex_state ? ts_parser__try_lex_external(self, version, caller, &st) : 0;
     bool found = external > 0 || (external == 0 && ts_parser__lex_internal_attempt(self, &st));

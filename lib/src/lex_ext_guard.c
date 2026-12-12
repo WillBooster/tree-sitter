@@ -297,14 +297,13 @@ TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *lexer, uint32_t rec
     comments->start = start.bytes;
     comments->eof = self->current_position;
   }
-  if (!self->external_error_mode || !recovery_stops) {
+  if (!recovery_stops) {
     wb_ts_lexer_goto_dead_end(self, comments->eof);
   } else {
     ts_lex_seek_comment_boundary(self, start, recovery_stops & 127u);
   }
-  if (!self->external_error_mode) return TSBlockCommentUnterminated;
   if (!self->recovered_opener_end) self->recovered_opener_end = opener_end;
-  return TSBlockCommentRecovered;
+  return TSBlockCommentUnterminated;
 }
 
 static TSBlockCommentResult ts_lex_scan_comment_body(Lexer *self) {

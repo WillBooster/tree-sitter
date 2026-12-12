@@ -102,7 +102,6 @@ typedef struct {
   TSStateId extra_probe_caller;
   TSSymbol result_symbol;
   bool found_token;
-  bool error_mode;
   uint32_t recovered_opener_end;
   bool valid;
 } TSLexExtScanCache;
@@ -165,7 +164,6 @@ typedef struct {
   TSLexDeadEndCache *dead_ends;
   TSLexExtEofGuard ext_eof_guard;
   TSUnterminatedComments comments;
-  bool external_error_mode;
   bool scanned_comment;
   uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
@@ -242,8 +240,7 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
   }
 }
 
-static inline void ts_lexer_begin_external_scan(Lexer *self, bool error_mode) {
-  self->external_error_mode = error_mode;
+static inline void ts_lexer_begin_external_scan(Lexer *self) {
   self->scanned_comment = false;
   self->recovered_opener_end = 0;
   if (TS_UNLIKELY(self->ext_eof_guard.active)) {
