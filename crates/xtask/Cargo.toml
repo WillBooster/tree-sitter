@@ -21,7 +21,6 @@ bindgen = { default-features = false, features = [ "logging", "runtime" ], versi
 clap.workspace = true
 etcetera.workspace = true
 indoc.workspace = true
-notify = "8.2.0"
 notify-debouncer-full = "0.8.0"
 regex.workspace = true
 schemars.workspace = true

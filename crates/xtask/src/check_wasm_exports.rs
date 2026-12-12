@@ -8,11 +8,11 @@ use std::{
 };
 
 use anyhow::{Result, anyhow};
-use notify::{
+use notify_debouncer_full::notify::{
     EventKind, RecursiveMode,
     event::{AccessKind, AccessMode},
 };
-use notify_debouncer_full::new_debouncer;
+use notify_debouncer_full::{Config, RecommendedCache, new_debouncer_opt};
 
 use crate::{CheckWasmExports, bail_on_err, watch_wasm};
 
