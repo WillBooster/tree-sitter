@@ -1790,7 +1790,7 @@ static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion ver
   NameRoleGuard guard;
   bool rejected_name = context == ReductionRejectedExtraName;
   StackReductionStatus reduction_status = rejected_name
-    ? (StackReductionStatus){0}
+    ? (StackReductionStatus){.build_error = true}
     : name_role_reduction_filter(self, version, action, &guard);
   StackSliceArray pop = wb_ts_stack_pop_count_for_reduce(
     self->stack, version, action.child_count, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW,
@@ -1846,9 +1846,17 @@ static MutableSubtree ts_parser__build_slice_parent(
 ) {
   StackSlice slice = *array_get(pop, *index);
   SubtreeArray children = slice.subtrees;
-  wb_ts_subtree_array_remove_trailing_extras(&children, &self->trailing_extras);
+  if (slice.in_parent) {
+    ts_assert(pop->size == 1 && symbol != ts_builtin_sym_error);
+    array_clear(&self->trailing_extras);
+  } else {
+    wb_ts_subtree_array_remove_trailing_extras(&children, &self->trailing_extras);
+  }
   ts_parser__confirm_incorporated_recovery(self, slice_version, &children, true);
-  MutableSubtree parent = wb_ts_subtree_new_node(&self->tree_pool, symbol, &children, production_id, self->language);
+  MutableSubtree parent = slice.in_parent
+    ? wb_ts_subtree_finish_node(&self->tree_pool, (SubtreeHeapData *)(children.contents + children.size),
+                                symbol, children.size, production_id, self->language)
+    : wb_ts_subtree_new_node(&self->tree_pool, symbol, &children, production_id, self->language);
   if (role_conflict) ts_name_roles_rank_reduction(self, slice_version, parent, role_conflict);
 
   while (*index + 1 < pop->size) {

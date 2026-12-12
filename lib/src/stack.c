@@ -530,14 +530,14 @@ static void ts_stack__add_slice(
   for (uint32_t i = self->slices.size - 1; i + 1 > 0; i--) {
     StackVersion version = array_get(&self->slices, i)->version;
     if (array_get(&self->heads, version)->node == node) {
-      StackSlice slice = {*subtrees, version};
+      StackSlice slice = {*subtrees, version, false};
       array_insert(&self->slices, i + 1, slice);
       return;
     }
   }
 
   StackVersion version = ts_stack__add_version(self, original_version, node);
-  StackSlice slice = { *subtrees, version };
+  StackSlice slice = {*subtrees, version, false};
   array_push(&self->slices, slice);
 }
 
@@ -870,7 +870,7 @@ static StackSliceArray stack__iter(
       ReductionChoice group = *array_get(&winners, i);
       SubtreeArray subtrees = stack__materialize_reduction(self, &paths, &candidates, &group);
       StackVersion slice_version = ts_stack__add_version(self, version, group.node);
-      array_push(&self->slices, ((StackSlice) {subtrees, slice_version}));
+      array_push(&self->slices, ((StackSlice) {subtrees, slice_version, false}));
     }
   }
 
@@ -1157,10 +1157,11 @@ forceinline StackAction pop_count_callback(void *payload, const StackIterator *i
     : StackActionNone;
 }
 
-// Pops `count` subtrees along the only path from the head, producing what `stack__iter` with
-// `pop_count_callback` produces there. Returns false, changing nothing, when a node on the way has
-// several links.
-static bool stack__pop_count_on_single_path(Stack *self, StackVersion version, uint32_t count) {
+static StackSlice stack__allocate_slice(Stack *, StackNode *, uint32_t, bool);
+
+static bool stack__pop_count_on_single_path(
+  Stack *self, StackVersion version, uint32_t count, bool allocate_parent
+) {
   StackNode *head_node = array_get(&self->heads, version)->node;
   uint32_t link_steps = 0;
   uint32_t total_subtrees = 0;
@@ -1178,24 +1179,37 @@ static bool stack__pop_count_on_single_path(Stack *self, StackVersion version, u
 
   array_clear(&self->slices);
   array_clear(&self->iterators);
-  SubtreeArray subtrees = array_new();
-  if (total_subtrees > 0) {
-    array_reserve(&subtrees, total_subtrees);
-    subtrees.size = total_subtrees;
-  }
+  StackSlice slice = stack__allocate_slice(self, head_node, total_subtrees, allocate_parent);
   StackNode *node = head_node;
   for (uint32_t i = total_subtrees; link_steps > 0; link_steps--, node = node->inline_link.node) {
     Subtree subtree = node->inline_link.subtree;
     if (!subtree.ptr) continue;
-    subtrees.contents[--i] = subtree;
+    slice.subtrees.contents[--i] = subtree;
     wb_ts_subtree_retain(subtree);
   }
-  ts_stack__add_slice(self, version, node, &subtrees);
+  slice.version = ts_stack__add_version(self, version, node);
+  array_push(&self->slices, slice);
   return true;
 }
 
+static StackSlice stack__allocate_slice(Stack *self, StackNode *head, uint32_t count, bool allocate_parent) {
+  StackSlice slice = {0};
+  if (!count) return slice;
+  // Trailing extras leave the slice before the parent is built, changing its arena allocation size.
+  Subtree last = head->inline_link.subtree;
+  if (allocate_parent && last.ptr && !ts_subtree_extra(last)) {
+    SubtreeHeapData *parent = wb_ts_subtree_pool_alloc_node(self->subtree_pool, count);
+    slice.subtrees.contents = (Subtree *)parent - count;
+    slice.in_parent = true;
+  } else {
+    array_reserve(&slice.subtrees, count);
+  }
+  slice.subtrees.size = count;
+  return slice;
+}
+
 StackSliceArray wb_ts_stack_pop_count(Stack *self, StackVersion version, uint32_t count) {
-  if (stack__pop_count_on_single_path(self, version, count)) return self->slices;
+  if (stack__pop_count_on_single_path(self, version, count, false)) return self->slices;
   return stack__iter(self, version, pop_count_callback, &count, (int)count, 0, NULL, NULL);
 }
 
@@ -1207,7 +1221,8 @@ StackSliceArray wb_ts_stack_pop_count_for_reduce(
   StackReductionStatus *reduction_status
 ) {
   // On a single path, compacting ambiguous extras has only one candidate to select, so the result is the same.
-  return (!reduction_status || !reduction_status->accept) && stack__pop_count_on_single_path(self, version, count)
+  return !reduction_status->accept &&
+    stack__pop_count_on_single_path(self, version, count, !reduction_status->build_error)
     ? self->slices
     : stack__iter(self, version, pop_count_callback, &count, (int)count, max_reductions, reduction_status, NULL);
 }
