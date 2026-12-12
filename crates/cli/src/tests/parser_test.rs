@@ -9501,7 +9501,7 @@ fn selected_input_preserves_original_node_locations() {
 
     let mut parser = Parser::new();
     parser.set_language(&get_language("json")).unwrap();
-    let source = "[1,\r\n🦀\u{85}discarded\u{2028}\r\n非表示42]";
+    let source = "[1,\r\n🦀\u{85}discarded\r\u{2028}\r\n非表示42]";
     let end = source.find("42").unwrap();
     let view = SourceView::selected(source, std::iter::once(5..end).collect()).unwrap();
     let tree = parser.parse(&view).unwrap();
@@ -9510,6 +9510,8 @@ fn selected_input_preserves_original_node_locations() {
     let number = root.named_descendant_for_byte_range(end, end + 2).unwrap();
     assert_eq!(number.kind(), "number");
     assert_eq!(number.start_position(), Point::new(2, "非表示".len()));
+    let lines = view.line_index();
+    assert_eq!(lines.point(number.start_byte()), Some(Point::new(5, 9)));
     assert_eq!(&view.source()[number.byte_range()], "42");
     assert_eq!(&view.source()[root.byte_range()], source);
     assert!(SourceView::selected(source, std::iter::once(6..end).collect()).is_err());

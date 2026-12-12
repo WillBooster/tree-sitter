@@ -1,5 +1,7 @@
 use core::ops::Range;
 
+use super::Point;
+
 #[cfg(not(feature = "std"))]
 use super::{String, Vec};
 
@@ -61,6 +63,26 @@ impl<'a> SourceView<'a> {
         self.source
     }
 
+    /// Index physical lines in the original file, counting CRLF as one break
+    /// and lone CR, LF, NEL, LS and PS as one each. Parser points count LF only.
+    #[must_use]
+    pub fn line_index(&self) -> LineIndex {
+        let mut starts = Vec::from([0]);
+        for (offset, c) in self.source.char_indices() {
+            match c {
+                '\r' if self.source.as_bytes().get(offset + 1) == Some(&b'\n') => (),
+                '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}' => {
+                    starts.push(offset + c.len_utf8())
+                }
+                _ => (),
+            }
+        }
+        LineIndex {
+            starts,
+            end: self.source.len(),
+        }
+    }
+
     /// Text seen by the parser.
     #[must_use]
     pub fn code(&self) -> &str {
@@ -77,5 +99,31 @@ impl<'a> SourceView<'a> {
 impl AsRef<[u8]> for SourceView<'_> {
     fn as_ref(&self) -> &[u8] {
         self.code().as_bytes()
+    }
+}
+
+/// Original line starts for repeated position lookups in a [`SourceView`].
+#[derive(Debug)]
+pub struct LineIndex {
+    starts: Vec<usize>,
+    end: usize,
+}
+
+impl LineIndex {
+    /// Map any byte through EOF to its zero-based physical row and byte column.
+    /// A terminator belongs to the preceding line.
+    #[must_use]
+    pub fn point(&self, byte: usize) -> Option<Point> {
+        if byte > self.end {
+            return None;
+        }
+        let row = self.starts.partition_point(|&start| start <= byte) - 1;
+        Some(Point::new(row, byte - self.starts[row]))
+    }
+
+    /// Byte offsets, including zero and the start of any final empty line.
+    #[must_use]
+    pub fn starts(&self) -> &[usize] {
+        &self.starts
     }
 }
