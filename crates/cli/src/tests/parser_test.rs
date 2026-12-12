@@ -9494,3 +9494,26 @@ fn test_unterminated_tainted_delimited_tokens_linear_recovery() {
     assert_eq!(ranged_tree.root_node().end_byte(), ranged.len());
     assert_tree_navigation_consistent(ranged_tree.root_node());
 }
+
+#[test]
+fn selected_input_preserves_original_node_locations() {
+    use tree_sitter::SourceView;
+
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("json")).unwrap();
+    let source = "[1,\r\n🦀 discarded\r\n非表示42]";
+    let end = source.find("42").unwrap();
+    let view = SourceView::selected(source, std::iter::once(5..end).collect()).unwrap();
+    let tree = parser.parse(&view).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error());
+    let number = root.named_descendant_for_byte_range(end, end + 2).unwrap();
+    assert_eq!(number.kind(), "number");
+    assert_eq!(number.start_position(), Point::new(2, "非表示".len()));
+    assert_eq!(&view.source()[number.byte_range()], "42");
+    assert_eq!(&view.source()[root.byte_range()], source);
+    assert!(SourceView::selected(source, std::iter::once(6..end).collect()).is_err());
+    assert_eq!(SourceView::written(source).excluded(), None);
+    let selected = SourceView::selected(source, vec![]).unwrap();
+    assert_eq!(selected.excluded(), Some([].as_slice()));
+}

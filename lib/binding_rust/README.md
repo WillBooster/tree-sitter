@@ -147,6 +147,19 @@ assert_eq!(
 
 [tree-sitter]: https://github.com/tree-sitter/tree-sitter
 
+## Parsing a build configuration
+
+Use `SourceView::written(source)` for an unspecified build. A language binding can
+evaluate directives and pass the byte ranges to hide to
+`SourceView::selected(source, excluded)`. An empty list still denotes a selected
+build. Pass `&view` to `parser.parse` and use `&view.source()[node.byte_range()]`
+to read a node in the original file, including any disabled text it spans.
+
+The parser sees spaces in place of hidden bytes and retains line endings.
+Use `view.excluded()` to locate the hidden regions before formatting. A range
+inside a masked multibyte character can split an original UTF-8 character.
+Use `str::get` for arbitrary offsets and validate edits across affected builds.
+
 ## Features
 
 - **std** - This feature is enabled by default and allows `tree-sitter` to use the standard library.

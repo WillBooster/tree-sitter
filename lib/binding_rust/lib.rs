@@ -5,6 +5,9 @@
 
 pub mod ffi;
 mod sexp;
+mod source_view;
+
+pub use source_view::SourceView;
 
 #[doc(hidden)]
 pub use sexp::format_sexp;
