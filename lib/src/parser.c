@@ -2089,11 +2089,15 @@ static bool ts_parser__process_candidate_recovery_actions(
   return has_shift_action;
 }
 
-// code-gauge-allow functionNcss -- tracks reduction and stack version changes within the same search
+static bool ts_parser__collect_recovery_actions(TSParser *self, TSStateId state, TSSymbol lookahead_symbol);
+
+// code-gauge-allow functionNcss -- Keep version selection and chain resets together so each retry has one owner.
+// code-gauge-allow functionCognitiveComplexity -- Merging, shifting and retrying all mutate the same stack version indices.
 static bool ts_parser__do_all_potential_reductions(
   TSParser *self,
   StackVersion starting_version,
-  TSSymbol lookahead_symbol
+  TSSymbol lookahead_symbol,
+  unsigned chain_limit
 ) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
 
@@ -2117,35 +2121,7 @@ static bool ts_parser__do_all_potential_reductions(
     }
 
     TSStateId state = wb_ts_stack_state(self->stack, version);
-    bool has_shift_action = false;
-    array_clear(&self->reduce_actions);
-
-    if (lookahead_symbol != 0) {
-      TableEntry entry;
-      ts_table_cache_entry(self->table_cache, self->language, state, lookahead_symbol, &entry);
-      has_shift_action = ts_parser__process_candidate_recovery_actions(self, entry.actions, entry.action_count);
-    } else {
-      LookaheadIterator iter = ts_language_lookaheads(self->language, state);
-      while (ts_lookahead_iterator__next(&iter)) {
-        // only terminal tokens are valid lookaheads for reduction decisions
-        if (iter.symbol == ts_builtin_sym_end || iter.symbol >= self->language->token_count) continue;
-        if (ts_parser__process_candidate_recovery_actions(self, iter.actions, iter.action_count))
-          has_shift_action = true;
-      }
-
-      // The iterator's visiting order depends on how the table encodes the state's row. Reductions are
-      // applied sequentially and the last reduction version survives, so sort them into an order that
-      // does not depend on the encoding.
-      for (uint32_t j = 1; j < self->reduce_actions.size; j++) {
-        ReduceAction key = self->reduce_actions.contents[j];
-        int32_t k = (int32_t)j - 1;
-        while (k >= 0 && ts_reduce_action_precedes(key, self->reduce_actions.contents[k])) {
-          self->reduce_actions.contents[k + 1] = self->reduce_actions.contents[k];
-          k--;
-        }
-        self->reduce_actions.contents[k + 1] = key;
-      }
-    }
+    bool has_shift_action = ts_parser__collect_recovery_actions(self, state, lookahead_symbol);
 
     StackVersion reduction_version = STACK_VERSION_NONE;
     for (uint32_t j = 0; j < self->reduce_actions.size; j++) {
@@ -2160,7 +2136,7 @@ static bool ts_parser__do_all_potential_reductions(
 
     if (has_shift_action) {
       can_shift_lookahead_symbol = true;
-    } else if (reduction_version != STACK_VERSION_NONE && chained_reduction_count < MAX_CHAINED_REDUCTION_COUNT) {
+    } else if (reduction_version != STACK_VERSION_NONE && chained_reduction_count < chain_limit) {
       wb_ts_stack_renumber_version(self->stack, reduction_version, version);
       chained_reduction_count++;
       continue;
@@ -2177,6 +2153,37 @@ static bool ts_parser__do_all_potential_reductions(
   }
 
   return can_shift_lookahead_symbol;
+}
+
+static bool ts_parser__collect_recovery_actions(TSParser *self, TSStateId state, TSSymbol lookahead_symbol) {
+  array_clear(&self->reduce_actions);
+  if (lookahead_symbol != 0) {
+    TableEntry entry;
+    ts_table_cache_entry(self->table_cache, self->language, state, lookahead_symbol, &entry);
+    return ts_parser__process_candidate_recovery_actions(self, entry.actions, entry.action_count);
+  }
+
+  bool has_shift_action = false;
+  LookaheadIterator iter = ts_language_lookaheads(self->language, state);
+  while (ts_lookahead_iterator__next(&iter)) {
+    if (iter.symbol == ts_builtin_sym_end || iter.symbol >= self->language->token_count) continue;
+    if (ts_parser__process_candidate_recovery_actions(self, iter.actions, iter.action_count))
+      has_shift_action = true;
+  }
+
+  // The iterator's visiting order depends on how the table encodes the state's row. Reductions are
+  // applied sequentially and the last reduction version survives, so sort them into an order that
+  // does not depend on the encoding.
+  for (uint32_t j = 1; j < self->reduce_actions.size; j++) {
+    ReduceAction key = self->reduce_actions.contents[j];
+    int32_t k = (int32_t)j - 1;
+    while (k >= 0 && ts_reduce_action_precedes(key, self->reduce_actions.contents[k])) {
+      self->reduce_actions.contents[k + 1] = self->reduce_actions.contents[k];
+      k--;
+    }
+    self->reduce_actions.contents[k + 1] = key;
+  }
+  return has_shift_action;
 }
 
 static void ts_parser__prepend_popped_error(
@@ -2517,6 +2524,8 @@ static bool ts_parser__state_finishes_root(TSParser *self, TSStateId state) {
 
 static TSSymbol ts_parser__sole_missing_token(TSParser *self, TSStateId state);
 
+static unsigned ts_parser__insertion_chain_limit(TSParser *self, StackVersion version);
+
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2546,7 +2555,7 @@ static void ts_parser__handle_error(
   // Perform any reductions that can happen in this state, regardless of the lookahead. After
   // skipping one or more invalid tokens, the parser might find a token that would have allowed
   // a reduction to take place.
-  ts_parser__do_all_potential_reductions(self, version, 0);
+  ts_parser__do_all_potential_reductions(self, version, 0, MAX_CHAINED_REDUCTION_COUNT);
   uint32_t version_count = wb_ts_stack_version_count(self->stack);
   Length position = wb_ts_stack_position(self->stack, version);
 
@@ -2654,7 +2663,7 @@ static bool ts_parser__insert_missing_token(
 
     if (ts_parser__do_all_potential_reductions(
       self, version_with_missing_tree,
-      ts_subtree_symbol(lookahead)
+      ts_subtree_symbol(lookahead), ts_parser__insertion_chain_limit(self, version)
     )) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
@@ -2671,6 +2680,15 @@ static bool ts_parser__insert_missing_token(
     }
   }
   return false;
+}
+
+static unsigned ts_parser__insertion_chain_limit(TSParser *self, StackVersion version) {
+  // Failed insertions can unwind the same nested prefix at every error. Keep the full
+  // search for the first error, then limit retries to recent progress plus the recovery window.
+  if (!wb_ts_stack_error_cost(self->stack, version)) return MAX_CHAINED_REDUCTION_COUNT;
+  unsigned progress = wb_ts_stack_node_count_since_error(self->stack, version);
+  if (progress >= MAX_CHAINED_REDUCTION_COUNT - MAX_SUMMARY_DEPTH) return MAX_CHAINED_REDUCTION_COUNT;
+  return MAX_SUMMARY_DEPTH + progress;
 }
 
 static TSSymbol ts_parser__sole_missing_token(TSParser *self, TSStateId state) {
@@ -2834,7 +2852,7 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   // Complete pending reductions before condensation compares bindings and recovery costs.
   StackVersion first_sibling = wb_ts_stack_version_count(self->stack);
   TSStateId initial_state = wb_ts_stack_state(self->stack, version);
-  ts_parser__do_all_potential_reductions(self, version, 0);
+  ts_parser__do_all_potential_reductions(self, version, 0, MAX_CHAINED_REDUCTION_COUNT);
   if (!guarded_peer) return;
   for (StackVersion i = first_sibling; i < wb_ts_stack_version_count(self->stack); i++) {
     if (!wb_ts_stack_unconfirmed_recovery(self->stack, i)) {
