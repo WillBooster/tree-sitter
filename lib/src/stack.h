@@ -17,6 +17,7 @@ typedef unsigned StackVersion;
 typedef struct {
   SubtreeArray subtrees;
   StackVersion version;
+  bool in_parent;
 } StackSlice;
 typedef Array(StackSlice) StackSliceArray;
 
@@ -87,6 +88,7 @@ typedef struct {
   void *payload;
   bool has_multiple_paths;
   bool was_truncated;
+  bool build_error;
 } StackReductionStatus;
 
 StackSliceArray wb_ts_stack_pop_count_for_reduce(
