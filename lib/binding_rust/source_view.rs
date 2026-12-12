@@ -10,13 +10,8 @@ use super::{String, Vec};
 #[derive(Debug)]
 pub struct SourceView<'a> {
     source: &'a str,
-    selection: Option<Selection>,
-}
-
-#[derive(Debug)]
-struct Selection {
-    code: String,
-    excluded: Vec<Range<usize>>,
+    masked: Option<String>,
+    excluded: Option<Vec<Range<usize>>>,
 }
 
 impl<'a> SourceView<'a> {
@@ -25,7 +20,8 @@ impl<'a> SourceView<'a> {
     pub const fn written(source: &'a str) -> Self {
         Self {
             source,
-            selection: None,
+            masked: None,
+            excluded: None,
         }
     }
 
@@ -36,6 +32,15 @@ impl<'a> SourceView<'a> {
     /// Returns the zero-based index of the first empty, overlapping, out-of-order
     /// or invalid UTF-8 range. An empty list is an explicit selection.
     pub fn selected(source: &'a str, excluded: Vec<Range<usize>>) -> Result<Self, usize> {
+        let mut view = Self::written(source);
+        if !excluded.is_empty() {
+            view.masked = Some(Self::mask(source, &excluded)?);
+        }
+        view.excluded = Some(excluded);
+        Ok(view)
+    }
+
+    fn mask(source: &str, excluded: &[Range<usize>]) -> Result<String, usize> {
         let mut code = String::with_capacity(source.len());
         for (index, range) in excluded.iter().enumerate() {
             let hidden = source.get(range.clone()).ok_or(index)?;
@@ -51,10 +56,7 @@ impl<'a> SourceView<'a> {
             }
         }
         code.push_str(&source[code.len()..]);
-        Ok(Self {
-            source,
-            selection: Some(Selection { code, excluded }),
-        })
+        Ok(code)
     }
 
     /// Original source, including all directives and branches.
@@ -66,13 +68,13 @@ impl<'a> SourceView<'a> {
     /// Text seen by the parser.
     #[must_use]
     pub fn code(&self) -> &str {
-        self.selection.as_ref().map_or(self.source, |s| &s.code)
+        self.masked.as_deref().unwrap_or(self.source)
     }
 
     /// The selected configuration's hidden ranges, or `None` for written source.
     #[must_use]
     pub fn excluded(&self) -> Option<&[Range<usize>]> {
-        self.selection.as_ref().map(|s| s.excluded.as_slice())
+        self.excluded.as_deref()
     }
 }
 
