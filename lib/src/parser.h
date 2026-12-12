@@ -75,6 +75,7 @@ typedef struct {
 struct TSLexer {
   int32_t lookahead;
   TSSymbol result_symbol;
+  bool is_recovering;
   void (*advance)(TSLexer *, bool);
   void (*mark_end)(TSLexer *);
   uint32_t (*get_column)(TSLexer *);

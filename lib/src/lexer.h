@@ -101,6 +101,7 @@ typedef struct {
   uint16_t external_lex_state;
   TSStateId extra_probe_caller;
   TSSymbol result_symbol;
+  bool is_recovering;
   bool found_token;
   bool valid;
 } TSLexExtScanCache;

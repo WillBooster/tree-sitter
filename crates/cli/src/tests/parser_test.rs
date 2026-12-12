@@ -2879,6 +2879,57 @@ fn test_shared_extra_with_immediate_alternative() {
 }
 
 #[test]
+fn test_external_scanner_recovery_mode() {
+    let grammar = serde_json::json!({
+        "name": "scanner_recovery",
+        "externals": [{"type": "SYMBOL", "name": "word"}],
+        "rules": {"document": {"type": "SEQ", "members": [
+            {"type": "CHOICE", "members": [
+                {"type": "STRING", "value": "!"},
+                {"type": "SYMBOL", "name": "word"}
+            ]},
+            {"type": "SYMBOL", "name": "word"}
+        ]}}
+    });
+    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("scanner.c"),
+        r#"
+#include "tree_sitter/parser.h"
+void *tree_sitter_scanner_recovery_external_scanner_create(void) { return NULL; }
+void tree_sitter_scanner_recovery_external_scanner_destroy(void *payload) {}
+unsigned tree_sitter_scanner_recovery_external_scanner_serialize(void *payload, char *buffer) { return 0; }
+void tree_sitter_scanner_recovery_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {}
+bool tree_sitter_scanner_recovery_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
+  if (lexer->lookahead != (lexer->is_recovering ? 'x' : 'y')) return false;
+  lexer->advance(lexer, false);
+  lexer->result_symbol = 0;
+  return true;
+}
+"#,
+    )
+    .unwrap();
+    for mut parser in parsers_for_languages([
+        get_test_language(&name, &code, Some(directory.path())),
+        #[cfg(feature = "wasm")]
+        super::helpers::fixtures::get_test_language_wasm_with_scanner(
+            &name,
+            &code,
+            Some(directory.path()),
+        ),
+    ]) {
+        let recovered = parser.parse("x").unwrap();
+        assert!(recovered.root_node().has_error());
+        let word = recovered.root_node().named_child(0).unwrap();
+        assert_eq!(word.kind(), "word");
+        assert_eq!(word.byte_range(), 0..1);
+        let normal = parser.parse("!y").unwrap();
+        assert!(!normal.root_node().has_error());
+    }
+}
+
+#[test]
 fn test_external_extra_updates_scanner_state() {
     let grammar = serde_json::json!({
         "name": "external_extra_updates_state",
