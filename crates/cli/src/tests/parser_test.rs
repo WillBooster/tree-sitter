@@ -2879,6 +2879,113 @@ fn test_shared_extra_with_immediate_alternative() {
 }
 
 #[test]
+fn test_external_block_comment_recovery() {
+    let grammar = serde_json::json!({
+        "name": "comment_recovery",
+        "extras": [{"type": "PATTERN", "value": "\\s"}],
+        "externals": [{"type": "SYMBOL", "name": "comment"}],
+        "rules": {
+            "document": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+                {"type": "SYMBOL", "name": "statement"},
+                {"type": "SYMBOL", "name": "comment"}
+            ]}},
+            "statement": {"type": "SEQ", "members": [
+                {"type": "STRING", "value": "int"},
+                {"type": "PATTERN", "value": "[a-z]+"},
+                {"type": "STRING", "value": ";"}
+            ]}
+        }
+    });
+    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("scanner.c"),
+        r#"
+#include "tree_sitter/parser.h"
+void *tree_sitter_comment_recovery_external_scanner_create(void) { return NULL; }
+void tree_sitter_comment_recovery_external_scanner_destroy(void *p) {}
+unsigned tree_sitter_comment_recovery_external_scanner_serialize(void *p, char *b) { return 0; }
+void tree_sitter_comment_recovery_external_scanner_deserialize(void *p, const char *b, unsigned n) {}
+bool tree_sitter_comment_recovery_external_scanner_scan(void *p, TSLexer *lexer, const bool *valid) {
+  while (lexer->lookahead == ' ') lexer->advance(lexer, true);
+  if (!valid[0] || lexer->lookahead != '/') return false;
+  lexer->advance(lexer, false);
+  if (lexer->lookahead != '*') return false;
+  lexer->advance(lexer, false);
+  bool doc = lexer->lookahead == '*';
+  uint32_t stops = TSCommentStopLF | (doc ? TSCommentStopCR | TSCommentStopLS : 0);
+  TSBlockCommentResult result = lexer->scan_block_comment(lexer, stops);
+  lexer->result_symbol = 0;
+  return result == TSBlockCommentClosed || (doc && result == TSBlockCommentRecovered);
+}
+"#,
+    )
+    .unwrap();
+    for mut parser in parsers_for_languages([
+        get_test_language(&name, &code, Some(directory.path())),
+        #[cfg(feature = "wasm")]
+        super::helpers::fixtures::get_test_language_wasm_with_scanner(
+            &name,
+            &code,
+            Some(directory.path()),
+        ),
+    ]) {
+        let mut previous_reads = 0;
+        for count in [512, 1024, 2048] {
+            let input = format!("{}\nint kept;", "/* \r".repeat(count));
+            let mut reads = 0;
+            let tree = parser
+                .parse_with_options(
+                    &mut |offset, _| {
+                        reads += 1;
+                        &input.as_bytes()[offset..(offset + 64).min(input.len())]
+                    },
+                    None,
+                )
+                .unwrap();
+            assert!(tree.root_node().has_error());
+            if previous_reads > 0 {
+                assert!(
+                    reads < 3 * previous_reads,
+                    "{count} openers took {reads} reads"
+                );
+            }
+            previous_reads = reads;
+        }
+        for log in [false, true] {
+            if log {
+                parser.set_logger(Some(Box::new(|_, _| {})));
+            }
+            for separator in ['\r', '\u{2028}'] {
+                let input = format!(
+                    "/*{:300}int first; /**{:32}{separator}int second;{separator}int third;\nint fourth;",
+                    "", ""
+                );
+                let tree = parser.parse(&input).unwrap();
+                let root = tree.root_node();
+                assert!(root.has_error());
+                let statements = root
+                    .named_children(&mut root.walk())
+                    .filter(|node| node.kind() == "statement")
+                    .map(|node| &input[node.byte_range()])
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    statements,
+                    ["int first;", "int second;", "int third;", "int fourth;"],
+                    "{}",
+                    root.to_sexp()
+                );
+            }
+            let tree = parser.parse("/**bad\nint kept;").unwrap();
+            let root = tree.root_node();
+            assert!(root.has_error());
+            assert_eq!(root.named_child(0).unwrap().byte_range(), 0..6);
+            assert_first_named_token(&mut parser, "/**\n***/int kept;", "comment", 0..8);
+        }
+    }
+}
+
+#[test]
 fn test_external_extra_updates_scanner_state() {
     let grammar = serde_json::json!({
         "name": "external_extra_updates_state",

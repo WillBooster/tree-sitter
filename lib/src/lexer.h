@@ -102,8 +102,22 @@ typedef struct {
   TSStateId extra_probe_caller;
   TSSymbol result_symbol;
   bool found_token;
+  bool error_mode;
+  bool recovered_comment;
   bool valid;
 } TSLexExtScanCache;
+
+typedef struct {
+  uint32_t start;
+  uint32_t stops;
+  Length end;
+} TSCommentBoundary;
+
+typedef struct {
+  uint32_t start;
+  Length eof;
+  Array(TSCommentBoundary) boundaries;
+} TSUnterminatedComments;
 
 typedef Array(char) IdentifierBytes;
 
@@ -150,6 +164,10 @@ typedef struct {
   ColumnCheckpoint query_display_column_checkpoint;
   TSLexDeadEndCache *dead_ends;
   TSLexExtEofGuard ext_eof_guard;
+  TSUnterminatedComments comments;
+  bool external_error_mode;
+  bool scanned_comment;
+  bool recovered_comment;
   TSLexExtScanCache ext_scan_cache[2];
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
@@ -163,6 +181,7 @@ void wb_ts_lexer_delete(Lexer *self);
 void wb_ts_lexer_clear_cache(Lexer *self);
 void wb_ts_lexer_clear_dead_ends(Lexer *self);
 void wb_ts_lexer_goto_dead_end(Lexer *self, Length position);
+TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *, uint32_t);
 void wb_ts_lexer_arm_ext_eof_guard(Lexer *self);
 void wb_ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length start_pos);
 void wb_ts_lexer_set_input(Lexer *self, TSInput input);
@@ -222,7 +241,10 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
   }
 }
 
-static inline void ts_lexer_begin_external_scan(Lexer *self) {
+static inline void ts_lexer_begin_external_scan(Lexer *self, bool error_mode) {
+  self->external_error_mode = error_mode;
+  self->scanned_comment = false;
+  self->recovered_comment = false;
   if (TS_UNLIKELY(self->ext_eof_guard.active)) {
     wb_ts_lexer_arm_ext_eof_guard(self);
   }
@@ -233,6 +255,7 @@ static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, boo
     self->data.advance = self->saved_advance;
     self->saved_advance = NULL;
   } else if (TS_UNLIKELY(
+    !self->scanned_comment &&
     !self->ext_eof_guard.checked &&
     self->current_included_range_index == self->included_range_count &&
     self->current_position.bytes > start_pos.bytes &&

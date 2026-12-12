@@ -193,6 +193,7 @@ typedef struct {
   int32_t get_mark_end_checkpoint;
   int32_t peek_units;
   int32_t advance_units;
+  int32_t scan_block_comment;
 } LexerInWasmMemory;
 
 // Linear memory layout:
@@ -356,6 +357,21 @@ static wasm_trap_t *callback__lexer_advance(
   lexer->advance(lexer, skip);
 
   uint8_t *memory = wasmtime_memory_data(context, &store->memory);
+  memcpy(&memory[store->lexer_address], &lexer->lookahead, sizeof(lexer->lookahead));
+  return NULL;
+}
+
+static wasm_trap_t *callback__lexer_scan_block_comment(
+  void *env,
+  wasmtime_caller_t *caller,
+  wasmtime_val_raw_t *args,
+  size_t length
+) {
+  ts_assert(length == 2);
+  TSWasmStore *store = env;
+  TSLexer *lexer = store->current_lexer;
+  args[0].i32 = (int32_t)lexer->scan_block_comment(lexer, (uint32_t)args[1].i32);
+  uint8_t *memory = wasmtime_memory_data(wasmtime_caller_context(caller), &store->memory);
   memcpy(&memory[store->lexer_address], &lexer->lookahead, sizeof(lexer->lookahead));
   return NULL;
 }
@@ -583,7 +599,7 @@ static bool wasm_memory__language(const WasmMemory *memory, int32_t address, Lan
     return false;
   }
   size_t size =
-    abi == TS_NAME_ROLES_ABI ? sizeof(*result) : offsetof(LanguageInWasmMemory, name_role_word_count);
+    abi >= TS_NAME_ROLES_ABI ? sizeof(*result) : offsetof(LanguageInWasmMemory, name_role_word_count);
   return wasm_memory__read(memory, address, result, size);
 }
 
@@ -934,6 +950,11 @@ TSWasmStore *wb_ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error)
       &lexer.advance_units,
       callback__noop,
       wasm_functype_new_4_0(wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32())
+    },
+    {
+      &lexer.scan_block_comment,
+      callback__lexer_scan_block_comment,
+      wasm_functype_new_2_1(wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32())
     },
     {
       &lexer.get_display_column,
@@ -1623,7 +1644,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     goto invalid_language_memory;
   }
 
-  if (abi_version == TS_NAME_ROLES_ABI &&
+  if (abi_version >= TS_NAME_ROLES_ABI &&
       (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS))) {
     goto invalid_language_memory;
   }
@@ -1939,7 +1960,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     if (!valid_wasm_memory) goto invalid_language_memory;
   }
 
-  if (language->abi_version == TS_NAME_ROLES_ABI) {
+  if (ts_language_has_name_roles(language)) {
     if (!wasm_language.name_role_word_count || wasm_language.name_role_word_count > 2 * (wasm_language.symbol_count + wasm_language.alias_count) + 2 * UINT16_MAX + 1) {
       goto invalid_language_memory;
     }

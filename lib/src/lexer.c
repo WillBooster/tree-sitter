@@ -817,6 +817,7 @@ void wb_ts_lexer_init(Lexer *self) {
       .get_mark_end_checkpoint = ts_lexer__get_mark_end_checkpoint,
       .peek_units = ts_lexer__peek_units,
       .advance_units = ts_lexer__advance_units,
+      .scan_block_comment = wb_ts_lexer_scan_block_comment,
       .is_at_included_range_start = ts_lexer__is_at_included_range_start,
       .eof = ts_lexer__eof,
       .log = ts_lexer__log,

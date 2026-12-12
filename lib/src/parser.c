@@ -567,6 +567,7 @@ static bool ts_parser__can_reuse_cached_token(
   bool is_immediate = wb_ts_language_symbol_metadata(self->language, leaf_symbol).immediate;
   bool after_extra = wb_ts_stack_after_extra(self->stack, version);
   if (after_extra != leaf_after_extra) return false;
+  if ((cached.parse_state == ERROR_STATE) != (state == ERROR_STATE)) return false;
   if (after_extra && is_immediate) {
     return false;
   }
@@ -784,6 +785,7 @@ static inline bool ts_parser__ext_scan_cache_matches(
   if (
     !c->valid ||
     c->start_byte != start_byte ||
+    c->error_mode != st->error_mode ||
     c->external_lex_state != st->lex_mode.external_lex_state ||
     c->scanner_state_id != st->external_scanner_state_id
   ) return false;
@@ -813,6 +815,7 @@ TS_SPEED_INLINE bool ts_parser__reuse_ext_scan_cache(
     self->lexer.token_start_position = c->token_start;
     self->lexer.token_end_position = c->token_end;
     self->lexer.data.result_symbol = c->result_symbol;
+    self->lexer.recovered_comment = c->recovered_comment;
     self->lexer.token_has_decode_error = false;
     st->new_scanner_state_id = c->new_scanner_state_id;
     st->external_scanner_state_changed = c->new_scanner_state_id != st->external_scanner_state_id;
@@ -853,7 +856,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
     &self->scanner_states, st->external_scanner_state_id, &previous_len
   );
   ts_parser__external_scanner_deserialize(self, previous_state, previous_len);
-  ts_lexer_begin_external_scan(&self->lexer);
+  ts_lexer_begin_external_scan(&self->lexer, st->error_mode);
   bool found = ts_parser__external_scanner_scan(self, st->lex_mode.external_lex_state);
   ts_lexer_end_external_scan(&self->lexer, current_position, found);
   if (self->has_scanner_error || self->exceeded_max_operations) return -1;
@@ -872,6 +875,8 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
       .token_start = self->lexer.token_start_position,
       .token_end = self->lexer.token_end_position,
       .start_byte = current_position.bytes,
+      .error_mode = st->error_mode,
+      .recovered_comment = self->lexer.recovered_comment,
       .scanner_state_id = st->external_scanner_state_id,
       .new_scanner_state_id = found ? st->new_scanner_state_id : 0,
       .external_lex_state = st->lex_mode.external_lex_state,
@@ -1025,7 +1030,9 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   Length size = length_sub(self->lexer.token_end_position, self->lexer.token_start_position);
 
   if (st->found_external_token) {
-    result_symbol = self->language->external_scanner.symbol_map[result_symbol];
+    result_symbol = self->lexer.recovered_comment
+      ? ts_builtin_sym_error
+      : self->language->external_scanner.symbol_map[result_symbol];
   } else if (
     !has_decode_error &&
     result_symbol == self->language->keyword_capture_token &&
@@ -1049,6 +1056,10 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
         st->found_external_token ? st->new_scanner_state_id : 0,
         self->language
       );
+  if (result_symbol == ts_builtin_sym_error && st->found_external_token) {
+    wb_ts_lexer_goto_dead_end(&self->lexer, self->lexer.token_start_position);
+    ts_subtree_to_mut_unsafe(result.subtree).ptr->lookahead_char = self->lexer.data.lookahead;
+  }
   result.is_keyword = is_keyword;
   result.is_keyword_exact = is_keyword_exact;
   result.has_external_scanner_state_change =
@@ -2748,6 +2759,7 @@ static TS_NOINLINE bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersio
     LexLoopState st = {
       .lex_mode = mode, .start_position = position, .external_scanner_state_id = scanner_state_id,
       .extra_probe_caller = caller,
+      .error_mode = caller == ERROR_STATE,
     };
     int external = mode.external_lex_state ? ts_parser__try_lex_external(self, version, caller, &st) : 0;
     bool found = external > 0 || (external == 0 && ts_parser__lex_internal_attempt(self, &st));
@@ -3277,7 +3289,7 @@ static bool ts_parser_has_outstanding_parse(TSParser *self) {
 static void scanner_state_table_reset(ScannerStateTable *self);
 
 static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *language) {
-  if (language && language->abi_version == TS_NAME_ROLES_ABI) {
+  if (language && ts_language_has_name_roles(language)) {
     if (!self->name_roles) {
       self->name_roles = ts_calloc(1, sizeof(NameRolesWorkspace));
       self->name_roles->ranks.seed = self->scanner_states.seed;

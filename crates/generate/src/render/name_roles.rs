@@ -249,30 +249,4 @@ impl Generator {
             }
         }
     }
-
-    pub(super) fn add_name_role_fields(&mut self) {
-        if self.name_roles.is_some() {
-            let flags = if self.track_extra_callers {
-                "TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS"
-            } else if self.wide_actions {
-                "TS_LANGUAGE_FLAG_WIDE_ACTIONS"
-            } else {
-                "0"
-            };
-            let block = if self.uses_block_table {
-                " | TS_LANGUAGE_FLAG_BLOCK_TABLE"
-            } else {
-                ""
-            };
-            add_line!(
-                self,
-                ".flags = TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS | {flags}{block},"
-            );
-            add_line!(self, ".name_roles = ts_name_roles,");
-            add_line!(
-                self,
-                ".name_role_word_count = sizeof(ts_name_roles) / sizeof(ts_name_roles[0]),"
-            );
-        }
-    }
 }
