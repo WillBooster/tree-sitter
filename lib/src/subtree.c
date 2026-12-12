@@ -426,21 +426,21 @@ unsigned wb_ts_subtree_compress(SubtreePool *pool, MutableSubtree self, unsigned
     ts_subtree_children(tree)[0] = ts_subtree_from_mut(grandchild);
     ts_subtree_children(child)[0] = ts_subtree_children(grandchild)[grandchild.ptr->child_count - 1];
     ts_subtree_children(grandchild)[grandchild.ptr->child_count - 1] = ts_subtree_from_mut(child);
-    array_push(stack, tree);
+    array_push(stack, grandchild);
     tree = grandchild;
   }
 
   unsigned rotations = stack->size - initial_stack_size;
   while (stack->size > initial_stack_size) {
-    tree = array_pop(stack);
-    MutableSubtree child = ts_subtree_to_mut_unsafe(ts_subtree_children(tree)[0]);
+    MutableSubtree child = array_pop(stack);
     MutableSubtree grandchild = ts_subtree_to_mut_unsafe(
       ts_subtree_children(child)[child.ptr->child_count - 1]
     );
     wb_ts_subtree_summarize_children(pool, grandchild, language);
     wb_ts_subtree_summarize_children(pool, child, language);
-    wb_ts_subtree_summarize_children(pool, tree, language);
   }
+  // Each inner rotation root is the next outer rotation's child.
+  if (rotations) wb_ts_subtree_summarize_children(pool, self, language);
   return rotations;
 }
 
