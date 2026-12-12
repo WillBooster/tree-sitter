@@ -63,7 +63,7 @@ void wb_ts_lexer_clear_cache(Lexer *self) {
 
 void wb_ts_lexer_clear_dead_ends(Lexer *self) {
   ts_lex_free_dead_cache(self);
-  memset(self->ext_eof_guards, 0, sizeof(self->ext_eof_guards));
+  self->ext_eof_guard = (TSLexExtEofGuard){0};
   memset(self->ext_scan_cache, 0, sizeof(self->ext_scan_cache));
 }
 

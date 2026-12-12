@@ -156,20 +156,6 @@ CFLAGS=-DTREE_SITTER_MAX_VERSION_COUNT=64 cargo build --release -p tree-sitter-c
 
 The value must be a positive C integer constant expression that leaves room for four overflow versions in an unsigned count; invalid values fail compilation. This define applies to the runtime, not generated grammar code. Published binaries and packages retain the default budget and require a runtime rebuild to change it. Raising the budget can preserve a valid interpretation of heavily ambiguous code, but increases memory use and parsing time, and does not remove other traversal limits or guarantee an error-free parse. Compare representative valid and malformed inputs before choosing a larger budget.
 
-## External scanner recovery
-
-Read `lexer->is_recovering` during an external scan to tell when the runtime is using the error lexer's token set.
-This includes a retry after ordinary lexing fails at the same position. The two scans can have identical
-`valid_symbols`. A scanner can use the flag to avoid consuming the next statement as part of a malformed token.
-The flag describes only the current scan. It does not indicate whether earlier input contained an error.
-
-When ordinary lexing fails and the retry returns a nonempty external token that the original state accepts,
-the runtime reports the span as an error. Mark the end of a malformed token before the next valid construct
-so recovery can resume there.
-
-Scanners that read this field require a runtime and generated `tree_sitter/parser.h` that support it. The field
-occupies padding before the first callback, so the language ABI number alone does not identify support.
-
 ## External scanner positions
 
 Use `TSLexerPosition` with `get_position` or `get_mark_end` when a scanner inspects absolute byte offsets, rows, or

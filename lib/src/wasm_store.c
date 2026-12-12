@@ -178,7 +178,6 @@ typedef struct {
 typedef struct {
   int32_t lookahead;
   TSSymbol result_symbol;
-  bool is_recovering;
   int32_t advance;
   int32_t mark_end;
   int32_t get_column;
@@ -2143,8 +2142,14 @@ static void ts_wasm_store__call(
   }
 }
 
-_Static_assert(offsetof(TSLexer, is_recovering) == offsetof(LexerInWasmMemory, is_recovering),
-               "Scanner inputs must have the same offsets on the host and in Wasm");
+// The data fields of TSLexer, without the function pointers.
+//
+// This portion of the struct needs to be copied in and out
+// of Wasm memory before and after calling a scan function.
+typedef struct {
+  int32_t lookahead;
+  TSSymbol result_symbol;
+} TSLexerDataPrefix;
 
 uint32_t wb_ts_wasm_store_call_scanner_create(TSWasmStore *self) {
   wasmtime_val_raw_t args[1] = {{.i32 = 0}};
@@ -2171,7 +2176,7 @@ bool wb_ts_wasm_store_call_scanner_scan(
   memcpy(
     &memory_data[self->lexer_address],
     self->current_lexer,
-    offsetof(LexerInWasmMemory, advance)
+    sizeof(TSLexerDataPrefix)
   );
 
   uint32_t valid_tokens_address =
@@ -2188,7 +2193,7 @@ bool wb_ts_wasm_store_call_scanner_scan(
   memcpy(
     self->current_lexer,
     &memory_data[self->lexer_address],
-    offsetof(LexerInWasmMemory, is_recovering)
+    sizeof(TSLexerDataPrefix)
   );
   return args[0].i32;
 }

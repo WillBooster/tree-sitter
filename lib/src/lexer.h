@@ -83,14 +83,13 @@ typedef struct {
 } TSLexTableView;
 
 typedef struct {
-  Length limit;
+  Length eof_pos;
   Length last_nl;
   Length last_cr;
   uint32_t min_safe_byte;
   uint8_t probes;
   bool checked;
   bool active;
-  bool ends_before_eof;
 } TSLexExtEofGuard;
 
 typedef struct {
@@ -102,7 +101,6 @@ typedef struct {
   uint16_t external_lex_state;
   TSStateId extra_probe_caller;
   TSSymbol result_symbol;
-  bool is_recovering;
   bool found_token;
   bool valid;
 } TSLexExtScanCache;
@@ -151,7 +149,7 @@ typedef struct {
   ColumnCheckpoint query_column_checkpoint;
   ColumnCheckpoint query_display_column_checkpoint;
   TSLexDeadEndCache *dead_ends;
-  TSLexExtEofGuard ext_eof_guards[2];
+  TSLexExtEofGuard ext_eof_guard;
   TSLexExtScanCache ext_scan_cache[2];
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
@@ -223,19 +221,10 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
   }
 }
 
-static inline TSLexExtEofGuard *ts_lexer_ext_eof_guard(Lexer *self) {
-  return &self->ext_eof_guards[self->data.is_recovering];
-}
-
-static inline void ts_lexer_begin_external_scan(Lexer *self, bool is_recovering) {
-  self->data.is_recovering = is_recovering;
-  if (TS_UNLIKELY(ts_lexer_ext_eof_guard(self)->active)) {
+static inline void ts_lexer_begin_external_scan(Lexer *self) {
+  if (TS_UNLIKELY(self->ext_eof_guard.active)) {
     wb_ts_lexer_arm_ext_eof_guard(self);
   }
-}
-
-static inline bool ts_lex_is_ext_line_break(int32_t c) {
-  return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029;
 }
 
 static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, bool found_token) {
@@ -243,9 +232,8 @@ static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, boo
     self->data.advance = self->saved_advance;
     self->saved_advance = NULL;
   } else if (TS_UNLIKELY(
-    !ts_lexer_ext_eof_guard(self)->checked &&
-    (self->current_included_range_index == self->included_range_count ||
-     (self->data.is_recovering && !found_token)) &&
+    !self->ext_eof_guard.checked &&
+    self->current_included_range_index == self->included_range_count &&
     self->current_position.bytes > start_pos.bytes &&
     self->current_position.bytes - start_pos.bytes > 256u &&
     (!found_token || (

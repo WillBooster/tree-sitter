@@ -573,7 +573,6 @@ static bool ts_parser__can_reuse_cached_token(
   bool is_immediate = wb_ts_language_symbol_metadata(self->language, leaf_symbol).immediate;
   bool after_extra = wb_ts_stack_after_extra(self->stack, version);
   if (after_extra != leaf_after_extra) return false;
-  if (cached.is_recovering != (state == ERROR_STATE)) return false;
   if (after_extra && is_immediate) {
     return false;
   }
@@ -659,7 +658,6 @@ TS_SPEED_INLINE bool ts_parser__resolve_keyword(
 static bool ts_parser__recovery_accepts_keyword(
   TSParser *, StackVersion, TSStateId, TSSymbol
 );
-static Subtree ts_parser__external_token(TSParser *, TSStateId, const LexLoopState *, Length, Length);
 static Subtree ts_parser__new_decode_error_token(
   SubtreePool *, TSSymbol, Length, Length, const TSLanguage *
 );
@@ -792,7 +790,6 @@ static inline bool ts_parser__ext_scan_cache_matches(
   if (
     !c->valid ||
     c->start_byte != start_byte ||
-    c->is_recovering != st->error_mode ||
     c->external_lex_state != st->lex_mode.external_lex_state ||
     c->scanner_state_id != st->external_scanner_state_id
   ) return false;
@@ -845,7 +842,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
   bool can_cache = ts_parser__can_cache_ext_scan(self);
   wb_ts_lexer_start(&self->lexer);
   ts_parser__external_scanner_deserialize(self, st->external_scanner_state_id);
-  ts_lexer_begin_external_scan(&self->lexer, st->error_mode);
+  ts_lexer_begin_external_scan(&self->lexer);
   bool found = ts_parser__external_scanner_scan(self, st->lex_mode.external_lex_state);
   ts_lexer_end_external_scan(&self->lexer, current_position, found);
   if (self->has_scanner_error || self->exceeded_max_operations) return -1;
@@ -865,7 +862,6 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
       .token_start = self->lexer.token_start_position,
       .token_end = self->lexer.token_end_position,
       .start_byte = current_position.bytes,
-      .is_recovering = st->error_mode,
       .scanner_state_id = st->external_scanner_state_id,
       .new_scanner_state_id = found ? st->new_scanner_state_id : 0,
       .external_lex_state = st->lex_mode.external_lex_state,
@@ -994,7 +990,7 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   const LexLoopState *st,
   bool from_extra_probe
 ) {
-  LookaheadToken result = {.parse_state = parse_state, .is_recovering = st->error_mode};
+  LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
     Length padding = length_sub(st->error_start_position, st->start_position);
     Length size = length_sub(st->error_end_position, st->error_start_position);
@@ -1019,21 +1015,34 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   Length size = length_sub(self->lexer.token_end_position, self->lexer.token_start_position);
 
   if (st->found_external_token) {
-    result.subtree = ts_parser__external_token(self, parse_state, st, padding, size);
-    result.has_external_scanner_state_change = st->external_scanner_state_changed;
-  } else if (has_decode_error) {
-    result.subtree = ts_parser__new_decode_error_token(&self->tree_pool, result_symbol, padding, size, self->language);
-  } else {
-    if (result_symbol != 0 && result_symbol == self->language->keyword_capture_token &&
-        !ts_parser__resolve_keyword(
-          self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact, from_extra_probe
-        )) {
+    result_symbol = self->language->external_scanner.symbol_map[result_symbol];
+  } else if (
+    !has_decode_error &&
+    result_symbol == self->language->keyword_capture_token &&
+    result_symbol != 0
+  ) {
+    if (!ts_parser__resolve_keyword(
+      self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact, from_extra_probe
+    )) {
       return NULL_LOOKAHEAD;
     }
-    result.subtree = wb_ts_subtree_new_leaf(&self->tree_pool, result_symbol, padding, size, false, 0, self->language);
-    result.is_keyword = is_keyword;
-    result.is_keyword_exact = is_keyword_exact;
   }
+
+  result.subtree = has_decode_error
+    ? ts_parser__new_decode_error_token(&self->tree_pool, result_symbol, padding, size, self->language)
+    : wb_ts_subtree_new_leaf(
+        &self->tree_pool,
+        result_symbol,
+        padding,
+        size,
+        st->found_external_token,
+        st->found_external_token ? st->new_scanner_state_id : 0,
+        self->language
+      );
+  result.is_keyword = is_keyword;
+  result.is_keyword_exact = is_keyword_exact;
+  result.has_external_scanner_state_change =
+    st->found_external_token && st->external_scanner_state_changed;
 
   LOG_LOOKAHEAD(
     SYM_NAME(ts_subtree_symbol(result.subtree)),
@@ -1102,22 +1111,6 @@ static bool ts_parser__recovery_accepts_keyword(
     }
   }
   return false;
-}
-
-static Subtree ts_parser__external_token(
-  TSParser *self, TSStateId parse_state, const LexLoopState *st, Length padding, Length size
-) {
-  TSSymbol symbol = self->language->external_scanner.symbol_map[self->lexer.data.result_symbol];
-  bool retry = st->error_mode && parse_state != ERROR_STATE && size.bytes &&
-    ts_table_cache_has_actions(self->table_cache, self->language, parse_state, symbol);
-  Subtree token = wb_ts_subtree_new_leaf(
-    &self->tree_pool, retry ? ts_builtin_sym_error : symbol, padding, size, true, st->new_scanner_state_id, self->language
-  );
-  if (retry) {
-    wb_ts_lexer_goto_dead_end(&self->lexer, self->lexer.token_start_position);
-    ts_subtree_to_mut_unsafe(token).ptr->lookahead_char = self->lexer.data.lookahead;
-  }
-  return token;
 }
 
 static Subtree ts_parser__new_decode_error_token(
@@ -2737,7 +2730,6 @@ static TS_NOINLINE bool ts_parser__extra_ends_at_eof(TSParser *self, StackVersio
     LexLoopState st = {
       .lex_mode = mode, .start_position = position, .external_scanner_state_id = scanner_state_id,
       .extra_probe_caller = caller,
-      .error_mode = caller == ERROR_STATE,
     };
     int external = mode.external_lex_state ? ts_parser__try_lex_external(self, version, caller, &st) : 0;
     bool found = external > 0 || (external == 0 && ts_parser__lex_internal_attempt(self, &st));

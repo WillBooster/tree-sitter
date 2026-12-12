@@ -107,7 +107,6 @@ typedef struct {
   uint8_t cache_kind;
   bool is_keyword;
   bool is_keyword_exact;
-  bool is_recovering;
   bool has_external_scanner_state_change;
   bool rejected_guard;
 } LookaheadToken;
