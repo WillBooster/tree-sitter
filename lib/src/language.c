@@ -91,7 +91,7 @@ const TSLanguage *wb_ts_language_copy_without_callbacks(const TSLanguage *self) 
   if (self && wb_ts_language_is_parseable(self)) {
     TSUnparseableLanguage *result = ts_calloc(1, sizeof(TSUnparseableLanguage));
     memcpy(&result->language, self,
-           self->abi_version == TS_NAME_ROLES_ABI ? sizeof(TSLanguage)
+           self->abi_version >= TS_NAME_ROLES_ABI ? sizeof(TSLanguage)
                                                   : offsetof(TSLanguage, name_role_word_count));
     result->language.lex_table = NULL;
     result->language.keyword_lex_table = NULL;
@@ -517,7 +517,7 @@ static bool ts_name_roles_check_programs(const TSLanguage *language, const uint1
 }
 
 bool wb_ts_language_name_roles_valid(const TSLanguage *language) {
-  if (language->abi_version != TS_NAME_ROLES_ABI) {
+  if (!ts_language_has_name_roles(language)) {
     return true;
   }
   if (!(language->flags & TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS) ||

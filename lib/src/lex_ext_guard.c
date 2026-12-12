@@ -279,3 +279,78 @@ static inline bool ts_lex_is_ext_prefix_char(int32_t c) {
 static inline bool ts_lex_is_ext_line_break(int32_t c) {
   return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029;
 }
+
+static TSBlockCommentResult ts_lex_scan_comment_body(Lexer *self);
+static void ts_lex_seek_comment_boundary(Lexer *self, Length start, uint32_t stops);
+static uint32_t ts_lex_comment_stop(int32_t c);
+
+TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *lexer, uint32_t recovery_stops) {
+  Lexer *self = (Lexer *)lexer;
+  ts_lex_disarm_ext_guard(self);
+  self->scanned_comment = true;
+  TSUnterminatedComments *comments = &self->comments;
+  Length start = self->current_position;
+  uint32_t opener_end = wb_ts_lexer_current_end(self).bytes;
+  if (!comments->eof.bytes || start.bytes < comments->start) {
+    TSBlockCommentResult result = ts_lex_scan_comment_body(self);
+    if (result != TSBlockCommentUnterminated || self->aborted) return result;
+    comments->start = start.bytes;
+    comments->eof = self->current_position;
+  }
+  if (!recovery_stops) {
+    wb_ts_lexer_goto_dead_end(self, comments->eof);
+  } else {
+    ts_lex_seek_comment_boundary(self, start, recovery_stops & 127u);
+  }
+  if (!self->recovered_opener_end) self->recovered_opener_end = opener_end;
+  return TSBlockCommentUnterminated;
+}
+
+static TSBlockCommentResult ts_lex_scan_comment_body(Lexer *self) {
+  bool star = false;
+  bool nul = false;
+  while (!self->data.eof(&self->data)) {
+    int32_t c = self->data.lookahead;
+    self->data.advance(&self->data, false);
+    if (star && c == '/') return nul ? TSBlockCommentClosedWithNul : TSBlockCommentClosed;
+    star = c == '*';
+    nul |= c == 0;
+  }
+  return TSBlockCommentUnterminated;
+}
+
+static void ts_lex_seek_comment_boundary(Lexer *self, Length start, uint32_t stops) {
+  TSUnterminatedComments *comments = &self->comments;
+  TSCommentBoundary *entry = NULL;
+  for (uint32_t i = 0; i < comments->boundaries.size; i++) {
+    TSCommentBoundary *candidate = &comments->boundaries.contents[i];
+    if (candidate->stops != stops) continue;
+    if (candidate->start <= start.bytes && start.bytes <= candidate->end.bytes) {
+      wb_ts_lexer_goto_dead_end(self, candidate->end);
+      return;
+    }
+    entry = candidate;
+    break;
+  }
+  wb_ts_lexer_goto_dead_end(self, start);
+  while (!self->data.eof(&self->data) && !(ts_lex_comment_stop(self->data.lookahead) & stops)) {
+    self->data.advance(&self->data, false);
+    if (self->aborted) return;
+  }
+  TSCommentBoundary boundary = {start.bytes, stops, self->current_position};
+  if (entry) *entry = boundary;
+  else array_push(&comments->boundaries, boundary);
+}
+
+static uint32_t ts_lex_comment_stop(int32_t c) {
+  switch (c) {
+    case '\n': return TSCommentStopLF;
+    case '\r': return TSCommentStopCR;
+    case '\v': return TSCommentStopVT;
+    case '\f': return TSCommentStopFF;
+    case 0x85: return TSCommentStopNEL;
+    case 0x2028: return TSCommentStopLS;
+    case 0x2029: return TSCommentStopPS;
+    default: return 0;
+  }
+}

@@ -42,14 +42,19 @@ typedef struct {
   bool extra_returns;
 } ActionLayout;
 
+static inline bool ts_language_has_name_roles(const TSLanguage *language) {
+  return language->abi_version == TS_NAME_ROLES_ABI ||
+    (language->abi_version > TS_NAME_ROLES_ABI && (language->flags & TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS));
+}
+
 static inline bool ts_language_uses_block_table(const TSLanguage *language) {
-  return language->abi_version == TS_NAME_ROLES_ABI
+  return language->abi_version >= TS_NAME_ROLES_ABI
     ? (language->flags & TS_LANGUAGE_FLAG_BLOCK_TABLE) != 0
     : language->abi_version >= TS_BLOCK_TABLE_ABI;
 }
 
 static inline uint32_t ts_language_action_abi(const TSLanguage *language) {
-  if (language->abi_version == TS_NAME_ROLES_ABI) {
+  if (language->abi_version >= TS_NAME_ROLES_ABI) {
     if (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) return TS_EXTRA_RETURN_ABI;
     return language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS ? TS_WIDE_ACTION_ABI : TS_WIDE_ACTION_ABI-1;
   }

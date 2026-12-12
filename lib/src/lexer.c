@@ -682,8 +682,7 @@ static const TSRange *ts_lexer__previous_nonempty_range(const Lexer *self) {
   return NULL;
 }
 
-static void ts_lexer__mark_end(TSLexer *_self) {
-  Lexer *self = (Lexer *)_self;
+Length wb_ts_lexer_current_end(const Lexer *self) {
   uint32_t index = self->current_included_range_index;
   const TSRange *previous = NULL;
   if (index < self->included_range_count) {
@@ -697,12 +696,13 @@ static void ts_lexer__mark_end(TSLexer *_self) {
       if (previous && self->token_start_position.bytes >= previous->end_byte) previous = NULL;
     }
   }
-  if (previous) {
-    self->token_end_position = (Length) {previous->end_byte, previous->end_point};
-    return;
-  }
-  self->token_end_position = self->current_position;
-  if (self->track_columns) {
+  return previous ? (Length) {previous->end_byte, previous->end_point} : self->current_position;
+}
+
+static void ts_lexer__mark_end(TSLexer *_self) {
+  Lexer *self = (Lexer *)_self;
+  self->token_end_position = wb_ts_lexer_current_end(self);
+  if (self->track_columns && self->token_end_position.bytes == self->current_position.bytes) {
     self->end_column_checkpoint = ts_lexer__column_checkpoint(self);
     if (ts_lexer__at_position(self, self->token_start_position)) {
       self->start_column_checkpoint = self->end_column_checkpoint;
@@ -817,6 +817,7 @@ void wb_ts_lexer_init(Lexer *self) {
       .get_mark_end_checkpoint = ts_lexer__get_mark_end_checkpoint,
       .peek_units = ts_lexer__peek_units,
       .advance_units = ts_lexer__advance_units,
+      .scan_block_comment = wb_ts_lexer_scan_block_comment,
       .is_at_included_range_start = ts_lexer__is_at_included_range_start,
       .eof = ts_lexer__eof,
       .log = ts_lexer__log,

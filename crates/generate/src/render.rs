@@ -1412,22 +1412,7 @@ impl Generator {
             }
             result => result?,
         }
-        let abi = if !extra_returns.is_empty() {
-            0x5742_0010
-        } else if self.wide_actions {
-            0x5742_000f
-        } else {
-            0x5742_000e
-        };
-        let abi = if self.name_roles.is_some() {
-            LANGUAGE_VERSION
-        } else if self.uses_block_table {
-            abi + 3
-        } else {
-            abi
-        };
-        debug_assert!(abi <= LANGUAGE_VERSION);
-        add_line!(self, "#define LANGUAGE_VERSION {abi:#x}");
+        add_line!(self, "#define LANGUAGE_VERSION {LANGUAGE_VERSION:#x}");
         Ok(())
     }
 
@@ -2559,7 +2544,7 @@ impl Generator {
 
     fn add_language_table_fields(&mut self) {
         add_line!(self, ".abi_version = LANGUAGE_VERSION,");
-        self.add_name_role_fields();
+        self.add_language_layout_fields();
         add_line!(self, ".symbol_count = SYMBOL_COUNT,");
         add_line!(self, ".alias_count = ALIAS_COUNT,");
         add_line!(self, ".token_count = TOKEN_COUNT,");
@@ -2584,6 +2569,30 @@ impl Generator {
         }
         add_line!(self, ".parse_actions = ts_parse_actions,");
         self.add_language_metadata_fields();
+    }
+
+    fn add_language_layout_fields(&mut self) {
+        let mut flags = Vec::new();
+        if self.wide_actions {
+            flags.push("TS_LANGUAGE_FLAG_WIDE_ACTIONS");
+        }
+        if self.track_extra_callers {
+            flags.push("TS_LANGUAGE_FLAG_EXTRA_RETURNS");
+        }
+        if self.uses_block_table {
+            flags.push("TS_LANGUAGE_FLAG_BLOCK_TABLE");
+        }
+        if self.name_roles.is_some() {
+            flags.push("TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS");
+            add_line!(self, ".name_roles = ts_name_roles,");
+            add_line!(
+                self,
+                ".name_role_word_count = sizeof(ts_name_roles) / sizeof(ts_name_roles[0]),"
+            );
+        }
+        if !flags.is_empty() {
+            add_line!(self, ".flags = {},", flags.join(" | "));
+        }
     }
 
     fn add_language_metadata_fields(&mut self) {

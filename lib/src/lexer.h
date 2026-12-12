@@ -102,8 +102,21 @@ typedef struct {
   TSStateId extra_probe_caller;
   TSSymbol result_symbol;
   bool found_token;
+  uint32_t recovered_opener_end;
   bool valid;
 } TSLexExtScanCache;
+
+typedef struct {
+  uint32_t start;
+  uint32_t stops;
+  Length end;
+} TSCommentBoundary;
+
+typedef struct {
+  uint32_t start;
+  Length eof;
+  Array(TSCommentBoundary) boundaries;
+} TSUnterminatedComments;
 
 typedef Array(char) IdentifierBytes;
 
@@ -150,6 +163,9 @@ typedef struct {
   ColumnCheckpoint query_display_column_checkpoint;
   TSLexDeadEndCache *dead_ends;
   TSLexExtEofGuard ext_eof_guard;
+  TSUnterminatedComments comments;
+  bool scanned_comment;
+  uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
@@ -163,6 +179,7 @@ void wb_ts_lexer_delete(Lexer *self);
 void wb_ts_lexer_clear_cache(Lexer *self);
 void wb_ts_lexer_clear_dead_ends(Lexer *self);
 void wb_ts_lexer_goto_dead_end(Lexer *self, Length position);
+TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *, uint32_t);
 void wb_ts_lexer_arm_ext_eof_guard(Lexer *self);
 void wb_ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length start_pos);
 void wb_ts_lexer_set_input(Lexer *self, TSInput input);
@@ -176,6 +193,7 @@ void wb_ts_lexer_reset(Lexer *self, Length position);
 void wb_ts_lexer_start(Lexer *self);
 void wb_ts_lexer_get_lookahead(Lexer *self);
 bool wb_ts_lexer_flush_operations(Lexer *self);
+Length wb_ts_lexer_current_end(const Lexer *self);
 void wb_ts_lexer_mark_end(Lexer *self);
 void wb_ts_lexer_advance_ascii_columns(Lexer *self, Length from, Length to, bool marked_end);
 bool wb_ts_lexer_set_included_ranges(Lexer *self, const TSRange *ranges, uint32_t count);
@@ -223,9 +241,17 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
 }
 
 static inline void ts_lexer_begin_external_scan(Lexer *self) {
+  self->scanned_comment = false;
+  self->recovered_opener_end = 0;
   if (TS_UNLIKELY(self->ext_eof_guard.active)) {
     wb_ts_lexer_arm_ext_eof_guard(self);
   }
+}
+
+static inline bool ts_lexer_token_includes_recovered_comment(const Lexer *self) {
+  return self->recovered_opener_end &&
+    self->token_start_position.bytes < self->recovered_opener_end &&
+    self->token_end_position.bytes >= self->recovered_opener_end;
 }
 
 static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, bool found_token) {
@@ -233,6 +259,7 @@ static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, boo
     self->data.advance = self->saved_advance;
     self->saved_advance = NULL;
   } else if (TS_UNLIKELY(
+    !self->scanned_comment &&
     !self->ext_eof_guard.checked &&
     self->current_included_range_index == self->included_range_count &&
     self->current_position.bytes > start_pos.bytes &&
