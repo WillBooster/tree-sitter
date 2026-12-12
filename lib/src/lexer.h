@@ -83,13 +83,14 @@ typedef struct {
 } TSLexTableView;
 
 typedef struct {
-  Length eof_pos;
+  Length limit;
   Length last_nl;
   Length last_cr;
   uint32_t min_safe_byte;
   uint8_t probes;
   bool checked;
   bool active;
+  bool line_bounded;
 } TSLexExtEofGuard;
 
 typedef struct {
@@ -233,13 +234,18 @@ static inline void ts_lexer_begin_external_scan(Lexer *self, bool is_recovering)
   }
 }
 
+static inline bool ts_lex_is_ext_line_break(int32_t c) {
+  return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029;
+}
+
 static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, bool found_token) {
   if (TS_UNLIKELY(self->saved_advance != NULL)) {
     self->data.advance = self->saved_advance;
     self->saved_advance = NULL;
   } else if (TS_UNLIKELY(
     !ts_lexer_ext_eof_guard(self)->checked &&
-    self->current_included_range_index == self->included_range_count &&
+    (self->current_included_range_index == self->included_range_count ||
+     (self->data.is_recovering && !found_token && ts_lex_is_ext_line_break(self->data.lookahead))) &&
     self->current_position.bytes > start_pos.bytes &&
     self->current_position.bytes - start_pos.bytes > 256u &&
     (!found_token || (
