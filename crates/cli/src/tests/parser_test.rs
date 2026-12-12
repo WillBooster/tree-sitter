@@ -9501,7 +9501,7 @@ fn selected_input_preserves_original_node_locations() {
 
     let mut parser = Parser::new();
     parser.set_language(&get_language("json")).unwrap();
-    let source = "[1,\r\n🦀 discarded\r\n非表示42]";
+    let source = "[1,\r\n🦀\u{85}discarded\u{2028}\r\n非表示42]";
     let end = source.find("42").unwrap();
     let view = SourceView::selected(source, std::iter::once(5..end).collect()).unwrap();
     let tree = parser.parse(&view).unwrap();

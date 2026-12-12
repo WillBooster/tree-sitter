@@ -25,8 +25,9 @@ impl<'a> SourceView<'a> {
         }
     }
 
-    /// Mask ordered, disjoint byte ranges with one ASCII space per UTF-8 byte.
-    /// LF, CR, NEL, line separator and paragraph separator remain intact.
+    /// Mask ordered, disjoint byte ranges. LF advances the parser row and
+    /// remains intact. Each other byte becomes one ASCII space. Leave any
+    /// language-specific line terminators outside the ranges to preserve them.
     ///
     /// # Errors
     /// Returns the zero-based index of the first empty, overlapping, out-of-order
@@ -48,12 +49,7 @@ impl<'a> SourceView<'a> {
                 return Err(index);
             }
             code.push_str(&source[code.len()..range.start]);
-            for c in hidden.chars() {
-                match c {
-                    '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}' => code.push(c),
-                    _ => code.extend(core::iter::repeat_n(' ', c.len_utf8())),
-                }
-            }
+            code.extend(hidden.bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }));
         }
         code.push_str(&source[code.len()..]);
         Ok(code)
