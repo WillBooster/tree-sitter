@@ -491,11 +491,6 @@ static unsigned ts_parser__external_scanner_serialize(TSParser *self) {
   return length;
 }
 
-static const char *scanner_state_table_get(
-  const ScannerStateTable *self,
-  uint32_t id,
-  uint32_t *length
-);
 static uint32_t scanner_state_table_intern(
   ScannerStateTable *self,
   const char *data,
@@ -504,10 +499,9 @@ static uint32_t scanner_state_table_intern(
 
 static void ts_parser__external_scanner_deserialize(
   TSParser *self,
-  uint32_t scanner_state_id
+  const char *data,
+  uint32_t length
 ) {
-  uint32_t length = 0;
-  const char *data = scanner_state_table_get(&self->scanner_states, scanner_state_id, &length);
   if (wb_ts_language_is_wasm(self->language)) {
     wb_ts_wasm_store_call_scanner_deserialize(
       self->wasm_store, (uintptr_t)self->external_scanner_payload, data, length
@@ -827,6 +821,19 @@ TS_SPEED_INLINE bool ts_parser__reuse_ext_scan_cache(
   return false;
 }
 
+static uint32_t ts_parser__save_scanner_state(
+  TSParser *self,
+  uint32_t previous_id,
+  const char *previous_state,
+  uint32_t previous_len
+) {
+  uint32_t length = ts_parser__external_scanner_serialize(self);
+  if (self->has_scanner_error || !length) return 0;
+  const char *data = self->lexer.debug_buffer;
+  if (length == previous_len && memcmp(previous_state, data, length) == 0) return previous_id;
+  return scanner_state_table_intern(&self->scanner_states, data, length);
+}
+
 TS_SPEED_INLINE int ts_parser__run_ext_scan(
   TSParser *self,
   Length current_position,
@@ -841,18 +848,21 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
   );
   bool can_cache = ts_parser__can_cache_ext_scan(self);
   wb_ts_lexer_start(&self->lexer);
-  ts_parser__external_scanner_deserialize(self, st->external_scanner_state_id);
+  uint32_t previous_len;
+  const char *previous_state = scanner_state_table_get(
+    &self->scanner_states, st->external_scanner_state_id, &previous_len
+  );
+  ts_parser__external_scanner_deserialize(self, previous_state, previous_len);
   ts_lexer_begin_external_scan(&self->lexer);
   bool found = ts_parser__external_scanner_scan(self, st->lex_mode.external_lex_state);
   ts_lexer_end_external_scan(&self->lexer, current_position, found);
   if (self->has_scanner_error || self->exceeded_max_operations) return -1;
   wb_ts_lexer_finish(&self->lexer);
   if (found) {
-    uint32_t state_len = ts_parser__external_scanner_serialize(self);
-    if (self->has_scanner_error) return -1;
-    st->new_scanner_state_id = scanner_state_table_intern(
-      &self->scanner_states, self->lexer.debug_buffer, state_len
+    st->new_scanner_state_id = ts_parser__save_scanner_state(
+      self, st->external_scanner_state_id, previous_state, previous_len
     );
+    if (self->has_scanner_error) return -1;
     st->external_scanner_state_changed = st->new_scanner_state_id != st->external_scanner_state_id;
   }
   bool empty_probe = st->extra_probe_caller && found && self->lexer.token_end_position.bytes <= current_position.bytes;
