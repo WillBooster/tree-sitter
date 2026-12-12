@@ -233,8 +233,6 @@ static bool ts_lex_scan_ext_eof_suffix(
     Length pos = self->current_position;
     self->data.advance(&self->data, false);
     if (prev == '*' && cur == '/') return false;
-    bool at_final_crlf = cur == '\r' && self->data.lookahead == '\n' && self->current_position.bytes == guard->limit.bytes;
-    if (guard->line_bounded && ts_lex_is_ext_line_break(cur) && !at_final_crlf) return false;
     if (cur == '\n' || cur == 0x2028 || cur == 0x2029) last_nl = pos;
     else if (cur == '\r') last_cr = pos;
     prev = cur;
