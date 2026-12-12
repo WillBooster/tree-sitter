@@ -4,6 +4,7 @@ use core::ops::Range;
 use super::{String, Vec};
 
 /// UTF-8 parser input with the same byte coordinates as its original source.
+///
 /// Pass a reference to [`crate::Parser::parse`]. Slice the original with a
 /// node's byte range to recover its complete spelling, including hidden text.
 #[derive(Debug)]
