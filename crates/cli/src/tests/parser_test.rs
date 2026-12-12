@@ -2902,8 +2902,17 @@ void tree_sitter_scanner_recovery_external_scanner_destroy(void *payload) {}
 unsigned tree_sitter_scanner_recovery_external_scanner_serialize(void *payload, char *buffer) { return 0; }
 void tree_sitter_scanner_recovery_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {}
 bool tree_sitter_scanner_recovery_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
-  if (lexer->lookahead != (lexer->is_recovering ? 'x' : 'y')) return false;
-  lexer->advance(lexer, false);
+  while (lexer->lookahead == '\n') lexer->advance(lexer, true);
+  if (lexer->lookahead == '/') {
+    while (!lexer->eof(lexer) && !(lexer->is_recovering && lexer->lookahead == '\n')) {
+      lexer->advance(lexer, false);
+    }
+    if (!lexer->is_recovering) return false;
+  } else if (!lexer->is_recovering && lexer->lookahead == 'y') {
+    lexer->advance(lexer, false);
+  } else {
+    return false;
+  }
   lexer->result_symbol = 0;
   return true;
 }
@@ -2919,11 +2928,13 @@ bool tree_sitter_scanner_recovery_external_scanner_scan(void *payload, TSLexer *
             Some(directory.path()),
         ),
     ]) {
-        let recovered = parser.parse("x").unwrap();
-        assert!(recovered.root_node().has_error());
-        let word = recovered.root_node().named_child(0).unwrap();
-        assert_eq!(word.kind(), "word");
-        assert_eq!(word.byte_range(), 0..1);
+        let comment = format!("/*{}", " ".repeat(300));
+        let source = format!("{comment}\ny\n");
+        let recovered = parser.parse(&source).unwrap();
+        let root = recovered.root_node();
+        assert_eq!(root.named_child(0).unwrap().byte_range(), 0..comment.len());
+        let following = root.named_child(1).unwrap();
+        assert_eq!(following.utf8_text(source.as_bytes()).unwrap(), "y");
         let normal = parser.parse("!y").unwrap();
         assert!(!normal.root_node().has_error());
     }

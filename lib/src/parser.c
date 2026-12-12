@@ -844,8 +844,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
   bool can_cache = ts_parser__can_cache_ext_scan(self);
   wb_ts_lexer_start(&self->lexer);
   ts_parser__external_scanner_deserialize(self, st->external_scanner_state_id);
-  ts_lexer_begin_external_scan(&self->lexer);
-  self->lexer.data.is_recovering = st->error_mode;
+  ts_lexer_begin_external_scan(&self->lexer, st->error_mode);
   bool found = ts_parser__external_scanner_scan(self, st->lex_mode.external_lex_state);
   ts_lexer_end_external_scan(&self->lexer, current_position, found);
   if (self->has_scanner_error || self->exceeded_max_operations) return -1;

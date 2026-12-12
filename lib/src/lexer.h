@@ -150,7 +150,7 @@ typedef struct {
   ColumnCheckpoint query_column_checkpoint;
   ColumnCheckpoint query_display_column_checkpoint;
   TSLexDeadEndCache *dead_ends;
-  TSLexExtEofGuard ext_eof_guard;
+  TSLexExtEofGuard ext_eof_guards[2];
   TSLexExtScanCache ext_scan_cache[2];
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
@@ -222,8 +222,13 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
   }
 }
 
-static inline void ts_lexer_begin_external_scan(Lexer *self) {
-  if (TS_UNLIKELY(self->ext_eof_guard.active)) {
+static inline TSLexExtEofGuard *ts_lexer_ext_eof_guard(Lexer *self) {
+  return &self->ext_eof_guards[self->data.is_recovering];
+}
+
+static inline void ts_lexer_begin_external_scan(Lexer *self, bool is_recovering) {
+  self->data.is_recovering = is_recovering;
+  if (TS_UNLIKELY(ts_lexer_ext_eof_guard(self)->active)) {
     wb_ts_lexer_arm_ext_eof_guard(self);
   }
 }
@@ -233,7 +238,7 @@ static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, boo
     self->data.advance = self->saved_advance;
     self->saved_advance = NULL;
   } else if (TS_UNLIKELY(
-    !self->ext_eof_guard.checked &&
+    !ts_lexer_ext_eof_guard(self)->checked &&
     self->current_included_range_index == self->included_range_count &&
     self->current_position.bytes > start_pos.bytes &&
     self->current_position.bytes - start_pos.bytes > 256u &&
