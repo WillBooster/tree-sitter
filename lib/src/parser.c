@@ -659,6 +659,7 @@ TS_SPEED_INLINE bool ts_parser__resolve_keyword(
 static bool ts_parser__recovery_accepts_keyword(
   TSParser *, StackVersion, TSStateId, TSSymbol
 );
+static Subtree ts_parser__external_token(TSParser *, TSStateId, const LexLoopState *, Length, Length);
 static Subtree ts_parser__new_decode_error_token(
   SubtreePool *, TSSymbol, Length, Length, const TSLanguage *
 );
@@ -1018,34 +1019,21 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   Length size = length_sub(self->lexer.token_end_position, self->lexer.token_start_position);
 
   if (st->found_external_token) {
-    result_symbol = self->language->external_scanner.symbol_map[result_symbol];
-  } else if (
-    !has_decode_error &&
-    result_symbol == self->language->keyword_capture_token &&
-    result_symbol != 0
-  ) {
-    if (!ts_parser__resolve_keyword(
-      self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact, from_extra_probe
-    )) {
+    result.subtree = ts_parser__external_token(self, parse_state, st, padding, size);
+    result.has_external_scanner_state_change = st->external_scanner_state_changed;
+  } else if (has_decode_error) {
+    result.subtree = ts_parser__new_decode_error_token(&self->tree_pool, result_symbol, padding, size, self->language);
+  } else {
+    if (result_symbol != 0 && result_symbol == self->language->keyword_capture_token &&
+        !ts_parser__resolve_keyword(
+          self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact, from_extra_probe
+        )) {
       return NULL_LOOKAHEAD;
     }
+    result.subtree = wb_ts_subtree_new_leaf(&self->tree_pool, result_symbol, padding, size, false, 0, self->language);
+    result.is_keyword = is_keyword;
+    result.is_keyword_exact = is_keyword_exact;
   }
-
-  result.subtree = has_decode_error
-    ? ts_parser__new_decode_error_token(&self->tree_pool, result_symbol, padding, size, self->language)
-    : wb_ts_subtree_new_leaf(
-        &self->tree_pool,
-        result_symbol,
-        padding,
-        size,
-        st->found_external_token,
-        st->found_external_token ? st->new_scanner_state_id : 0,
-        self->language
-      );
-  result.is_keyword = is_keyword;
-  result.is_keyword_exact = is_keyword_exact;
-  result.has_external_scanner_state_change =
-    st->found_external_token && st->external_scanner_state_changed;
 
   LOG_LOOKAHEAD(
     SYM_NAME(ts_subtree_symbol(result.subtree)),
@@ -1114,6 +1102,22 @@ static bool ts_parser__recovery_accepts_keyword(
     }
   }
   return false;
+}
+
+static Subtree ts_parser__external_token(
+  TSParser *self, TSStateId parse_state, const LexLoopState *st, Length padding, Length size
+) {
+  TSSymbol symbol = self->language->external_scanner.symbol_map[self->lexer.data.result_symbol];
+  bool retry = st->error_mode && parse_state != ERROR_STATE && size.bytes &&
+    ts_table_cache_has_actions(self->table_cache, self->language, parse_state, symbol);
+  Subtree token = wb_ts_subtree_new_leaf(
+    &self->tree_pool, retry ? ts_builtin_sym_error : symbol, padding, size, true, st->new_scanner_state_id, self->language
+  );
+  if (retry) {
+    wb_ts_lexer_goto_dead_end(&self->lexer, self->lexer.token_start_position);
+    ts_subtree_to_mut_unsafe(token).ptr->lookahead_char = self->lexer.data.lookahead;
+  }
+  return token;
 }
 
 static Subtree ts_parser__new_decode_error_token(

@@ -163,6 +163,10 @@ This includes a retry after ordinary lexing fails at the same position. The two 
 `valid_symbols`. A scanner can use the flag to avoid consuming the next statement as part of a malformed token.
 The flag describes only the current scan. It does not indicate whether earlier input contained an error.
 
+When ordinary lexing fails and the retry returns a nonempty external token that the original state accepts,
+the runtime reports the span as an error. Mark the end of a malformed token before the next valid construct
+so recovery can resume there.
+
 Scanners that read this field require a runtime and generated `tree_sitter/parser.h` that support it. The field
 occupies padding before the first callback, so the language ABI number alone does not identify support.
 

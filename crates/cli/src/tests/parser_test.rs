@@ -2882,14 +2882,15 @@ fn test_shared_extra_with_immediate_alternative() {
 fn test_external_scanner_recovery_mode() {
     let grammar = serde_json::json!({
         "name": "scanner_recovery",
+        "extras": [{"type": "PATTERN", "value": "\n"}],
         "externals": [{"type": "SYMBOL", "name": "word"}],
-        "rules": {"document": {"type": "SEQ", "members": [
-            {"type": "CHOICE", "members": [
-                {"type": "STRING", "value": "!"},
+        "rules": {
+            "document": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+                {"type": "SYMBOL", "name": "statement"},
                 {"type": "SYMBOL", "name": "word"}
-            ]},
-            {"type": "SYMBOL", "name": "word"}
-        ]}}
+            ]}},
+            "statement": {"type": "STRING", "value": "!y"}
+        }
     });
     let (name, code) = generate_parser(&grammar.to_string()).unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -2902,7 +2903,6 @@ void tree_sitter_scanner_recovery_external_scanner_destroy(void *payload) {}
 unsigned tree_sitter_scanner_recovery_external_scanner_serialize(void *payload, char *buffer) { return 0; }
 void tree_sitter_scanner_recovery_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {}
 bool tree_sitter_scanner_recovery_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
-  while (lexer->lookahead == '\n') lexer->advance(lexer, true);
   if (lexer->lookahead == '/') {
     while (!lexer->eof(lexer) && !(lexer->is_recovering && lexer->lookahead == '\n')) {
       lexer->advance(lexer, false);
@@ -2929,13 +2929,15 @@ bool tree_sitter_scanner_recovery_external_scanner_scan(void *payload, TSLexer *
         ),
     ]) {
         let comment = format!("/*{}", " ".repeat(300));
-        let source = format!("{comment}\ny\n");
+        let source = format!("{comment}\n!y\n");
         let recovered = parser.parse(&source).unwrap();
         let root = recovered.root_node();
+        assert!(root.has_error(), "{}", root.to_sexp());
         assert_eq!(root.named_child(0).unwrap().byte_range(), 0..comment.len());
         let following = root.named_child(1).unwrap();
-        assert_eq!(following.utf8_text(source.as_bytes()).unwrap(), "y");
-        let normal = parser.parse("!y").unwrap();
+        assert_eq!(following.kind(), "statement");
+        assert_eq!(following.utf8_text(source.as_bytes()).unwrap(), "!y");
+        let normal = parser.parse("y").unwrap();
         assert!(!normal.root_node().has_error());
     }
 }
