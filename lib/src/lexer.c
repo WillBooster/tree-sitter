@@ -28,7 +28,6 @@
   }
 
 static const int32_t BYTE_ORDER_MARK = 0xFEFF;
-static const uint32_t LEXER_ADVANCES_PER_OPERATION = 64;
 
 const TSRange wb_ts_default_range = {
   .start_point = {0, 0},
@@ -894,17 +893,6 @@ void wb_ts_lexer_start(Lexer *self) {
   if (self->track_columns) {
     self->start_column_checkpoint = ts_lexer__column_checkpoint(self);
     self->end_column_checkpoint.position = LENGTH_UNDEFINED;
-  }
-}
-
-void wb_ts_lexer_finish(Lexer *self) {
-  if (!self->has_operation_limit) wb_ts_lexer_flush_operations(self);
-  if (!length_is_undefined(self->marked_start_position)) {
-    self->token_start_position = self->marked_start_position;
-  }
-  if (length_is_undefined(self->token_end_position)) ts_lexer__mark_end(&self->data);
-  if (self->token_end_position.bytes < self->token_start_position.bytes) {
-    self->token_start_position = self->token_end_position;
   }
 }
 
