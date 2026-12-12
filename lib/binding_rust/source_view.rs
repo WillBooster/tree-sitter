@@ -72,7 +72,7 @@ impl<'a> SourceView<'a> {
             match c {
                 '\r' if self.source.as_bytes().get(offset + 1) == Some(&b'\n') => (),
                 '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}' => {
-                    starts.push(offset + c.len_utf8())
+                    starts.push(offset + c.len_utf8());
                 }
                 _ => (),
             }
