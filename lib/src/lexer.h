@@ -174,7 +174,6 @@ void wb_ts_lexer_set_progress_callback(
 );
 void wb_ts_lexer_reset(Lexer *self, Length position);
 void wb_ts_lexer_start(Lexer *self);
-void wb_ts_lexer_finish(Lexer *self);
 void wb_ts_lexer_get_lookahead(Lexer *self);
 bool wb_ts_lexer_flush_operations(Lexer *self);
 void wb_ts_lexer_mark_end(Lexer *self);
@@ -206,8 +205,10 @@ static inline void ts_lexer_start_fast(Lexer *self) {
   wb_ts_lexer_start(self);
 }
 
+static const uint32_t LEXER_ADVANCES_PER_OPERATION = 64;
+
 static inline void ts_lexer_finish_fast(Lexer *self) {
-  if (TS_UNLIKELY(!self->has_operation_limit && self->advance_count >= 64u)) {
+  if (TS_UNLIKELY(!self->has_operation_limit && self->advance_count >= LEXER_ADVANCES_PER_OPERATION)) {
     wb_ts_lexer_flush_operations(self);
   }
   if (TS_UNLIKELY(!length_is_undefined(self->marked_start_position))) {

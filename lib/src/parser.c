@@ -847,7 +847,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
     current_position.extent.column
   );
   bool can_cache = ts_parser__can_cache_ext_scan(self);
-  wb_ts_lexer_start(&self->lexer);
+  ts_lexer_start_fast(&self->lexer);
   uint32_t previous_len;
   const char *previous_state = scanner_state_table_get(
     &self->scanner_states, st->external_scanner_state_id, &previous_len
@@ -857,7 +857,7 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(
   bool found = ts_parser__external_scanner_scan(self, st->lex_mode.external_lex_state);
   ts_lexer_end_external_scan(&self->lexer, current_position, found);
   if (self->has_scanner_error || self->exceeded_max_operations) return -1;
-  wb_ts_lexer_finish(&self->lexer);
+  ts_lexer_finish_fast(&self->lexer);
   if (found) {
     st->new_scanner_state_id = ts_parser__save_scanner_state(
       self, st->external_scanner_state_id, previous_state, previous_len
