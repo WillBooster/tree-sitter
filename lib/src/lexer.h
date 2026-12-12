@@ -90,7 +90,7 @@ typedef struct {
   uint8_t probes;
   bool checked;
   bool active;
-  bool line_bounded;
+  bool ends_before_eof;
 } TSLexExtEofGuard;
 
 typedef struct {
@@ -245,7 +245,7 @@ static inline void ts_lexer_end_external_scan(Lexer *self, Length start_pos, boo
   } else if (TS_UNLIKELY(
     !ts_lexer_ext_eof_guard(self)->checked &&
     (self->current_included_range_index == self->included_range_count ||
-     (self->data.is_recovering && !found_token && ts_lex_is_ext_line_break(self->data.lookahead))) &&
+     (self->data.is_recovering && !found_token)) &&
     self->current_position.bytes > start_pos.bytes &&
     self->current_position.bytes - start_pos.bytes > 256u &&
     (!found_token || (

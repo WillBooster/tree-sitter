@@ -30,7 +30,7 @@ void wb_ts_lexer_arm_ext_eof_guard(Lexer *self) {
     self->current_included_range_index == self->included_range_count
   ) return;
   TSLexExtEofGuard *guard = ts_lexer_ext_eof_guard(self);
-  if (guard->line_bounded && self->current_position.bytes >= guard->limit.bytes) {
+  if (guard->ends_before_eof && self->current_position.bytes >= guard->limit.bytes) {
     *guard = (TSLexExtEofGuard){0};
     return;
   }
@@ -51,9 +51,9 @@ TS_NOINLINE void wb_ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length star
   ) return;
 
   TSLexExtEofGuard *guard = ts_lexer_ext_eof_guard(self);
-  guard->line_bounded = self->current_included_range_index != self->included_range_count;
+  guard->ends_before_eof = self->current_included_range_index != self->included_range_count;
   guard->limit = self->current_position;
-  if (!guard->line_bounded && ++guard->probes > 8u) guard->checked = true;
+  if (!guard->ends_before_eof && ++guard->probes > 8u) guard->checked = true;
   SavedExtEofState saved = {
     .start = self->token_start_position,
     .marked = self->marked_start_position,
@@ -65,10 +65,10 @@ TS_NOINLINE void wb_ts_lexer_maybe_record_ext_eof_guard(Lexer *self, Length star
   if (ts_lex_seek_ext_block_comment(self, start_pos, &comment_byte)) {
     if (ts_lex_scan_ext_eof_suffix(self, guard, comment_byte)) {
       guard->active = !self->aborted && guard->limit.bytes - guard->min_safe_byte > 256u;
-      guard->checked = guard->active || !guard->line_bounded;
+      guard->checked = guard->active || !guard->ends_before_eof;
     } else {
       // The scan may have read on for another reason than this comment, so the probe is not spent on it.
-      if (!guard->line_bounded) guard->probes--;
+      if (!guard->ends_before_eof) guard->probes--;
       guard->checked = false;
     }
   }
@@ -143,7 +143,7 @@ static void ts_lex_step_ext_guard_body(Lexer *self, bool skip) {
 
 static void ts_lexer_jump_to_ext_limit(Lexer *self, bool skip) {
   const TSLexExtEofGuard *guard = ts_lexer_ext_eof_guard(self);
-  if (guard->line_bounded && self->current_position.bytes >= guard->limit.bytes) {
+  if (guard->ends_before_eof && self->current_position.bytes >= guard->limit.bytes) {
     ts_lex_disarm_ext_guard(self);
     self->data.advance(&self->data, skip);
     return;
@@ -252,7 +252,7 @@ static void ts_lex_restore_ext_eof_state(Lexer *self, SavedExtEofState saved) {
 }
 
 static void ts_lex_restore_ext_limit(Lexer *self, const TSLexExtEofGuard *guard) {
-  if (guard->line_bounded) {
+  if (guard->ends_before_eof) {
     wb_ts_lexer_goto_dead_end(self, guard->limit);
     return;
   }
