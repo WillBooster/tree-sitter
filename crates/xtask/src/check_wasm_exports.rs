@@ -13,7 +13,6 @@ use notify::{
     event::{AccessKind, AccessMode},
 };
 use notify_debouncer_full::new_debouncer;
-use wasmparser::{KnownCustom, Name, Parser, Payload};
 
 use crate::{CheckWasmExports, bail_on_err, watch_wasm};
 
@@ -59,7 +58,37 @@ fn check_wasm_exports() -> Result<()> {
         .map(|s| unprefixed_symbol(&s[1..s.len() - 2]).to_string())
         .collect::<HashSet<_>>();
 
-    add_wasm_function_names(&mut wasm_exports)?;
+    // Run wasm-objdump to see symbols used internally in binding.c but not exposed in any way.
+    let wasm_objdump = Command::new("wasm-objdump")
+        .args([
+            "--details",
+            "lib/binding_web/debug/web-tree-sitter.wasm",
+            "--section",
+            "Name",
+        ])
+        .output()
+        .expect("Failed to run wasm-objdump");
+    bail_on_err(&wasm_objdump, "Failed to run wasm-objdump")?;
+
+    wasm_exports.extend(
+        wasm_objdump
+            .stdout
+            .lines()
+            .map_while(Result::ok)
+            .skip_while(|line| !line.contains("- func"))
+            .filter_map(|line| {
+                if line.contains("func")
+                    && let Some(function) = line.split_whitespace().nth(2).map(String::from)
+                {
+                    let trimmed = function.trim_start_matches('<').trim_end_matches('>');
+                    let trimmed = unprefixed_symbol(trimmed);
+                    if trimmed.starts_with("ts") && !trimmed.contains("__") {
+                        return Some(trimmed.to_string());
+                    }
+                }
+                None
+            }),
+    );
 
     let nm_cmd = env::var("NM").unwrap_or_else(|_| "nm".to_owned());
     let nm_child = Command::new(nm_cmd)
@@ -78,12 +107,9 @@ fn check_wasm_exports() -> Result<()> {
 
     let exports = export_reader
         .filter_map(|line| {
-            line.split_whitespace().nth(2).map(|symbol| {
-                symbol
-                    .strip_prefix("_wb_")
-                    .unwrap_or_else(|| unprefixed_symbol(symbol))
-                    .to_string()
-            })
+            line.split_whitespace()
+                .nth(2)
+                .map(|symbol| unprefixed_symbol(symbol).to_string())
         })
         .filter(|symbol| !EXCLUDES.contains(&symbol.as_str()))
         .collect::<HashSet<_>>();
@@ -102,30 +128,6 @@ fn check_wasm_exports() -> Result<()> {
         )))?;
     }
 
-    Ok(())
-}
-
-fn add_wasm_function_names(wasm_exports: &mut HashSet<String>) -> Result<()> {
-    let wasm = std::fs::read("lib/binding_web/debug/web-tree-sitter.wasm")?;
-    for payload in Parser::new(0).parse_all(&wasm) {
-        let Payload::CustomSection(section) = payload? else {
-            continue;
-        };
-        let KnownCustom::Name(names) = section.as_known() else {
-            continue;
-        };
-        for subsection in names {
-            let Name::Function(functions) = subsection? else {
-                continue;
-            };
-            for function in functions {
-                let name = unprefixed_symbol(function?.name);
-                if name.starts_with("ts") && !name.contains("__") {
-                    wasm_exports.insert(name.to_string());
-                }
-            }
-        }
-    }
     Ok(())
 }
 

@@ -8,6 +8,12 @@ use std::{
     time::SystemTime,
 };
 
+const WEB_BINDING_DIR: &str = "../../lib/binding_web";
+const WEB_BINDING_PATHS: [&str; 2] = [
+    "../../lib/binding_web/web-tree-sitter.js",
+    "../../lib/binding_web/web-tree-sitter.wasm",
+];
+
 fn main() {
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     emit_rerun_inputs(&crate_dir);
@@ -19,6 +25,12 @@ fn main() {
     println!("cargo:rustc-env=RUST_BINDING_VERSION={rust_binding_version}");
 
     println!("cargo:rustc-check-cfg=cfg(sanitizing)");
+    println!("cargo:rustc-check-cfg=cfg(TREE_SITTER_EMBED_WASM_BINDING)");
+
+    if web_binding_files_present() {
+        println!("cargo:rustc-cfg=TREE_SITTER_EMBED_WASM_BINDING");
+    }
+
     let build_time = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
@@ -56,6 +68,14 @@ fn emit_rerun_inputs(crate_dir: &Path) {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/init/rust_version.rs");
     println!("cargo:rerun-if-env-changed=TREE_SITTER_FORK_VERSION");
+
+    if web_binding_files_present() {
+        for path in WEB_BINDING_PATHS {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    } else if Path::new(WEB_BINDING_DIR).exists() {
+        println!("cargo:rerun-if-changed={WEB_BINDING_DIR}");
+    }
 
     emit_git_rerun_inputs(crate_dir);
 }
@@ -118,6 +138,10 @@ fn nearest_existing_ancestor(path: &Path) -> Option<&Path> {
         current = candidate.parent();
     }
     None
+}
+
+fn web_binding_files_present() -> bool {
+    WEB_BINDING_PATHS.iter().all(|p| Path::new(p).exists())
 }
 
 fn read_git_sha() -> Option<String> {

@@ -12,6 +12,34 @@ use tiny_http::{Header, Response, Server};
 
 use super::wasm;
 
+const UPSTREAM_WEB_JS_URL: &str = "https://tree-sitter.github.io/web-tree-sitter.js";
+const UPSTREAM_WEB_WASM_URL: &str = "https://tree-sitter.github.io/web-tree-sitter.wasm";
+
+macro_rules! optional_resource {
+    ($name:tt, $path:tt) => {
+        #[cfg(TREE_SITTER_EMBED_WASM_BINDING)]
+        fn $name(tree_sitter_dir: Option<&Path>) -> Cow<'static, [u8]> {
+            if let Some(tree_sitter_dir) = tree_sitter_dir {
+                Cow::Owned(fs::read(tree_sitter_dir.join($path)).unwrap())
+            } else {
+                Cow::Borrowed(include_bytes!(concat!("../../../", $path)))
+            }
+        }
+
+        #[cfg(not(TREE_SITTER_EMBED_WASM_BINDING))]
+        fn $name(tree_sitter_dir: Option<&Path>) -> Cow<'static, [u8]> {
+            if let Some(tree_sitter_dir) = tree_sitter_dir {
+                Cow::Owned(fs::read(tree_sitter_dir.join($path)).unwrap())
+            } else {
+                Cow::Borrowed(&[])
+            }
+        }
+    };
+}
+
+optional_resource!(get_lib_js, "lib/binding_web/web-tree-sitter.js");
+optional_resource!(get_lib_wasm, "lib/binding_web/web-tree-sitter.wasm");
+
 struct PlaygroundAssets {
     main_html: String,
     playground_js: Cow<'static, [u8]>,
@@ -29,7 +57,16 @@ pub fn export(grammar_path: &Path, export_path: &Path) -> Result<()> {
         )
     })?;
 
-    let assets = load_playground_assets(&grammar_name);
+    let mut assets = load_playground_assets(&grammar_name);
+    let has_local_lib_js = !assets.lib_js.is_empty();
+    let has_local_lib_wasm = !assets.lib_wasm.is_empty();
+
+    if !has_local_lib_js {
+        assets.main_html = assets.main_html.replace(
+            "import * as TreeSitter from './web-tree-sitter.js';",
+            "import * as TreeSitter from 'https://tree-sitter.github.io/web-tree-sitter.js';",
+        );
+    }
 
     fs::write(export_path.join("index.html"), assets.main_html.as_bytes())
         .with_context(|| "Failed to write index.html")?;
@@ -40,10 +77,15 @@ pub fn export(grammar_path: &Path, export_path: &Path) -> Result<()> {
     fs::write(export_path.join("playground.js"), assets.playground_js)
         .with_context(|| "Failed to write playground.js")?;
 
-    fs::write(export_path.join("web-tree-sitter.js"), assets.lib_js)
-        .with_context(|| "Failed to write web-tree-sitter.js")?;
-    fs::write(export_path.join("web-tree-sitter.wasm"), assets.lib_wasm)
-        .with_context(|| "Failed to write web-tree-sitter.wasm")?;
+    if has_local_lib_js {
+        fs::write(export_path.join("web-tree-sitter.js"), assets.lib_js)
+            .with_context(|| "Failed to write web-tree-sitter.js")?;
+    }
+
+    if has_local_lib_wasm {
+        fs::write(export_path.join("web-tree-sitter.wasm"), assets.lib_wasm)
+            .with_context(|| "Failed to write web-tree-sitter.wasm")?;
+    }
 
     println!(
         "Exported playground to {}",
@@ -73,8 +115,12 @@ pub fn serve(grammar_path: &Path, open_in_browser: bool) -> Result<()> {
             "/" => response(&main_html, &html_header),
             "/tree-sitter-parser.wasm" => response(&language_wasm, &wasm_header),
             "/playground.js" => response(&assets.playground_js, &js_header),
-            "/web-tree-sitter.js" => response(&assets.lib_js, &js_header),
-            "/web-tree-sitter.wasm" => response(&assets.lib_wasm, &wasm_header),
+            "/web-tree-sitter.js" => {
+                asset_or_redirect(&assets.lib_js, &js_header, UPSTREAM_WEB_JS_URL)
+            }
+            "/web-tree-sitter.wasm" => {
+                asset_or_redirect(&assets.lib_wasm, &wasm_header, UPSTREAM_WEB_WASM_URL)
+            }
             _ => response(b"Not found", &html_header).with_status_code(404),
         };
         request
@@ -97,9 +143,27 @@ fn load_playground_assets(grammar_name: &str) -> PlaygroundAssets {
         playground_js: dir.map_or(Cow::Borrowed(include_bytes!("playground.js")), |dir| {
             Cow::Owned(fs::read(dir.join("crates/cli/src/playground.js")).unwrap())
         }),
-        lib_js: Cow::Borrowed(include_bytes!("playground_assets/web-tree-sitter.js")),
-        lib_wasm: Cow::Borrowed(include_bytes!("playground_assets/web-tree-sitter.wasm")),
+        lib_js: get_lib_js(dir),
+        lib_wasm: get_lib_wasm(dir),
     }
+}
+
+fn asset_or_redirect<'a>(
+    asset: &'a [u8],
+    header: &Header,
+    fallback_url: &str,
+) -> Response<&'a [u8]> {
+    if asset.is_empty() {
+        redirect(fallback_url)
+    } else {
+        response(asset, header)
+    }
+}
+
+fn redirect(url: &str) -> Response<&'static [u8]> {
+    Response::empty(302)
+        .with_data(b"".as_slice(), Some(0))
+        .with_header(Header::from_bytes("Location", url.as_bytes()).unwrap())
 }
 
 fn response<'a>(data: &'a [u8], header: &Header) -> Response<&'a [u8]> {
