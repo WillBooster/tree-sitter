@@ -54,9 +54,14 @@ typedef struct {
 } ColumnCheckpoint;
 
 typedef struct {
+  uint32_t lo;
+  uint32_t span;
+} TSLexRange;
+
+typedef struct {
   const uint16_t *table;
-  uint32_t unicode_lo;
-  uint32_t unicode_span;
+  TSLexRange class_range;
+  TSLexRange loop_range;
   uint32_t total_words;
   uint16_t state_count;
   uint16_t template_count;
@@ -65,6 +70,7 @@ typedef struct {
   uint16_t tag_count;
   uint16_t replacement_class;
   uint16_t unicode_class;
+  uint16_t loop_action;
   bool wide_base;
   bool direct_keyword_lookup;
   uint32_t comb_len;
