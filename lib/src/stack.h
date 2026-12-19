@@ -60,8 +60,6 @@ void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t c
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version);
 
-void wb_ts_stack_set_external_scanner_state_id(Stack *self, StackVersion version, uint32_t state_id);
-
 // Get the position of the given version of the stack within the document.
 Length wb_ts_stack_position(const Stack *, StackVersion);
 
@@ -73,8 +71,6 @@ void wb_ts_stack_push_recovery(Stack *self, StackVersion version, Subtree subtre
 // need to retain ownership of the tree for their own purposes should
 // first retain the tree.
 void wb_ts_stack_push(Stack *self, StackVersion version, Subtree subtree, TSStateId state);
-
-void wb_ts_stack_restore_extras(Stack *self, StackVersion version, TSStateId state, SubtreeArray extras, bool pushed_parent);
 
 void wb_ts_stack_record_ambiguous_extra(Stack *self);
 

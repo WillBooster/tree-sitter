@@ -25,7 +25,7 @@
 #define SUBTREE_HEADER_WORDS (sizeof(SubtreeHeapData) / sizeof(uint64_t))
 
 _Static_assert(sizeof(Subtree) == 8, "an inline subtree must fit in 8 bytes");
-_Static_assert(sizeof(SubtreeHeapData) == 56, "a heap subtree must fit in 56 bytes");
+_Static_assert(sizeof(SubtreeHeapData) == 64, "a heap subtree must fit in 64 bytes");
 
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
   dest->size = self.size;
@@ -507,7 +507,10 @@ static inline void ts_subtree__summarize_inline_child(
     node->error_cost += ERROR_COST_PER_SKIPPED_TREE;
   }
   ts_subtree__summarize_visibility(node, summary, ts_subtree_symbol(child), extra, visible, named);
-  if (has_external) ts_subtree_heap_set_flag(node, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS, true);
+  if (has_external) {
+    ts_subtree_heap_set_flag(node, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS, true);
+    node->scanner_state_id = ts_subtree_scanner_state_id(child);
+  }
   if (padding.bytes || size.bytes || has_external || extra) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_TRAILING_EXTRA, extra);
   }
@@ -568,7 +571,10 @@ static void ts_subtree__summarize_heap_child(
   }
 
   bool has_external = ts_subtree_heap_flag(data, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS);
-  if (has_external) ts_subtree_heap_set_flag(node, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS, true);
+  if (has_external) {
+    ts_subtree_heap_set_flag(node, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS, true);
+    node->scanner_state_id = ts_subtree_scanner_state_id(child);
+  }
   if (ts_subtree_heap_flag(data, SUBTREE_FLAG_UNBALANCED_REPEAT)) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_UNBALANCED_REPEAT, true);
   }
@@ -606,6 +612,7 @@ static inline void ts_subtree__summarize_ends(
 }
 
 static void ts_subtree__reset_child_summary_fields(SubtreeHeapData *node) {
+  node->scanner_state_id = 0;
   node->named_child_count = 0;
   node->visible_child_count = 0;
   node->error_cost = 0;

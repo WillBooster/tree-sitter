@@ -57,10 +57,11 @@ extern "C" {
 #include "./parse_rank.h"
 
 typedef struct {
-  Length padding;
+  _Alignas(8) Length padding;
   Length size;
   uint32_t error_cost;
   uint32_t child_count;
+  uint32_t scanner_state_id;
   TSSymbol symbol;
   uint16_t production_id;
   uint16_t repeat_depth;
@@ -79,7 +80,6 @@ typedef struct {
     };
     struct {
       int32_t lookahead_char;
-      uint32_t scanner_state_id;
       uint32_t identifier_roles;
       bool promoted_identifier;
     };
@@ -311,7 +311,6 @@ static inline uint32_t ts_subtree_scanner_state_id(Subtree self) {
   }
   if (
     self.ptr &&
-    self.ptr->child_count == 0 &&
     ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS)
   ) {
     return self.ptr->scanner_state_id;

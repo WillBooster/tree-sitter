@@ -111,7 +111,6 @@ typedef struct {
   StackNode *node;
   StackSummary *summary;
   unsigned node_count_at_last_error;
-  uint32_t scanner_state_id;
   uint32_t extra_context_id;
   uint32_t name_role_context_id;
   LookaheadToken lookahead_when_paused;
@@ -253,6 +252,8 @@ static StackNode *stack_node_alloc(StackNodePool *pool) {
   return node;
 }
 
+forceinline void stack_node_add_subtree(StackNode *, Subtree, TSNameRoleStore *);
+
 static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
                                  StackNodePool *pool, TSNameRoleStore *store) {
   StackNode *node = stack_node_alloc(pool);
@@ -275,22 +276,26 @@ static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSSt
   node->scanner_state_id = previous_node->scanner_state_id;
   node->inline_link = (StackLink) {.node = previous_node, .subtree = subtree};
 
-  if (subtree.ptr) {
-    Length size = ts_subtree_total_size(subtree);
-    if (size.bytes || ts_subtree_extra(subtree) || ts_subtree_has_external_tokens(subtree)) {
-      node->after_extra = ts_subtree_trailing_extra(subtree);
-    }
-    node->error_cost += ts_subtree_error_cost(subtree);
-    node->position = length_add(node->position, size);
-    if (ts_subtree_is_inline(subtree)) {
-      node->node_count += ts_subtree_visible(subtree);
-    } else {
-      node->node_count += stack__subtree_node_count(subtree);
-      node->dynamic_precedence =
-        ts_rank_add(store, node->dynamic_precedence, ts_subtree_dynamic_precedence(subtree));
-    }
-  }
+  if (subtree.ptr) stack_node_add_subtree(node, subtree, store);
   return node;
+}
+
+forceinline void stack_node_add_subtree(StackNode *node, Subtree subtree, TSNameRoleStore *store) {
+  Length size = ts_subtree_total_size(subtree);
+  bool external = ts_subtree_has_external_tokens(subtree);
+  if (external) node->scanner_state_id = ts_subtree_scanner_state_id(subtree);
+  if (size.bytes || ts_subtree_extra(subtree) || external) {
+    node->after_extra = ts_subtree_trailing_extra(subtree);
+  }
+  node->error_cost += ts_subtree_error_cost(subtree);
+  node->position = length_add(node->position, size);
+  if (ts_subtree_is_inline(subtree)) {
+    node->node_count += ts_subtree_visible(subtree);
+  } else {
+    node->node_count += stack__subtree_node_count(subtree);
+    node->dynamic_precedence =
+      ts_rank_add(store, node->dynamic_precedence, ts_subtree_dynamic_precedence(subtree));
+  }
 }
 
 static bool stack__subtree_is_equivalent(Subtree left, Subtree right) {
@@ -344,8 +349,7 @@ static bool stack_node__can_merge_predecessors(const StackNode *left, const Stac
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
   return left->state == right->state && left->extra_context_id == right->extra_context_id &&
-    left->after_extra == right->after_extra && left->scanner_state_id == right->scanner_state_id &&
-    (left == right || left->scanner_state_id != UINT32_MAX);
+    left->after_extra == right->after_extra && left->scanner_state_id == right->scanner_state_id;
 }
 
 static bool stack_node_append_link(StackNode *node, StackLink link) {
@@ -512,7 +516,6 @@ static StackVersion ts_stack__add_version(
   StackHead head = {
     .node = node,
     .node_count_at_last_error = original->node_count_at_last_error,
-    .scanner_state_id = original->scanner_state_id,
     .extra_context_id = original->extra_context_id,
     .name_role_context_id = original->name_role_context_id,
     .capture_fallback = original->capture_fallback,
@@ -1048,13 +1051,7 @@ void wb_ts_stack_restore_extra_context(Stack *self, StackVersion version) {
 }
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version) {
-  return array_get(&self->heads, version)->scanner_state_id;
-}
-
-void wb_ts_stack_set_external_scanner_state_id(Stack *self, StackVersion version, uint32_t state_id) {
-  StackHead *head = array_get(&self->heads, version);
-  head->scanner_state_id = state_id;
-  head->node->scanner_state_id = state_id;
+  return array_get(&self->heads, version)->node->scanner_state_id;
 }
 
 unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version) {
@@ -1153,48 +1150,8 @@ void wb_ts_stack_push(
   StackHead *head = array_get(&self->heads, version);
   StackNode *new_node =
     stack_node_new(head->node, subtree, state, head->extra_context_id, &self->node_pool, self->subtree_pool->role_store);
-  if (subtree.ptr && ts_subtree_has_external_tokens(subtree)) {
-    new_node->scanner_state_id = head->scanner_state_id;
-  }
   if (!subtree.ptr) head->node_count_at_last_error = new_node->node_count;
   head->node = new_node;
-}
-
-static uint32_t stack_node_replayed_state(StackNode *node, Subtree tree);
-
-void wb_ts_stack_restore_extras(Stack *self, StackVersion version, TSStateId state, SubtreeArray extras, bool pushed_parent) {
-  if (!extras.size) return;
-  StackHead *head = array_get(&self->heads, version);
-  uint32_t last_external = extras.size;
-  while (last_external && !ts_subtree_has_external_tokens(*array_get(&extras, last_external - 1))) last_external--;
-  // The saved head state already includes trailing extras. Only the last external
-  // subtree ends there, so recover the intermediate states from their own leaves.
-  if (last_external && pushed_parent) {
-    StackNode *parent = head->node;
-    parent->scanner_state_id = stack_node_replayed_state(parent->inline_link.node, parent->inline_link.subtree);
-  }
-  for (uint32_t i = 0; i < extras.size; ++i) {
-    Subtree extra = *array_get(&extras, i);
-    wb_ts_stack_push(self, version, extra, state);
-    if (i + 1 < last_external) {
-      head->node->scanner_state_id = stack_node_replayed_state(head->node->inline_link.node, extra);
-    }
-  }
-}
-
-static uint32_t stack_node_replayed_state(StackNode *node, Subtree tree) {
-  if (!ts_subtree_has_external_tokens(tree)) return node->scanner_state_id;
-  // Bound work on deep extras. An unknown intermediate state prevents merging.
-  unsigned remaining = 64;
-  while (ts_subtree_child_count(tree)) {
-    const Subtree *children = ts_subtree_children(tree);
-    uint32_t i = ts_subtree_child_count(tree);
-    do {
-      if (!remaining-- || !i) return UINT32_MAX;
-      tree = children[--i];
-    } while (!ts_subtree_has_external_tokens(tree));
-  }
-  return ts_subtree_scanner_state_id(tree);
 }
 
 void wb_ts_stack_record_ambiguous_extra(Stack *self) {
@@ -1656,7 +1613,7 @@ static bool stack__same_small_subtree(Subtree a, Subtree b) {
 
 static bool stack__same_lexical_context(const StackHead *left, const StackHead *right) {
   return left->node->after_extra == right->node->after_extra &&
-    left->scanner_state_id == right->scanner_state_id && left->extra_context_id == right->extra_context_id;
+    left->node->scanner_state_id == right->node->scanner_state_id && left->extra_context_id == right->extra_context_id;
 }
 
 static bool stack__same_parse_state(const StackHead *head1, const StackHead *head2) {
@@ -1928,7 +1885,6 @@ void wb_ts_stack_clear(Stack *self) {
   array_push(&self->heads, ((StackHead) {
     .node = self->base_node,
     .status = StackStatusActive,
-    .scanner_state_id = 0,
     .lookahead_when_paused = NULL_LOOKAHEAD,
   }));
 }
@@ -1966,8 +1922,8 @@ bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *
       for (uint32_t j = 0; j < head->summary->size; j++) fprintf(f, " %u", array_get(head->summary, j)->state);
     }
 
-    if (head->scanner_state_id != 0) {
-      fprintf(f, "\nexternal_scanner_state_id: %u", head->scanner_state_id);
+    if (head->node->scanner_state_id != 0) {
+      fprintf(f, "\nexternal_scanner_state_id: %u", head->node->scanner_state_id);
     }
 
     fprintf(f, "\"]\n");
@@ -2070,7 +2026,6 @@ static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
       wb_ts_subtree_retain(children[1]);
       link->node = stack_node_new(link->node, children[0], node->state, link->node->extra_context_id,
                                   &stack->node_pool, stack->subtree_pool->role_store);
-      link->node->scanner_state_id = stack_node_replayed_state(link->node->inline_link.node, children[0]);
       link->subtree = children[1];
       wb_ts_subtree_release(stack->subtree_pool, group);
     }
