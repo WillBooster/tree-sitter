@@ -738,7 +738,7 @@ static bool stack__needs_iterator(const Stack *self, const StackNode *node) {
     const StackNode *other = array_get(&self->iterators, i)->node;
     if (!stack_node_same_continuation(other, node)) continue;
     uint32_t other_state;
-    if (other == node || !known || !stack_node_scanner_state(other, &other_state) || state == other_state) return false;
+    if (other == node || (known && stack_node_scanner_state(other, &other_state) && state == other_state)) return false;
   }
   return true;
 }
