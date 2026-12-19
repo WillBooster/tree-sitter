@@ -408,7 +408,7 @@ static bool ts_parser__finished_cost_is_bound(const TSParser *self) {
 static bool ts_parser__better_version_exists(
   TSParser *self,
   StackVersion version,
-  bool is_in_error,
+  unsigned version_count,
   unsigned cost
 ) {
   if (ts_parser__finished_cost_is_bound(self) && ts_subtree_error_cost(self->finished_tree) <= cost) {
@@ -418,12 +418,12 @@ static bool ts_parser__better_version_exists(
   Length position = wb_ts_stack_position(self->stack, version);
   ErrorStatus status = {
     .cost = cost,
-    .is_in_error = is_in_error,
+    .is_in_error = false,
     .dynamic_precedence = wb_ts_stack_dynamic_precedence(self->stack, version),
     .node_count = wb_ts_stack_node_count_since_error(self->stack, version),
   };
 
-  for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
+  for (StackVersion i = 0; i < version_count; i++) {
     if (i == version ||
         !wb_ts_stack_is_active(self->stack, i) ||
         wb_ts_stack_position(self->stack, i).bytes < position.bytes) continue;
@@ -441,6 +441,24 @@ static bool ts_parser__better_version_exists(
   }
 
   return false;
+}
+
+static bool ts_parser__should_prune_recovery(
+  TSParser *self,
+  StackVersion version,
+  unsigned current_cost,
+  unsigned skipped_trees,
+  unsigned skipped_bytes,
+  unsigned skipped_rows
+) {
+  unsigned version_count = wb_ts_stack_version_count(self->stack);
+  if (!self->finished_tree.ptr && version_count == 1) return false;
+
+  unsigned cost = current_cost +
+    skipped_trees * ERROR_COST_PER_SKIPPED_TREE +
+    skipped_bytes * ERROR_COST_PER_SKIPPED_CHAR +
+    skipped_rows * ERROR_COST_PER_SKIPPED_LINE;
+  return ts_parser__better_version_exists(self, version, version_count, cost);
 }
 
 static void ts_parser__external_scanner_create(
@@ -2355,12 +2373,11 @@ static void ts_parser__recover(
         // and byte with a different prefix. Let the normal stack merge compare them.
         if (would_merge && !(self->performed_guard_repair && wb_ts_stack_unconfirmed_recovery(self->stack, version))) continue;
 
-        unsigned new_cost =
-          current_error_cost +
-          entry.depth * ERROR_COST_PER_SKIPPED_TREE +
-          (position.bytes - entry.position.bytes) * ERROR_COST_PER_SKIPPED_CHAR +
-          (position.extent.row - entry.position.extent.row) * ERROR_COST_PER_SKIPPED_LINE;
-        if (ts_parser__better_version_exists(self, version, false, new_cost)) break;
+        if (ts_parser__should_prune_recovery(
+          self, version, current_error_cost, entry.depth,
+          position.bytes - entry.position.bytes,
+          position.extent.row - entry.position.extent.row
+        )) break;
 
         if (
           ts_table_cache_has_actions(self->table_cache, self->language, entry.state, recovery_symbol) &&
@@ -2419,12 +2436,10 @@ static void ts_parser__recover(
     return;
   }
 
-  // Do not recover if the result would clearly be worse than some existing stack version.
-  unsigned new_cost =
-    current_error_cost + ERROR_COST_PER_SKIPPED_TREE +
-    ts_subtree_total_bytes(lookahead.subtree) * ERROR_COST_PER_SKIPPED_CHAR +
-    ts_subtree_total_size(lookahead.subtree).extent.row * ERROR_COST_PER_SKIPPED_LINE;
-  if (ts_parser__better_version_exists(self, version, false, new_cost)) {
+  Length skipped = ts_subtree_total_size(lookahead.subtree);
+  if (ts_parser__should_prune_recovery(
+    self, version, current_error_cost, 1, skipped.bytes, skipped.extent.row
+  )) {
     wb_ts_stack_halt(self->stack, version);
     wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
     return;
