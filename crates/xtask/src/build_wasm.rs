@@ -164,7 +164,6 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
         "-s", "MEMORY_GROWTH_GEOMETRIC_STEP=0",
         "-s", "WASM_BIGINT=1",
         "-s", "MAIN_MODULE=2",
-        "-s", "MALLOC=emmalloc",
         "-D", "TS_WEB_INPUT_ENCODING=TSInputEncodingUTF16LE",
         "-s", "FILESYSTEM=0",
         "-s", "NODEJS_CATCH_EXIT=0",
