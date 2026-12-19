@@ -15,7 +15,12 @@
 #define MAX_PREFERRED_SUBTREE_NODES 32
 #define MAX_SCANNER_HISTORY_STEPS 64
 #define MAX_NODE_POOL_SIZE 256
+// A merged head can retain a distinct scanner history from every active version.
+#if defined(TREE_SITTER_MAX_VERSION_COUNT) && TREE_SITTER_MAX_VERSION_COUNT > 64
+#define MAX_ITERATOR_COUNT (TREE_SITTER_MAX_VERSION_COUNT)
+#else
 #define MAX_ITERATOR_COUNT 64
+#endif
 #define MAX_EXTRA_CHAIN_COUNT 64
 
 #if defined _WIN32 && !defined __GNUC__
