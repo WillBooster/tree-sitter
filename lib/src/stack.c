@@ -1022,6 +1022,17 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
 }
 
+TSSymbol wb_ts_stack_previous_symbol(const Stack *self, StackVersion version) {
+  const StackNode *node = array_get(&self->heads, version)->node;
+  while (node->link_count == 1) {
+    const StackLink *link = stack_node_links_const(node);
+    if (!link->subtree.ptr) return 0;
+    if (!ts_subtree_extra(link->subtree)) return ts_subtree_symbol(link->subtree);
+    node = link->node;
+  }
+  return 0;
+}
+
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->after_extra;
 }
