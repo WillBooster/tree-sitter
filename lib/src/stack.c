@@ -15,9 +15,7 @@
 #define MAX_PREFERRED_SUBTREE_NODES 32
 #define MAX_SCANNER_HISTORY_STEPS 64
 #define MAX_NODE_POOL_SIZE 256
-// A merged head can retain a distinct scanner history from every active version.
-static const unsigned MAX_ITERATOR_COUNT =
-  (TREE_SITTER_MAX_VERSION_COUNT) > 64 ? (TREE_SITTER_MAX_VERSION_COUNT) : 64;
+#define MAX_ITERATOR_COUNT 64
 #define MAX_EXTRA_CHAIN_COUNT 64
 
 #if defined _WIN32 && !defined __GNUC__
@@ -349,13 +347,14 @@ static bool stack_node_same_continuation(const StackNode *left, const StackNode 
     left->after_extra == right->after_extra;
 }
 
-static bool stack_node_append_link(StackNode *node, StackLink link) {
+static bool stack_node_append_link(const Stack *stack, StackNode *node, StackLink link) {
   unsigned count = stack_node_link_count(node);
   StackLink *links = stack_node_links(node);
   if (count >= LINK_DEDUPLICATION_THRESHOLD) {
     for (unsigned i = 0; i < count; i++) {
       if (stack_node_same_continuation(links[i].node, link.node) &&
-          (count >= MAX_ITERATOR_COUNT || stack_node_same_scanner_history(links[i], link))) return false;
+          ((count >= MAX_ITERATOR_COUNT && count - MAX_ITERATOR_COUNT >= stack->state_count) ||
+           stack_node_same_scanner_history(links[i], link))) return false;
     }
   }
   if (count >= INITIAL_LINK_CAPACITY && (count & (count - 1)) == 0) {
@@ -406,7 +405,7 @@ static void stack_node_add_one_link(
     if (stack_node__try_merge_link(stack, self, &links[i], link, path)) return;
   }
 
-  if (!stack_node_append_link(self, link)) return;
+  if (!stack_node_append_link(stack, self, link)) return;
   stack_node_retain(link.node);
   unsigned node_count = link.node->node_count;
   TSRoleRank dynamic_precedence = link.node->dynamic_precedence;
@@ -733,8 +732,13 @@ static bool stack__select_reductions(ReductionChoices *winners, uint32_t max_red
 
 static bool stack__needs_iterator(const Stack *self, const StackNode *node) {
   if (self->iterators.size - MAX_ITERATOR_COUNT >= self->state_count || node->state == ERROR_STATE) return false;
+  uint32_t state;
+  bool known = stack_node_scanner_state(node, &state);
   for (uint32_t i = 0; i < self->iterators.size; i++) {
-    if (stack_node_same_continuation(array_get(&self->iterators, i)->node, node)) return false;
+    const StackNode *other = array_get(&self->iterators, i)->node;
+    if (!stack_node_same_continuation(other, node)) continue;
+    uint32_t other_state;
+    if (other == node || !known || !stack_node_scanner_state(other, &other_state) || state == other_state) return false;
   }
   return true;
 }
