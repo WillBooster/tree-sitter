@@ -2790,6 +2790,7 @@ dependencies = [
  "serde_json",
  "tree-sitter-cli",
  "tree-sitter-loader",
+ "wasmparser 0.264.0",
 ]
 
 [[package]]
