@@ -27,8 +27,6 @@
 _Static_assert(sizeof(Subtree) == 8, "an inline subtree must fit in 8 bytes");
 _Static_assert(sizeof(SubtreeHeapData) == 56, "a heap subtree must fit in 56 bytes");
 
-// SubtreeArray
-
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
   dest->size = self.size;
   dest->capacity = self.capacity;
@@ -79,8 +77,6 @@ void wb_ts_subtree_array_reverse(SubtreeArray *self) {
     *array_get(self, reverse_index) = swap;
   }
 }
-
-// TreeArena & SubtreePool
 
 void wb_ts_tree_arena_slab_free_all(TreeArenaSlab *head) {
   if (!head) return;
@@ -181,13 +177,13 @@ static void ts_subtree_pool_free_node(SubtreePool *self, SubtreeHeapData *data) 
   }
 }
 
-// Subtree
-
-static inline bool ts_subtree_can_inline(Length padding, Length size) {
+static inline bool ts_subtree_can_inline(Length padding, Length size, uint32_t scanner_state_id) {
   return
     padding.bytes < TS_MAX_INLINE_TREE_LENGTH &&
     padding.extent.row < TS_MAX_INLINE_TREE_ROWS &&
-    padding.extent.column < TS_MAX_INLINE_TREE_LENGTH &&
+    (padding.extent.row
+      ? !scanner_state_id && padding.extent.column < TS_MAX_INLINE_TREE_LENGTH
+      : padding.extent.column == padding.bytes && scanner_state_id <= SUBTREE_INLINE_PAD_COLS_MASK) &&
     size.bytes < TS_MAX_INLINE_TREE_LENGTH &&
     size.extent.row == 0 &&
     size.extent.column == size.bytes;
@@ -198,7 +194,8 @@ static inline Subtree ts_subtree_pack_inline(
   Length padding,
   Length size,
   TSSymbolMetadata metadata,
-  uint64_t inline_flags
+  uint64_t inline_flags,
+  uint32_t scanner_state_id
 ) {
   uint64_t raw =
     SUBTREE_INLINE_BIT |
@@ -209,7 +206,7 @@ static inline Subtree ts_subtree_pack_inline(
     ((uint64_t)size.bytes << SUBTREE_INLINE_SIZE_SHIFT) |
     ((uint64_t)padding.bytes << SUBTREE_INLINE_PAD_BYTES_SHIFT) |
     ((uint64_t)padding.extent.row << SUBTREE_INLINE_PAD_ROWS_SHIFT) |
-    ((uint64_t)padding.extent.column << SUBTREE_INLINE_PAD_COLS_SHIFT);
+    ((uint64_t)(padding.extent.row ? padding.extent.column : scanner_state_id) << SUBTREE_INLINE_PAD_COLS_SHIFT);
   return (Subtree) {.bits = ts_subtree_inline_raw(raw)};
 }
 
@@ -223,13 +220,12 @@ Subtree wb_ts_subtree_new_leaf(
 
   if (
     symbol <= TS_MAX_INLINE_TREE_SYMBOL &&
-    scanner_state_id == 0 &&
-    ts_subtree_can_inline(padding, size)
+    ts_subtree_can_inline(padding, size, scanner_state_id)
   ) {
     uint64_t inline_flags =
       (extra ? SUBTREE_INLINE_EXTRA : 0ULL) |
       (has_external_tokens ? SUBTREE_INLINE_EXTERNAL : 0ULL);
-    return ts_subtree_pack_inline(symbol, padding, size, metadata, inline_flags);
+    return ts_subtree_pack_inline(symbol, padding, size, metadata, inline_flags, scanner_state_id);
   }
 
   SubtreeHeapData *data = wb_ts_subtree_pool_alloc_node(pool, 0);
@@ -267,7 +263,8 @@ void wb_ts_subtree_set_symbol(
       uint64_t preserved = ts_subtree_inline_raw(current.bits) &
         (SUBTREE_INLINE_EXTRA | SUBTREE_INLINE_MISSING | SUBTREE_INLINE_EXTERNAL);
       *self = ts_subtree_to_mut_unsafe(ts_subtree_pack_inline(
-        symbol, ts_subtree_padding(current), ts_subtree_size(current), metadata, preserved
+        symbol, ts_subtree_padding(current), ts_subtree_size(current), metadata, preserved,
+        ts_subtree_scanner_state_id(current)
       ));
       return;
     }
@@ -277,7 +274,7 @@ void wb_ts_subtree_set_symbol(
       ts_subtree_padding(current),
       ts_subtree_size(current),
       ts_subtree_has_external_tokens(current),
-      0,
+      ts_subtree_scanner_state_id(current),
       language
     );
     MutableSubtree mut_spilled = ts_subtree_to_mut_unsafe(spilled);
@@ -335,6 +332,7 @@ Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *pool, Subtree leaf, uint
     *result.ptr = (SubtreeHeapData){
       .symbol = ts_subtree_symbol(leaf), .padding = ts_subtree_padding(leaf), .size = ts_subtree_size(leaf),
       .flags = flags, .ref_count = 1, .promoted_identifier = true,
+      .scanner_state_id = ts_subtree_scanner_state_id(leaf),
     };
   }
   result.ptr->identifier_roles = roles;
@@ -351,7 +349,9 @@ void wb_ts_subtree_compact_identifiers(SubtreePool *pool, MutableSubtree parent)
     uint64_t flags = (ts_subtree_extra(child) ? SUBTREE_INLINE_EXTRA : 0) |
                      (ts_subtree_missing(child) ? SUBTREE_INLINE_MISSING : 0) |
                      (ts_subtree_has_external_tokens(child) ? SUBTREE_INLINE_EXTERNAL : 0);
-    children[i] = ts_subtree_pack_inline(child.ptr->symbol, child.ptr->padding, child.ptr->size, metadata, flags);
+    children[i] = ts_subtree_pack_inline(
+      child.ptr->symbol, child.ptr->padding, child.ptr->size, metadata, flags, child.ptr->scanner_state_id
+    );
     wb_ts_subtree_release(pool, child);
   }
 }
