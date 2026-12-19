@@ -280,9 +280,13 @@ static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSSt
     }
     node->error_cost += ts_subtree_error_cost(subtree);
     node->position = length_add(node->position, size);
-    node->node_count += stack__subtree_node_count(subtree);
-    node->dynamic_precedence =
-      ts_rank_add(store, node->dynamic_precedence, ts_subtree_dynamic_precedence(subtree));
+    if (ts_subtree_is_inline(subtree)) {
+      node->node_count += ts_subtree_visible(subtree);
+    } else {
+      node->node_count += stack__subtree_node_count(subtree);
+      node->dynamic_precedence =
+        ts_rank_add(store, node->dynamic_precedence, ts_subtree_dynamic_precedence(subtree));
+    }
   }
   return node;
 }
