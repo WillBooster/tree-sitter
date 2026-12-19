@@ -139,7 +139,6 @@ typedef struct {
   uint32_t lookahead_size;
   uint32_t ascii_stride;
   uint32_t ascii_limit;
-  uint32_t utf8_fast_limit;
   uint32_t advance_count;
   uint32_t first_decode_error_byte;
   bool track_columns;
@@ -199,6 +198,15 @@ void wb_ts_lexer_advance_ascii_columns(Lexer *self, Length from, Length to, bool
 bool wb_ts_lexer_set_included_ranges(Lexer *self, const TSRange *ranges, uint32_t count);
 const TSRange *wb_ts_lexer_included_ranges(const Lexer *self, uint32_t *count);
 
+static inline TSInputEncoding ts_lexer_encoding(const Lexer *self) {
+#ifdef TS_WEB_INPUT_ENCODING
+  (void)self;
+  return TS_WEB_INPUT_ENCODING;
+#else
+  return self->input.encoding;
+#endif
+}
+
 static inline void ts_lexer_reset_fast(Lexer *self, Length position) {
   if (TS_UNLIKELY(position.bytes != self->current_position.bytes)) {
     wb_ts_lexer_reset(self, position);
@@ -207,7 +215,7 @@ static inline void ts_lexer_reset_fast(Lexer *self, Length position) {
 
 static inline void ts_lexer_start_fast(Lexer *self) {
   if (TS_LIKELY(
-    self->current_position.bytes < self->utf8_fast_limit &&
+    self->current_position.bytes < self->ascii_limit &&
     (uint32_t)self->data.lookahead < 0x80u &&
     !self->track_columns
   )) {

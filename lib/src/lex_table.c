@@ -66,7 +66,7 @@ TS_FORCE_INLINE bool ts_lex_step_simple_meta(
 TS_FORCE_INLINE uint16_t ts_lex_finish_fast_step(
   Lexer *self, uint16_t act, uint32_t start_bytes, const uint8_t *ptr_start, LexFastPos cur
 );
-static TS_NOINLINE bool ts_lex_run_fallback(Lexer *self, TSLexTableView *v, LexSlowStart init);
+static inline bool ts_lex_run_fallback(Lexer *self, TSLexTableView *v, LexSlowStart init);
 static bool ts_lex_run_loop(
   Lexer *self, TSLexTableView *v, LexSlowStart init, TSLexerCheckpoint *tags
 );
@@ -179,7 +179,9 @@ bool wb_ts_lexer_lex_table(Lexer *self, const uint16_t *table, TSStateId start_s
 // A run never crosses into the next included range, so only its start can be the start of a later range, where
 // `mark_end` places an empty token at the previous range's end; the general loop handles that position.
 static inline bool ts_lex_can_run_utf8_ascii(const Lexer *self) {
-  return self->current_position.bytes < self->utf8_fast_limit &&
+  return ts_lexer_encoding(self) == TSInputEncodingUTF8 &&
+    self->current_position.bytes < self->ascii_limit &&
+    !self->logger.log && !self->dead_ends &&
     !self->has_decode_error &&
     (uint32_t)self->data.lookahead < 0x80u &&
     (self->current_included_range_index == 0 ||
@@ -195,27 +197,24 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
   bool wide_base
 ) {
   uint16_t state = *state_ptr;
-  uint16_t initial_state = state;
   Length start = self->current_position;
   bool marked_end = false;
-  uint32_t start_bytes = start.bytes;
-  const uint8_t *ptr_start = (const uint8_t *)self->chunk + (start_bytes - self->chunk_start);
-  const uint8_t *ptr_limit = (const uint8_t *)self->chunk + (self->utf8_fast_limit - self->chunk_start);
+  const uint8_t *ptr_start = (const uint8_t *)self->chunk + (start.bytes - self->chunk_start);
+  const uint8_t *ptr_limit = (const uint8_t *)self->chunk + (self->ascii_limit - self->chunk_start);
   LexFastPos cur = {ptr_start, start.extent.row, start.extent.column};
   for (;;) {
     TSLexStateMeta sm = ts_lex_state_meta_as(v, state, wide_base);
-    uint16_t acc = sm.acc;
     uint16_t act = ts_lex_ascii_next(v, sm, cur.ptr, ptr_limit);
-    if ((acc | act) >= TS_LEX_EXTENDED_FLAG) break;
-    Length pos = {start_bytes + (uint32_t)(cur.ptr - ptr_start), {cur.row, cur.col}};
-    if (acc != 0) {
-      ts_lex_record_simple_accept(self, acc, pos, tag0);
+    if ((sm.acc | act) >= TS_LEX_EXTENDED_FLAG) break;
+    Length pos = {start.bytes + (uint32_t)(cur.ptr - ptr_start), {cur.row, cur.col}};
+    if (sm.acc != 0) {
+      ts_lex_record_simple_accept(self, sm.acc, pos, tag0);
       *result = true;
       marked_end = true;
     }
     if (act == 0) {
       ts_lex_end_ascii_run(self, start, ptr_start, cur, marked_end);
-      ts_lex_maybe_record_dead_ends(self, v, initial_state, start, *result);
+      ts_lex_maybe_record_dead_ends(self, v, *state_ptr, start, *result);
       return true;
     }
     if (act & TS_LEX_SIMPLE_TAG0_FLAG) *tag0 = (TSLexerCheckpoint){{pos.bytes, cur.row, cur.col}};
@@ -223,7 +222,7 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
     if ((uint16_t)(act & ~TS_LEX_SIMPLE_SKIP_FLAG) == (uint16_t)(state + 1u)) {
       cur = ts_lex_ascii_self_loop(v, sm, act, cur, ptr_limit);
     }
-    state = ts_lex_finish_fast_step(self, act, start_bytes, ptr_start, cur);
+    state = ts_lex_finish_fast_step(self, act, start.bytes, ptr_start, cur);
   }
   *state_ptr = state;
   ts_lex_end_ascii_run(self, start, ptr_start, cur, marked_end);
@@ -290,7 +289,7 @@ TS_FORCE_INLINE uint16_t ts_lex_finish_fast_step(
   return (act & TS_LEX_SIMPLE_STATE_MASK) - 1u;
 }
 
-static TS_NOINLINE bool ts_lex_run_fallback(Lexer *self, TSLexTableView *v, LexSlowStart init) {
+static inline bool ts_lex_run_fallback(Lexer *self, TSLexTableView *v, LexSlowStart init) {
   TSLexerCheckpoint stack_tags[TS_LEX_STACK_TAG_CAPACITY];
   TSLexerCheckpoint *tags = NULL;
   if (v->tag_count > TS_LEX_STACK_TAG_CAPACITY) {
@@ -430,8 +429,8 @@ static inline uint16_t ts_lex_next_action(
 static inline bool ts_lex_can_run_unicode_fast(const Lexer *self) {
   return !self->track_columns &&
     !self->has_decode_error &&
-    (self->input.encoding == TSInputEncodingUTF8 ||
-     self->input.encoding == TSInputEncodingUTF16LE) &&
+    (ts_lexer_encoding(self) == TSInputEncodingUTF8 ||
+     ts_lexer_encoding(self) == TSInputEncodingUTF16LE) &&
     !self->logger.log &&
     self->current_position.bytes < self->ascii_limit &&
     (uint32_t)self->data.lookahead < 0x110000u;
@@ -444,7 +443,7 @@ static TS_NOINLINE bool ts_lex_unicode_fast(
   TSLexerCheckpoint *tags,
   bool *result
 ) {
-  bool utf16 = self->input.encoding == TSInputEncodingUTF16LE;
+  bool utf16 = ts_lexer_encoding(self) == TSInputEncodingUTF16LE;
   uint16_t state = *state_ptr;
   uint32_t start_bytes = self->current_position.bytes;
   uint32_t limit_bytes = ts_lex_fast_limit(self, start_bytes);
@@ -585,12 +584,12 @@ TS_FORCE_INLINE void ts_lex_commit_cursor(
   self->advance_count += advanced;
   if (self->advance_count >= 64u && !wb_ts_lexer_flush_operations(self)) return;
   if (!self->has_operation_limit) {
-    if (self->input.encoding == TSInputEncodingUTF8 && ptr[0] < 0x80u) {
+    if (ts_lexer_encoding(self) == TSInputEncodingUTF8 && ptr[0] < 0x80u) {
       self->data.lookahead = ptr[0];
       self->lookahead_size = 1u;
       return;
     }
-    if (self->input.encoding == TSInputEncodingUTF16LE && ptr < ptr_limit &&
+    if (ts_lexer_encoding(self) == TSInputEncodingUTF16LE && ptr < ptr_limit &&
         ptr[0] < 0x80u && ptr[1] == 0) {
       self->data.lookahead = ptr[0];
       self->lookahead_size = 2u;
