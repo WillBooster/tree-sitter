@@ -1543,6 +1543,11 @@ static bool stack__best_completed_rank(const Stack *stack, const StackNode *node
 // code-gauge-allow functionCognitiveComplexity -- compare bounded common suffixes before their completed alternatives
 static int stack__preferred_budget_path(const Stack *stack, const StackHead *left, const StackHead *right) {
   const StackNode *a = left->node, *b = right->node;
+  const TSNameRoleStore *store = stack->subtree_pool->role_store;
+  TSRoleTuple l = ts_rank_tuple(store, a->dynamic_precedence), r = ts_rank_tuple(store, b->dynamic_precedence);
+  if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) {
+    return ts_rank_better(store, a->dynamic_precedence, b->dynamic_precedence) ? -1 : 1;
+  }
   if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
       left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
   for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS; depth++) {
@@ -1553,16 +1558,14 @@ static int stack__preferred_budget_path(const Stack *stack, const StackHead *lef
       if (a == b || !stack_node__can_merge_predecessors(a, b)) return 0;
       continue;
     }
-    StackNode *predecessor = x[0].node;
     if (!x[0].subtree.ptr || !ts_subtree_child_count(x[0].subtree)) return 0;
     Subtree reference = x[0].subtree;
     TSRoleRank best[2];
-    if (!stack__best_completed_rank(stack, a, predecessor, reference, &best[0]) ||
-        !stack__best_completed_rank(stack, b, predecessor, reference, &best[1])) return 0;
-    if (ts_rank_tuple(stack->subtree_pool->role_store, best[0]).cost !=
-        ts_rank_tuple(stack->subtree_pool->role_store, best[1]).cost) return 0;
-    if (ts_rank_better(stack->subtree_pool->role_store, best[1], best[0])) return 1;
-    return ts_rank_better(stack->subtree_pool->role_store, best[0], best[1]) ? -1 : 0;
+    if (!stack__best_completed_rank(stack, a, x[0].node, reference, &best[0]) ||
+        !stack__best_completed_rank(stack, b, x[0].node, reference, &best[1])) return 0;
+    if (ts_rank_tuple(store, best[0]).cost != ts_rank_tuple(store, best[1]).cost) return 0;
+    if (ts_rank_better(store, best[1], best[0])) return 1;
+    return ts_rank_better(store, best[0], best[1]) ? -1 : 0;
   }
   return 0;
 }
@@ -1641,14 +1644,7 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery)) return false;
   if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
-    TSNameRoleStore *store = self->subtree_pool->role_store;
-    TSRoleTuple left = ts_rank_tuple(store, head1->node->dynamic_precedence);
-    TSRoleTuple right = ts_rank_tuple(store, head2->node->dynamic_precedence);
-    if (left.cost == right.cost && left.capture_fallbacks != right.capture_fallbacks) {
-      merge->preferred = left.capture_fallbacks < right.capture_fallbacks ? -1 : 1;
-    } else {
-      merge->preferred = stack__preferred_budget_path(self, head1, head2);
-    }
+    merge->preferred = stack__preferred_budget_path(self, head1, head2);
   }
   return true;
 }
