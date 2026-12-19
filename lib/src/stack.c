@@ -340,6 +340,7 @@ static bool stack_node__try_merge_link(
 );
 static void stack_node_finish_merge(StackNode *, StackLink, SubtreePool *, bool);
 static bool stack_node__can_merge_predecessors(StackLink left, StackLink right);
+static bool stack_node_same_scanner_history(StackLink left, StackLink right);
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
   return left->state == right->state && left->extra_context_id == right->extra_context_id &&
@@ -351,7 +352,8 @@ static bool stack_node_append_link(StackNode *node, StackLink link) {
   StackLink *links = stack_node_links(node);
   if (count >= LINK_DEDUPLICATION_THRESHOLD) {
     for (unsigned i = 0; i < count; i++) {
-      if (stack_node_same_continuation(links[i].node, link.node)) return false;
+      if (stack_node_same_continuation(links[i].node, link.node) &&
+          (count >= MAX_ITERATOR_COUNT || stack_node_same_scanner_history(links[i], link))) return false;
     }
   }
   if (count >= INITIAL_LINK_CAPACITY && (count & (count - 1)) == 0) {
@@ -467,16 +469,20 @@ static void stack_node_finish_merge(StackNode *self, StackLink existing, Subtree
   }
 }
 
+static bool stack_node__can_merge_predecessors(StackLink left, StackLink right) {
+  return stack_node_same_continuation(left.node, right.node) &&
+    left.node->position.bytes == right.node->position.bytes &&
+    left.node->error_cost == right.node->error_cost &&
+    stack_node_same_scanner_history(left, right);
+}
+
 static bool stack_node_scanner_state(const StackNode *, uint32_t *);
 
-static bool stack_node__can_merge_predecessors(StackLink left, StackLink right) {
-  if (!stack_node_same_continuation(left.node, right.node) ||
-      left.node->position.bytes != right.node->position.bytes ||
-      left.node->error_cost != right.node->error_cost) return false;
-
+static bool stack_node_same_scanner_history(StackLink left, StackLink right) {
+  if (left.node == right.node) return true;
   // The heads have equal scanner states. Only an external token can hide a difference below them.
-  if (!left.subtree.ptr || (!ts_subtree_has_external_tokens(left.subtree) &&
-                            !ts_subtree_has_external_tokens(right.subtree))) return true;
+  if ((!left.subtree.ptr || !ts_subtree_has_external_tokens(left.subtree)) &&
+      (!right.subtree.ptr || !ts_subtree_has_external_tokens(right.subtree))) return true;
   uint32_t a, b;
   return stack_node_scanner_state(left.node, &a) && stack_node_scanner_state(right.node, &b) && a == b;
 }
