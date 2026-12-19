@@ -54,8 +54,6 @@ static void ts_lex_grow_dead_slots(TSLexDeadEndCache *cache);
 static inline uint32_t ts_lex_dead_hash(uint16_t state, uint32_t byte);
 
 void wb_ts_lexer_clear_cache(Lexer *self) {
-  if (self->main_lex_cache.unicode_exc) ts_free(self->main_lex_cache.unicode_exc);
-  if (self->kw_lex_cache.unicode_exc) ts_free(self->kw_lex_cache.unicode_exc);
   self->main_lex_cache = (TSLexTableView){0};
   self->kw_lex_cache = (TSLexTableView){0};
   wb_ts_lexer_clear_dead_ends(self);
@@ -213,7 +211,6 @@ static TSLexDeadEndCache *ts_lex_ensure_dead_cache(Lexer *self, const uint16_t *
     c->slot_mask = TS_LEX_DEAD_END_INIT_SLOTS - 1u;
     c->end_cap = TS_LEX_DEAD_END_INIT_ENDS;
     self->dead_ends = c;
-    self->utf8_fast_limit = 0;
   }
   return self->dead_ends;
 }

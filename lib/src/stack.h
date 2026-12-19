@@ -50,6 +50,7 @@ uint32_t wb_ts_stack_halted_version_count(Stack *self);
 // empty, this returns the initial state, 1.
 TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);
 
+TSSymbol wb_ts_stack_previous_symbol(const Stack *self, StackVersion version);
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
@@ -59,8 +60,6 @@ void wb_ts_stack_restore_extra_context(Stack *self, StackVersion version);
 void wb_ts_stack_set_extra_context(Stack *self, StackVersion version, uint32_t context);
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version);
-
-void wb_ts_stack_set_external_scanner_state_id(Stack *self, StackVersion version, uint32_t state_id);
 
 // Get the position of the given version of the stack within the document.
 Length wb_ts_stack_position(const Stack *, StackVersion);

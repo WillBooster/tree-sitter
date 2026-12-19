@@ -124,7 +124,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
             "-g",
         ]
     } else {
-        vec!["-O2", "-flto", "--minify", "0"]
+        vec!["-Os", "-flto", "--minify", "0"]
     };
 
     if args.verbose {
@@ -164,6 +164,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
         "-s", "MEMORY_GROWTH_GEOMETRIC_STEP=0",
         "-s", "WASM_BIGINT=1",
         "-s", "MAIN_MODULE=2",
+        "-D", "TS_WEB_INPUT_ENCODING=TSInputEncodingUTF16LE",
         "-s", "FILESYSTEM=0",
         "-s", "NODEJS_CATCH_EXIT=0",
         "-s", "NODEJS_CATCH_REJECTION=0",

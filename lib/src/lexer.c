@@ -115,11 +115,6 @@ static bool ts_lexer__eof(const TSLexer *_self) {
   return self->current_included_range_index == self->included_range_count;
 }
 
-static inline void ts_lexer__clear_ascii_limit(Lexer *self) {
-  self->ascii_limit = 0;
-  self->utf8_fast_limit = 0;
-}
-
 static inline void ts_lexer__update_ascii_limit(Lexer *self) {
   uint32_t stride = self->ascii_stride;
   if (
@@ -128,7 +123,7 @@ static inline void ts_lexer__update_ascii_limit(Lexer *self) {
     !self->lookahead_size ||
     self->current_included_range_index >= self->included_range_count
   ) {
-    ts_lexer__clear_ascii_limit(self);
+    self->ascii_limit = 0;
     return;
   }
 
@@ -148,14 +143,13 @@ static inline void ts_lexer__update_ascii_limit(Lexer *self) {
   }
 
   self->ascii_limit = limit < 2 * stride ? 0 : limit - 2 * stride + 1;
-  self->utf8_fast_limit = (stride == 1 && !self->logger.log && !self->dead_ends) ? self->ascii_limit : 0;
 }
 
 static void ts_lexer__clear_chunk(Lexer *self) {
   self->chunk = NULL;
   self->chunk_size = 0;
   self->chunk_start = 0;
-  ts_lexer__clear_ascii_limit(self);
+  self->ascii_limit = 0;
 }
 
 static void ts_lexer__get_chunk(Lexer *self) {
@@ -169,7 +163,7 @@ static void ts_lexer__get_chunk(Lexer *self) {
   if (!self->chunk_size) {
     self->current_included_range_index = self->included_range_count;
     self->chunk = NULL;
-    ts_lexer__clear_ascii_limit(self);
+    self->ascii_limit = 0;
   }
 }
 
@@ -179,7 +173,7 @@ static bool ts_lexer__needs_more_character_bytes(
   uint32_t character_size
 ) {
   if (size >= character_size) return false;
-  if (self->input.encoding == TSInputEncodingUTF8) {
+  if (ts_lexer_encoding(self) == TSInputEncodingUTF8) {
     return self->data.lookahead == TS_DECODE_ERROR && self->lookahead_size == size;
   }
   return size < 2 || U16_IS_LEAD(self->data.lookahead);
@@ -218,11 +212,12 @@ static void ts_lexer__join_split_character(
   self->chunk_size = size;
 }
 
-static TSDecodeFunction ts_lexer__decode_fn(TSInput input) {
-  if (input.encoding == TSInputEncodingUTF8) return ts_decode_utf8;
-  if (input.encoding == TSInputEncodingUTF16LE) return ts_decode_utf16_le;
-  if (input.encoding == TSInputEncodingUTF16BE) return ts_decode_utf16_be;
-  return input.decode;
+static TSDecodeFunction ts_lexer__decode_fn(const Lexer *self) {
+  TSInputEncoding encoding = ts_lexer_encoding(self);
+  if (encoding == TSInputEncodingUTF8) return ts_decode_utf8;
+  if (encoding == TSInputEncodingUTF16LE) return ts_decode_utf16_le;
+  if (encoding == TSInputEncodingUTF16BE) return ts_decode_utf16_be;
+  return self->input.decode;
 }
 
 static void ts_lexer__decode_split_lookahead(
@@ -231,7 +226,7 @@ static void ts_lexer__decode_split_lookahead(
   const uint8_t *chunk,
   uint32_t size
 ) {
-  uint32_t character_size = self->input.encoding == TSInputEncodingUTF8 && U8_IS_LEAD(chunk[0])
+  uint32_t character_size = ts_lexer_encoding(self) == TSInputEncodingUTF8 && U8_IS_LEAD(chunk[0])
     ? 1 + U8_COUNT_TRAIL_BYTES(chunk[0])
     : self->ascii_stride == 2 ? 4 : 0;
   if (character_size) {
@@ -251,13 +246,13 @@ void wb_ts_lexer_get_lookahead(Lexer *self) {
   if (size == 0) {
     self->lookahead_size = 1;
     self->data.lookahead = '\0';
-    ts_lexer__clear_ascii_limit(self);
+    self->ascii_limit = 0;
     return;
   }
 
   const uint8_t *chunk = (const uint8_t *)self->chunk + position_in_chunk;
 
-  if (self->input.encoding == TSInputEncodingUTF8 && chunk[0] < 0x80) {
+  if (ts_lexer_encoding(self) == TSInputEncodingUTF8 && chunk[0] < 0x80) {
     self->data.lookahead = chunk[0];
     self->lookahead_size = 1;
     ts_lexer__update_ascii_limit(self);
@@ -265,7 +260,7 @@ void wb_ts_lexer_get_lookahead(Lexer *self) {
   }
 
   if (
-    self->input.encoding == TSInputEncodingUTF16LE &&
+    ts_lexer_encoding(self) == TSInputEncodingUTF16LE &&
     size >= 2 &&
     chunk[0] < 0x80 &&
     chunk[1] == 0
@@ -276,7 +271,7 @@ void wb_ts_lexer_get_lookahead(Lexer *self) {
     return;
   }
 
-  TSDecodeFunction decode = ts_lexer__decode_fn(self->input);
+  TSDecodeFunction decode = ts_lexer__decode_fn(self);
   self->lookahead_size = decode(chunk, size, &self->data.lookahead);
   if (
     size < 4 && (
@@ -400,7 +395,7 @@ static void ts_lexer_goto(Lexer *self, Length position) {
 
     self->lookahead_size = 0;
     self->data.lookahead = '\0';
-    ts_lexer__clear_ascii_limit(self);
+    self->ascii_limit = 0;
   } else {
     self->current_included_range_index = self->included_range_count;
     const TSRange *last_included_range = &self->included_ranges[self->included_range_count - 1];
@@ -583,11 +578,12 @@ static void ts_lexer__advance(TSLexer *self, bool skip) {
 }
 
 static void ts_lexer__select_advance(Lexer *self) {
+  TSInputEncoding encoding = ts_lexer_encoding(self);
   self->data.advance =
     self->logger.log ? ts_lexer__advance :
-    self->input.encoding == TSInputEncodingUTF8 ? ts_lexer__advance_utf8 :
-    self->input.encoding == TSInputEncodingUTF16LE ? ts_lexer__advance_utf16_le :
-    self->input.encoding == TSInputEncodingUTF16BE ? ts_lexer__advance_utf16_be :
+    encoding == TSInputEncodingUTF8 ? ts_lexer__advance_utf8 :
+    encoding == TSInputEncodingUTF16LE ? ts_lexer__advance_utf16_le :
+    encoding == TSInputEncodingUTF16BE ? ts_lexer__advance_utf16_be :
     ts_lexer__advance;
 }
 
@@ -607,7 +603,7 @@ static const void *ts_lexer__peek_units(const TSLexer *_self, uint32_t *count, u
   // The guarded advance and the log see characters one at a time.
   if (
     position >= self->ascii_limit ||
-    !ts_lexer__encoding_is_native(self->input.encoding) ||
+    !ts_lexer__encoding_is_native(ts_lexer_encoding(self)) ||
     self->saved_advance ||
     self->logger.log
   ) return NULL;
@@ -742,6 +738,7 @@ static void ts_lexer__replay_columns(Lexer *self, bool display) {
     ts_lexer__set_column_data(self, 0);
     self->display_column_data = (ColumnData) {0, self->display_tab_width != 0, true};
   }
+  if (ts_lexer__eof(&self->data)) return;
   if (!self->chunk) ts_lexer__get_chunk(self);
   if (!ts_lexer__eof(&self->data)) {
     wb_ts_lexer_get_lookahead(self);
@@ -834,9 +831,10 @@ void wb_ts_lexer_delete(Lexer *self) {
 void wb_ts_lexer_set_input(Lexer *self, TSInput input) {
   wb_ts_lexer_clear_dead_ends(self);
   self->input = input;
+  TSInputEncoding encoding = ts_lexer_encoding(self);
   self->ascii_stride =
-    input.encoding == TSInputEncodingUTF8 ? 1 :
-    input.encoding == TSInputEncodingUTF16LE || input.encoding == TSInputEncodingUTF16BE ? 2 : 0;
+    encoding == TSInputEncodingUTF8 ? 1 :
+    encoding == TSInputEncodingUTF16LE || encoding == TSInputEncodingUTF16BE ? 2 : 0;
   self->track_columns = self->included_ranges != &wb_ts_default_range;
   ts_lexer__select_advance(self);
   ts_lexer__clear_column_checkpoints(self);

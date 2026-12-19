@@ -270,7 +270,7 @@ static TSTree *parse_with_callback(
   char *input_buffer,
   bool has_progress_callback
 ) {
-  TSInput input = {input_buffer, call_parse_callback, TSInputEncodingUTF16LE, NULL};
+  TSInput input = {input_buffer, call_parse_callback, TS_WEB_INPUT_ENCODING, NULL};
   TSParseOptions options = {
     .payload = NULL,
     .progress_callback = has_progress_callback ? progress_callback : NULL,

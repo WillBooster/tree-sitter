@@ -9,7 +9,8 @@
 #include <inttypes.h>
 #include <stdio.h>
 
-#define BASE_LINK_COUNT 8
+#define INITIAL_LINK_CAPACITY 4
+#define LINK_DEDUPLICATION_THRESHOLD 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
 #define MAX_NODE_POOL_SIZE 256
@@ -22,6 +23,11 @@
 #define forceinline static inline __attribute__((always_inline))
 #endif
 
+_Static_assert(
+  INITIAL_LINK_CAPACITY >= 2 && (INITIAL_LINK_CAPACITY & (INITIAL_LINK_CAPACITY - 1)) == 0,
+  "Stack link capacity must grow from a power of two"
+);
+
 typedef struct StackNode StackNode;
 
 typedef struct {
@@ -32,11 +38,18 @@ typedef struct {
 struct StackNode {
   Length position;
   uint32_t ref_count;
-  unsigned error_cost;
-  unsigned node_count;
+  union {
+    struct {
+      unsigned error_cost;
+      unsigned node_count;
+    };
+    // Only nodes with no remaining references can lend their counters to the release list.
+    StackNode *next_pending;
+  };
   TSRoleRank dynamic_precedence;
-  TSStateId state;
+  uint32_t scanner_state_id;
   uint32_t extra_context_id;
+  TSStateId state;
   uint8_t link_count;
   bool after_extra;
   union {
@@ -98,7 +111,6 @@ typedef struct {
   StackNode *node;
   StackSummary *summary;
   unsigned node_count_at_last_error;
-  uint32_t scanner_state_id;
   uint32_t extra_context_id;
   uint32_t name_role_context_id;
   LookaheadToken lookahead_when_paused;
@@ -188,35 +200,26 @@ static void stack_node_release(
   StackNodePool *pool,
   SubtreePool *subtree_pool
 ) {
-  Array(StackNode *) pending = array_new();
-recur:
-  ts_assert(self->ref_count != 0);
-  if (--self->ref_count > 0) goto next;
+  ts_assert(self->ref_count > 0);
+  if (--self->ref_count > 0) return;
 
-  StackLink *links = stack_node_links(self);
-  StackNode *first_predecessor = NULL;
-  for (unsigned i = stack_node_link_count(self); i > 0; i--) {
-    StackLink link = links[i - 1];
-    if (link.subtree.ptr) wb_ts_subtree_release(subtree_pool, link.subtree);
-    if (i == 1) {
-      first_predecessor = link.node;
-    } else {
-      array_push(&pending, link.node);
+  self->next_pending = NULL;
+  while (self) {
+    StackNode *pending = self->next_pending;
+    StackLink *links = stack_node_links(self);
+    for (unsigned i = stack_node_link_count(self); i > 0; i--) {
+      StackLink link = links[i - 1];
+      if (link.subtree.ptr) wb_ts_subtree_release(subtree_pool, link.subtree);
+      ts_assert(link.node->ref_count > 0);
+      if (--link.node->ref_count == 0) {
+        link.node->next_pending = pending;
+        pending = link.node;
+      }
     }
+    if (self->link_count > 1) ts_free(self->overflow.links);
+    stack_node_recycle(pool, self);
+    self = pending;
   }
-  if (self->link_count > 1) ts_free(self->overflow.links);
-  stack_node_recycle(pool, self);
-  if (first_predecessor) {
-    self = first_predecessor;
-    goto recur;
-  }
-
-next:
-  if (pending.size > 0) {
-    self = array_pop(&pending);
-    goto recur;
-  }
-  array_delete(&pending);
 }
 
 static inline void stack_node_recycle(StackNodePool *pool, StackNode *node) {
@@ -229,9 +232,7 @@ static inline void stack_node_recycle(StackNodePool *pool, StackNode *node) {
   }
 }
 
-/// Get the number of nodes in the subtree, for the purpose of measuring
-/// how much progress has been made by a given version of the stack.
-static uint32_t stack__subtree_node_count(Subtree subtree) {
+forceinline uint32_t stack__subtree_node_count(Subtree subtree) {
   uint32_t count = ts_subtree_visible_descendant_count(subtree);
   if (ts_subtree_visible(subtree)) count++;
 
@@ -250,6 +251,8 @@ static StackNode *stack_node_alloc(StackNodePool *pool) {
   pool->size--;
   return node;
 }
+
+forceinline void stack_node_add_subtree(StackNode *, Subtree, TSNameRoleStore *);
 
 static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
                                  StackNodePool *pool, TSNameRoleStore *store) {
@@ -270,20 +273,29 @@ static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSSt
   node->link_count = 1;
   node->after_extra = previous_node->after_extra;
   node->extra_context_id = extra_context_id;
+  node->scanner_state_id = previous_node->scanner_state_id;
   node->inline_link = (StackLink) {.node = previous_node, .subtree = subtree};
 
-  if (subtree.ptr) {
-    Length size = ts_subtree_total_size(subtree);
-    if (size.bytes || ts_subtree_extra(subtree) || ts_subtree_has_external_tokens(subtree)) {
-      node->after_extra = ts_subtree_trailing_extra(subtree);
-    }
-    node->error_cost += ts_subtree_error_cost(subtree);
-    node->position = length_add(node->position, size);
+  if (subtree.ptr) stack_node_add_subtree(node, subtree, store);
+  return node;
+}
+
+forceinline void stack_node_add_subtree(StackNode *node, Subtree subtree, TSNameRoleStore *store) {
+  Length size = ts_subtree_total_size(subtree);
+  bool external = ts_subtree_has_external_tokens(subtree);
+  if (external) node->scanner_state_id = ts_subtree_scanner_state_id(subtree);
+  if (size.bytes || ts_subtree_extra(subtree) || external) {
+    node->after_extra = ts_subtree_trailing_extra(subtree);
+  }
+  node->error_cost += ts_subtree_error_cost(subtree);
+  node->position = length_add(node->position, size);
+  if (ts_subtree_is_inline(subtree)) {
+    node->node_count += ts_subtree_visible(subtree);
+  } else {
     node->node_count += stack__subtree_node_count(subtree);
     node->dynamic_precedence =
       ts_rank_add(store, node->dynamic_precedence, ts_subtree_dynamic_precedence(subtree));
   }
-  return node;
 }
 
 static bool stack__subtree_is_equivalent(Subtree left, Subtree right) {
@@ -337,21 +349,21 @@ static bool stack_node__can_merge_predecessors(const StackNode *left, const Stac
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
   return left->state == right->state && left->extra_context_id == right->extra_context_id &&
-    left->after_extra == right->after_extra;
+    left->after_extra == right->after_extra && left->scanner_state_id == right->scanner_state_id;
 }
 
 static bool stack_node_append_link(StackNode *node, StackLink link) {
   unsigned count = stack_node_link_count(node);
   StackLink *links = stack_node_links(node);
-  if (count >= BASE_LINK_COUNT) {
+  if (count >= LINK_DEDUPLICATION_THRESHOLD) {
     for (unsigned i = 0; i < count; i++) {
       if (stack_node_same_continuation(links[i].node, link.node)) return false;
     }
-    if ((count & (count - 1)) == 0) {
-      links = node->overflow.links = ts_realloc(links, 2 * count * sizeof(StackLink));
-    }
+  }
+  if (count >= INITIAL_LINK_CAPACITY && (count & (count - 1)) == 0) {
+    links = node->overflow.links = ts_realloc(links, 2 * count * sizeof(StackLink));
   } else if (count == 1) {
-    links = ts_malloc(BASE_LINK_COUNT * sizeof(StackLink));
+    links = ts_malloc(INITIAL_LINK_CAPACITY * sizeof(StackLink));
     links[0] = node->inline_link;
     node->overflow.links = links;
   }
@@ -504,7 +516,6 @@ static StackVersion ts_stack__add_version(
   StackHead head = {
     .node = node,
     .node_count_at_last_error = original->node_count_at_last_error,
-    .scanner_state_id = original->scanner_state_id,
     .extra_context_id = original->extra_context_id,
     .name_role_context_id = original->name_role_context_id,
     .capture_fallback = original->capture_fallback,
@@ -639,7 +650,7 @@ static void stack__select_distinct_continuations(ReductionChoices *choices, TSNa
     ReductionChoice *choice = array_get(choices, i);
     const StackNode *node = choice->node;
     if (node->state == ERROR_STATE) continue;
-    uint32_t hash = (node->extra_context_id * 2654435761u + node->state) * 2u + node->after_extra;
+    uint32_t hash = ((node->extra_context_id * 2654435761u + node->state) * 2u + node->after_extra) ^ node->scanner_state_id;
     uint32_t index = hash & (slots.size - 1);
     while (*array_get(&slots, index)) {
       ReductionChoice *best = array_get(choices, *array_get(&slots, index) - 1);
@@ -1011,6 +1022,17 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
 }
 
+TSSymbol wb_ts_stack_previous_symbol(const Stack *self, StackVersion version) {
+  const StackNode *node = array_get(&self->heads, version)->node;
+  while (node->link_count == 1) {
+    const StackLink *link = stack_node_links_const(node);
+    if (!link->subtree.ptr) return 0;
+    if (!ts_subtree_extra(link->subtree)) return ts_subtree_symbol(link->subtree);
+    node = link->node;
+  }
+  return 0;
+}
+
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->after_extra;
 }
@@ -1040,11 +1062,7 @@ void wb_ts_stack_restore_extra_context(Stack *self, StackVersion version) {
 }
 
 uint32_t wb_ts_stack_external_scanner_state_id(const Stack *self, StackVersion version) {
-  return array_get(&self->heads, version)->scanner_state_id;
-}
-
-void wb_ts_stack_set_external_scanner_state_id(Stack *self, StackVersion version, uint32_t state_id) {
-  array_get(&self->heads, version)->scanner_state_id = state_id;
+  return array_get(&self->heads, version)->node->scanner_state_id;
 }
 
 unsigned wb_ts_stack_error_cost(const Stack *self, StackVersion version) {
@@ -1536,6 +1554,11 @@ static bool stack__best_completed_rank(const Stack *stack, const StackNode *node
 // code-gauge-allow functionCognitiveComplexity -- compare bounded common suffixes before their completed alternatives
 static int stack__preferred_budget_path(const Stack *stack, const StackHead *left, const StackHead *right) {
   const StackNode *a = left->node, *b = right->node;
+  const TSNameRoleStore *store = stack->subtree_pool->role_store;
+  TSRoleTuple l = ts_rank_tuple(store, a->dynamic_precedence), r = ts_rank_tuple(store, b->dynamic_precedence);
+  if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) {
+    return ts_rank_better(store, a->dynamic_precedence, b->dynamic_precedence) ? -1 : 1;
+  }
   if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
       left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
   for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS; depth++) {
@@ -1546,16 +1569,14 @@ static int stack__preferred_budget_path(const Stack *stack, const StackHead *lef
       if (a == b || !stack_node__can_merge_predecessors(a, b)) return 0;
       continue;
     }
-    StackNode *predecessor = x[0].node;
     if (!x[0].subtree.ptr || !ts_subtree_child_count(x[0].subtree)) return 0;
     Subtree reference = x[0].subtree;
     TSRoleRank best[2];
-    if (!stack__best_completed_rank(stack, a, predecessor, reference, &best[0]) ||
-        !stack__best_completed_rank(stack, b, predecessor, reference, &best[1])) return 0;
-    if (ts_rank_tuple(stack->subtree_pool->role_store, best[0]).cost !=
-        ts_rank_tuple(stack->subtree_pool->role_store, best[1]).cost) return 0;
-    if (ts_rank_better(stack->subtree_pool->role_store, best[1], best[0])) return 1;
-    return ts_rank_better(stack->subtree_pool->role_store, best[0], best[1]) ? -1 : 0;
+    if (!stack__best_completed_rank(stack, a, x[0].node, reference, &best[0]) ||
+        !stack__best_completed_rank(stack, b, x[0].node, reference, &best[1])) return 0;
+    if (ts_rank_tuple(store, best[0]).cost != ts_rank_tuple(store, best[1]).cost) return 0;
+    if (ts_rank_better(store, best[1], best[0])) return 1;
+    return ts_rank_better(store, best[0], best[1]) ? -1 : 0;
   }
   return 0;
 }
@@ -1606,7 +1627,7 @@ static bool stack__same_small_subtree(Subtree a, Subtree b) {
 
 static bool stack__same_lexical_context(const StackHead *left, const StackHead *right) {
   return left->node->after_extra == right->node->after_extra &&
-    left->scanner_state_id == right->scanner_state_id && left->extra_context_id == right->extra_context_id;
+    left->node->scanner_state_id == right->node->scanner_state_id && left->extra_context_id == right->extra_context_id;
 }
 
 static bool stack__same_parse_state(const StackHead *head1, const StackHead *head2) {
@@ -1634,14 +1655,7 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery)) return false;
   if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
-    TSNameRoleStore *store = self->subtree_pool->role_store;
-    TSRoleTuple left = ts_rank_tuple(store, head1->node->dynamic_precedence);
-    TSRoleTuple right = ts_rank_tuple(store, head2->node->dynamic_precedence);
-    if (left.cost == right.cost && left.capture_fallbacks != right.capture_fallbacks) {
-      merge->preferred = left.capture_fallbacks < right.capture_fallbacks ? -1 : 1;
-    } else {
-      merge->preferred = stack__preferred_budget_path(self, head1, head2);
-    }
+    merge->preferred = stack__preferred_budget_path(self, head1, head2);
   }
   return true;
 }
@@ -1878,7 +1892,6 @@ void wb_ts_stack_clear(Stack *self) {
   array_push(&self->heads, ((StackHead) {
     .node = self->base_node,
     .status = StackStatusActive,
-    .scanner_state_id = 0,
     .lookahead_when_paused = NULL_LOOKAHEAD,
   }));
 }
@@ -1916,8 +1929,8 @@ bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *
       for (uint32_t j = 0; j < head->summary->size; j++) fprintf(f, " %u", array_get(head->summary, j)->state);
     }
 
-    if (head->scanner_state_id != 0) {
-      fprintf(f, "\nexternal_scanner_state_id: %u", head->scanner_state_id);
+    if (head->node->scanner_state_id != 0) {
+      fprintf(f, "\nexternal_scanner_state_id: %u", head->node->scanner_state_id);
     }
 
     fprintf(f, "\"]\n");

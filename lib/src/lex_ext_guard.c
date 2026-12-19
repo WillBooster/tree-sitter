@@ -164,7 +164,6 @@ static void ts_lexer_jump_to_ext_eof(Lexer *self, bool skip) {
   self->chunk_size = 0;
   self->chunk_start = 0;
   self->ascii_limit = 0;
-  self->utf8_fast_limit = 0;
   self->data.lookahead = '\0';
   self->lookahead_size = 1;
   ts_lex_disarm_ext_guard(self);
@@ -258,7 +257,6 @@ static void ts_lex_restore_ext_eof_state(Lexer *self, SavedExtEofState saved) {
   self->chunk_size = 0;
   self->chunk_start = 0;
   self->ascii_limit = 0;
-  self->utf8_fast_limit = 0;
   self->data.lookahead = '\0';
   self->lookahead_size = 1;
 }

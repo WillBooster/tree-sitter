@@ -1,0 +1,9 @@
+============================================
+A scanner reset preserves the preferred pair
+============================================
+id:[x]
+---
+(source_file
+  (prefix (b) (start_b))
+  (item (item_b))
+  (end))

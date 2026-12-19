@@ -34,6 +34,7 @@ extern "C" {
 #define SUBTREE_INLINE_PAD_BYTES_MASK 0xFFFULL
 #define SUBTREE_INLINE_PAD_ROWS_SHIFT 43
 #define SUBTREE_INLINE_PAD_ROWS_MASK 0x1FFULL
+// With single-line padding the column equals the byte count, freeing this field for the scanner state ID.
 #define SUBTREE_INLINE_PAD_COLS_SHIFT 52
 #define SUBTREE_INLINE_PAD_COLS_MASK 0xFFFULL
 
@@ -56,10 +57,11 @@ extern "C" {
 #include "./parse_rank.h"
 
 typedef struct {
-  Length padding;
+  _Alignas(8) Length padding;
   Length size;
   uint32_t error_cost;
   uint32_t child_count;
+  uint32_t scanner_state_id;
   TSSymbol symbol;
   uint16_t production_id;
   uint16_t repeat_depth;
@@ -78,7 +80,6 @@ typedef struct {
     };
     struct {
       int32_t lookahead_char;
-      uint32_t scanner_state_id;
       uint32_t identifier_roles;
       bool promoted_identifier;
     };
@@ -303,10 +304,13 @@ static inline uint32_t ts_subtree_identifier_roles(Subtree self) {
 }
 
 static inline uint32_t ts_subtree_scanner_state_id(Subtree self) {
+  if (ts_subtree_is_inline(self)) {
+    uint64_t raw = ts_subtree_inline_raw(self.bits);
+    if ((raw >> SUBTREE_INLINE_PAD_ROWS_SHIFT) & SUBTREE_INLINE_PAD_ROWS_MASK) return 0;
+    return (uint32_t)(raw >> SUBTREE_INLINE_PAD_COLS_SHIFT);
+  }
   if (
     self.ptr &&
-    !ts_subtree_is_inline(self) &&
-    self.ptr->child_count == 0 &&
     ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS)
   ) {
     return self.ptr->scanner_state_id;
@@ -349,6 +353,7 @@ static inline Length ts_subtree_padding(Subtree self) {
         (uint32_t)((raw >> SUBTREE_INLINE_PAD_COLS_SHIFT) & SUBTREE_INLINE_PAD_COLS_MASK),
       },
     };
+    if (!result.extent.row) result.extent.column = result.bytes;
     return result;
   }
   return self.ptr->padding;
