@@ -8,7 +8,7 @@
         "@semantic-release/commit-analyzer": "13.0.1",
         "@semantic-release/release-notes-generator": "14.1.1",
         "@willbooster/prettier-config": "10.4.0",
-        "@willbooster/wb": "24.4.6",
+        "@willbooster/wb": "24.4.7",
         "lefthook": "2.3.2",
         "prettier": "3.10.2",
         "prettier-plugin-java": "2.12.0",
@@ -122,7 +122,7 @@
 
     "@willbooster/shared-lib": ["@willbooster/shared-lib@10.18.0", "", {}, "sha512-R3wgsiueBaFvWU/uj8JXCvq3nkRQPfsb7j2ShZlkgAHYodiOBQt13kXuj/kDiEI9YJTdn9b0UvchuV3JBootOw=="],
 
-    "@willbooster/wb": ["@willbooster/wb@24.4.6", "", { "dependencies": { "@textlint-rule/textlint-rule-no-invalid-control-character": "3.0.0", "@textlint/kernel": "16.1.4", "@textlint/module-interop": "16.1.4", "@textlint/textlint-plugin-markdown": "16.1.4", "chalk": "6.0.1", "code-gauge": "13.1.5", "dotenv": "18.0.10", "dotenv-expand": "13.0.0", "fast-glob": "3.3.3", "fastest-levenshtein": "1.0.16", "globby": "17.0.0", "jsonc-parser": "3.3.1", "semver": "7.8.6", "smol-toml": "1.9.1", "textlint-filter-rule-node-types": "1.1.0", "textlint-rule-ja-space-between-half-and-full-width": "3.1.0", "textlint-rule-no-zero-width-spaces": "1.0.2", "yaml": "2.9.1", "yargs": "18.2.1", "zod": "4.6.7" }, "bin": { "wb": "bin/index.js" } }, "sha512-uGLUW7ZoaEfUFzNLhIGvXXoJw/t80/Ohkh+UVzrkoqFGmunDZFJehD/fNTOary0n6BKkz8JXRc7enj5hn7BQOQ=="],
+    "@willbooster/wb": ["@willbooster/wb@24.4.7", "", { "dependencies": { "@textlint-rule/textlint-rule-no-invalid-control-character": "3.0.0", "@textlint/kernel": "16.1.4", "@textlint/module-interop": "16.1.4", "@textlint/textlint-plugin-markdown": "16.1.4", "chalk": "6.0.1", "code-gauge": "13.1.5", "dotenv": "18.0.10", "dotenv-expand": "13.0.0", "fast-glob": "3.3.3", "fastest-levenshtein": "1.0.16", "globby": "17.0.0", "jsonc-parser": "3.3.1", "semver": "7.8.6", "smol-toml": "1.9.1", "textlint-filter-rule-node-types": "1.1.0", "textlint-rule-ja-space-between-half-and-full-width": "3.1.0", "textlint-rule-no-zero-width-spaces": "1.0.2", "yaml": "2.9.1", "yargs": "18.2.1", "zod": "4.6.7" }, "bin": { "wb": "bin/index.js" } }, "sha512-GLpVcJ5XigVG5Cnz7BeQmjR/q5l9+OzNr6PwBjgdOf+BCsuRLnk9rpsGvmwJGojdR697t+oOpzcee5HQyMRBVw=="],
 
     "agent-base": ["agent-base@9.0.0", "", {}, "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA=="],
 
