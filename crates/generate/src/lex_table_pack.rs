@@ -55,8 +55,7 @@ struct CombTable {
     state_template: Vec<u16>,
     template_base: Vec<u32>,
     template_default: Vec<u16>,
-    comb_check: Vec<u16>,
-    comb_action: Vec<u16>,
+    slots: Vec<[u16; 2]>,
 }
 
 type LexTemplate = (u16, Vec<(u16, u16)>);
@@ -111,12 +110,12 @@ pub fn pack_lex_table(
     let tag_count = start_tag_count(states)?;
     let mut ext_transitions = DedupPool::default();
     let mut ext_accepts = DedupPool::default();
-    let classes = build_char_classes(states, &mut ext_transitions)?;
+    let mut classes = build_char_classes(states, &mut ext_transitions)?;
     let state_accept = states
         .iter()
         .map(|state| encode_accept(state, symbol_ids, &mut ext_accepts))
         .collect::<RenderResult<Vec<_>>>()?;
-    let comb = build_comb_table(&classes.state_rows, classes.class_count)?;
+    let comb = build_comb_table(&mut classes)?;
     let direct_kw = allow_direct_keyword_lookup
         && tag_count <= 1
         && ext_accepts.words.is_empty()
@@ -153,13 +152,13 @@ fn assemble_lex_table(
 ) -> RenderResult<Vec<u16>> {
     let unicode_range_count = u16::try_from(classes.unicode_classes.len())
         .map_err(|_| RenderError::LexTable("unicode range count exceeds 65535".into()))?;
-    let comb_len = u32::try_from(comb.comb_check.len())
+    let comb_len = u32::try_from(comb.slots.len())
         .map_err(|_| RenderError::LexTable("lexer comb table exceeds u32".into()))?;
     let state_stride = if comb.wide_base { 5 } else { 4 };
     let total_words = 141usize
         + classes.unicode_classes.len() * 3
         + usize::from(state_count) * state_stride
-        + comb.comb_check.len() * 2
+        + comb.slots.len() * 2
         + ext_transitions.len()
         + ext_accepts.len();
     let total_words_u32 = u32::try_from(total_words)
@@ -182,9 +181,7 @@ fn assemble_lex_table(
     }
     out.extend_from_slice(&classes.unicode_classes);
     push_state_meta(&mut out, comb, state_accept);
-    for (&chk, &act) in comb.comb_check.iter().zip(&comb.comb_action) {
-        out.extend([chk, act]);
-    }
+    out.extend_from_slice(comb.slots.as_flattened());
     out.extend_from_slice(ext_transitions);
     out.extend_from_slice(ext_accepts);
     debug_assert_eq!(out.len(), total_words);
@@ -411,46 +408,97 @@ fn fill_class_tables(
     (ascii_class, unicode_ends, unicode_classes)
 }
 
-fn build_comb_table(state_rows: &[Vec<(u16, u16)>], class_count: u16) -> RenderResult<CombTable> {
-    let (state_template, templates) = dedup_templates(state_rows, class_count)?;
-    let template_count = templates.len() as u16;
-    let template_default = templates.iter().map(|&(def, _)| def).collect::<Vec<_>>();
+fn build_comb_table(classes: &mut CharClasses) -> RenderResult<CombTable> {
+    let class_count = classes.class_count;
+    let (state_template, mut templates) = dedup_templates(&classes.state_rows, class_count)?;
     let mut order = (0..templates.len())
         .filter(|&id| !templates[id].1.is_empty())
         .collect::<Vec<_>>();
     order.sort_unstable_by_key(|&id| (Reverse(templates[id].1.len()), id));
 
-    let mut template_base = vec![0u32; templates.len()];
-    let mut comb_check = vec![u16::MAX; usize::from(class_count)];
-    let mut comb_action = vec![0u16; usize::from(class_count)];
-    let mut first_free_slot = 0usize;
-    let mut max_base = 0usize;
-    for tmpl_id in order {
-        let base = place_template(
-            tmpl_id as u16,
-            &templates[tmpl_id].1,
-            class_count,
-            &mut first_free_slot,
-            &mut comb_check,
-            &mut comb_action,
-        )?;
-        template_base[tmpl_id] = base as u32;
-        max_base = max_base.max(base);
-    }
-    let min_len = max_base + usize::from(class_count);
-    if comb_check.len() < min_len {
-        comb_check.resize(min_len, u16::MAX);
-        comb_action.resize(min_len, 0);
+    let mut layout = place_templates(&templates, &order, class_count)?;
+    let remap = cluster_classes(&mut templates, class_count);
+    let clustered = place_templates(&templates, &order, class_count)?;
+    if clustered.slots.len() < layout.slots.len() {
+        layout = clustered;
+        for class in classes
+            .ascii_class
+            .iter_mut()
+            .chain(&mut classes.unicode_classes)
+        {
+            *class = remap[usize::from(*class)];
+        }
     }
     Ok(CombTable {
-        template_count,
-        wide_base: u16::try_from(max_base).is_err(),
+        template_count: templates.len() as u16,
+        wide_base: layout.slots.len() - usize::from(class_count) > usize::from(u16::MAX),
         state_template,
-        template_base,
-        template_default,
-        comb_check,
-        comb_action,
+        template_base: layout.bases,
+        template_default: templates.iter().map(|&(def, _)| def).collect(),
+        slots: layout.slots,
     })
+}
+
+fn cluster_classes(templates: &mut [LexTemplate], class_count: u16) -> Vec<u16> {
+    let mut counts = vec![0usize; usize::from(class_count)];
+    for (_, exceptions) in templates.iter() {
+        for &(class, _) in exceptions {
+            counts[usize::from(class)] += 1;
+        }
+    }
+    // EOF is class zero in the runtime, independent of the character maps.
+    let mut order: Vec<_> = (1..class_count).collect();
+    order.sort_by_key(|&class| Reverse(counts[usize::from(class)]));
+    let mut remap = vec![0; counts.len()];
+    for (new, old) in (1..).zip(order) {
+        remap[usize::from(old)] = new;
+    }
+    for (_, exceptions) in templates {
+        for (class, _) in exceptions.iter_mut() {
+            *class = remap[usize::from(*class)];
+        }
+        exceptions.sort_unstable_by_key(|&(class, _)| class);
+    }
+    remap
+}
+
+struct Layout {
+    bases: Vec<u32>,
+    slots: Vec<[u16; 2]>,
+}
+
+fn place_templates(
+    templates: &[LexTemplate],
+    order: &[usize],
+    class_count: u16,
+) -> RenderResult<Layout> {
+    let mut bases = vec![0; templates.len()];
+    let width = usize::from(class_count);
+    let mut slots = vec![[u16::MAX, 0]; width];
+    let mut first_free = 0;
+    for &id in order {
+        let exceptions = &templates[id].1;
+        while first_free < slots.len() && slots[first_free][0] != u16::MAX {
+            first_free += 1;
+        }
+        let mut base = first_free.saturating_sub(usize::from(exceptions[0].0));
+        while exceptions.iter().any(|&(class, _)| {
+            slots
+                .get(base + usize::from(class))
+                .is_some_and(|slot| slot[0] != u16::MAX)
+        }) {
+            base += 1;
+        }
+        bases[id] = u32::try_from(base)
+            .map_err(|_| RenderError::LexTable("lexer comb base exceeds u32".into()))?;
+        if slots.len() < base + width {
+            slots.resize(base + width, [u16::MAX, 0]);
+        }
+        for &(class, action) in exceptions {
+            slots[base + usize::from(class)] = [id as u16, action];
+        }
+    }
+    Ok(Layout { bases, slots })
 }
 
 fn dedup_templates(
@@ -505,40 +553,4 @@ fn template_for_row(row: &[(u16, u16)], class_count: u16) -> (u16, Vec<(u16, u16
         .filter_map(|(cls, act)| (act != default_act).then_some((cls as u16, act)))
         .collect();
     (default_act, exceptions)
-}
-
-fn place_template(
-    tmpl_id: u16,
-    exceptions: &[(u16, u16)],
-    class_count: u16,
-    first_free_slot: &mut usize,
-    comb_check: &mut Vec<u16>,
-    comb_action: &mut Vec<u16>,
-) -> RenderResult<usize> {
-    while *first_free_slot < comb_check.len() && comb_check[*first_free_slot] != u16::MAX {
-        *first_free_slot += 1;
-    }
-    let first_cls = usize::from(exceptions[0].0);
-    let mut base = first_free_slot.saturating_sub(first_cls);
-    loop {
-        let needed = base + usize::from(class_count);
-        if comb_check.len() < needed {
-            comb_check.resize(needed, u16::MAX);
-            comb_action.resize(needed, 0);
-        }
-        if exceptions
-            .iter()
-            .all(|&(cls, _)| comb_check[base + usize::from(cls)] == u16::MAX)
-        {
-            for &(cls, act) in exceptions {
-                let slot = base + usize::from(cls);
-                comb_check[slot] = tmpl_id;
-                comb_action[slot] = act;
-            }
-            return u32::try_from(base)
-                .map(|_| base)
-                .map_err(|_| RenderError::LexTable("lexer comb base exceeds u32".into()));
-        }
-        base += 1;
-    }
 }

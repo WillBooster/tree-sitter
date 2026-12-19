@@ -90,12 +90,7 @@ TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
   return (TSLexStateMeta){ts_lex_read_u32(sm), sm[2], sm[3], sm[4]};
 }
 
-static inline uint16_t ts_lex_unicode_range(
-  const TSLexTableView *v,
-  uint32_t cp,
-  uint32_t *range_lo,
-  uint32_t *range_span
-) {
+static inline uint32_t ts_lex_unicode_index(const TSLexTableView *v, uint32_t cp) {
   uint32_t low = 0;
   uint32_t high = v->unicode_range_count - 1u;
   while (low < high) {
@@ -106,17 +101,16 @@ static inline uint16_t ts_lex_unicode_range(
       high = mid;
     }
   }
-  uint32_t lo = low == 0 ? 0x80u : ts_lex_read_u32(&v->unicode_ends[(low - 1u) * 2u]) + 1u;
-  uint32_t hi = ts_lex_read_u32(&v->unicode_ends[low * 2u]);
-  *range_lo = lo;
-  *range_span = hi - lo;
-  return v->unicode_classes[low];
+  return low;
+}
+
+static inline TSLexRange ts_lex_unicode_range(const TSLexTableView *v, uint32_t first, uint32_t last) {
+  uint32_t lo = first ? ts_lex_read_u32(&v->unicode_ends[2 * first - 2]) + 1u : 0x80u;
+  return (TSLexRange){lo, ts_lex_read_u32(&v->unicode_ends[2 * last]) - lo};
 }
 
 static inline uint16_t ts_lex_unicode_class(const TSLexTableView *v, uint32_t cp) {
-  uint32_t lo = 0;
-  uint32_t span = 0;
-  return ts_lex_unicode_range(v, cp, &lo, &span);
+  return v->unicode_classes[ts_lex_unicode_index(v, cp)];
 }
 
 static inline uint16_t ts_lex_char_class(const TSLexTableView *v, int32_t lookahead, bool eof) {
