@@ -12,6 +12,9 @@ extern "C" {
 typedef struct Stack Stack;
 
 typedef unsigned StackVersion;
+#ifndef TREE_SITTER_MAX_VERSION_COUNT
+#define TREE_SITTER_MAX_VERSION_COUNT 6
+#endif
 #define STACK_VERSION_NONE ((StackVersion)-1)
 
 typedef struct {
