@@ -77,10 +77,6 @@ static inline TSLexStateMeta ts_lex_state_meta(const TSLexTableView *v, uint16_t
   return ts_lex_state_meta_as(v, state, v->wide_base);
 }
 
-/**
- * The ASCII and UTF-16 loops specialize on table width for throughput. The UTF-8 Unicode loop
- * shares both widths to keep the runtime smaller.
- */
 TS_FORCE_INLINE TSLexStateMeta ts_lex_state_meta_as(
   const TSLexTableView *v,
   uint16_t state,
