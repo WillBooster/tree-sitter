@@ -13,6 +13,7 @@
 #define LINK_DEDUPLICATION_THRESHOLD 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
+#define MAX_SCANNER_HISTORY_STEPS 64
 #define MAX_NODE_POOL_SIZE 256
 #define MAX_ITERATOR_COUNT 64
 #define MAX_EXTRA_CHAIN_COUNT 64
@@ -338,7 +339,7 @@ static bool stack_node__try_merge_link(
   Stack *stack, StackNode *self, StackLink *existing_link, StackLink link, StackLinkMergePath *path
 );
 static void stack_node_finish_merge(StackNode *, StackLink, SubtreePool *, bool);
-static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right);
+static bool stack_node__can_merge_predecessors(StackLink left, StackLink right);
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
   return left->state == right->state && left->extra_context_id == right->extra_context_id &&
@@ -430,7 +431,7 @@ static bool stack_node__try_merge_link(
   if (!stack__subtree_is_equivalent(existing_link->subtree, link.subtree)) return false;
   bool same_predecessor = existing_link->node == link.node;
   if (!same_predecessor && (
-    !stack_node__can_merge_predecessors(existing_link->node, link.node) ||
+    !stack_node__can_merge_predecessors(*existing_link, link) ||
     (subtree_pool->role_store && link.subtree.ptr &&
      ts_subtree_dynamic_precedence(link.subtree) != ts_subtree_dynamic_precedence(existing_link->subtree))
   )) {
@@ -466,10 +467,46 @@ static void stack_node_finish_merge(StackNode *self, StackLink existing, Subtree
   }
 }
 
-static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right) {
-  return stack_node_same_continuation(left, right) &&
-    left->position.bytes == right->position.bytes &&
-    left->error_cost == right->error_cost;
+static bool stack_node_scanner_state(const StackNode *, uint32_t *);
+
+static bool stack_node__can_merge_predecessors(StackLink left, StackLink right) {
+  if (!stack_node_same_continuation(left.node, right.node) ||
+      left.node->position.bytes != right.node->position.bytes ||
+      left.node->error_cost != right.node->error_cost) return false;
+
+  // The heads have equal scanner states. Only an external token can hide a difference below them.
+  if (!left.subtree.ptr || (!ts_subtree_has_external_tokens(left.subtree) &&
+                            !ts_subtree_has_external_tokens(right.subtree))) return true;
+  uint32_t a, b;
+  return stack_node_scanner_state(left.node, &a) && stack_node_scanner_state(right.node, &b) && a == b;
+}
+
+static bool stack_node_scanner_state(const StackNode *node, uint32_t *state) {
+  // Bound repeated searches through long stacks. Keep separate paths if equality is unknown.
+  unsigned remaining = MAX_SCANNER_HISTORY_STEPS;
+  Subtree tree;
+  do {
+    if (!node->link_count) {
+      *state = 0;
+      return true;
+    }
+    if (!remaining--) return false;
+    // All incoming links to a merged node agree on its scanner state.
+    StackLink link = stack_node_links_const(node)[0];
+    node = link.node;
+    tree = link.subtree;
+  } while (!tree.ptr || !ts_subtree_has_external_tokens(tree));
+
+  while (ts_subtree_child_count(tree)) {
+    const Subtree *children = ts_subtree_children(tree);
+    uint32_t i = ts_subtree_child_count(tree);
+    do {
+      if (!remaining-- || !i) return false;
+      tree = children[--i];
+    } while (!ts_subtree_has_external_tokens(tree));
+  }
+  *state = ts_subtree_scanner_state_id(tree);
+  return true;
 }
 
 static void stack_node_update_node_count(StackNode *self) {
@@ -1527,7 +1564,7 @@ static int stack__preferred_completed_role_path(const Stack *stack, const StackH
       !ts_subtree_child_count(y.subtree) && stack__subtree_is_equivalent(x.subtree, y.subtree)) {
     a = x.node;
     b = y.node;
-    if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return 0;
+    if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(x, y)) return 0;
     x = stack_node_links_const(a)[0];
     y = stack_node_links_const(b)[0];
   }
@@ -1548,7 +1585,7 @@ static int stack__preferred_budget_path(const Stack *stack, const StackHead *lef
     const StackLink *x = stack_node_links_const(a), *y = stack_node_links_const(b);
     if (a->link_count == 1 && b->link_count == 1 && stack__same_small_subtree(x[0].subtree, y[0].subtree)) {
       a = x[0].node; b = y[0].node;
-      if (a == b || !stack_node__can_merge_predecessors(a, b)) return 0;
+      if (a == b || !stack_node__can_merge_predecessors(x[0], y[0])) return 0;
       continue;
     }
     StackNode *predecessor = x[0].node;
