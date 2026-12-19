@@ -74,6 +74,8 @@ void wb_ts_stack_push_recovery(Stack *self, StackVersion version, Subtree subtre
 // first retain the tree.
 void wb_ts_stack_push(Stack *self, StackVersion version, Subtree subtree, TSStateId state);
 
+void wb_ts_stack_restore_extras(Stack *self, StackVersion version, TSStateId state, SubtreeArray extras, bool pushed_parent);
+
 void wb_ts_stack_record_ambiguous_extra(Stack *self);
 
 // Pop the given number of entries from the given version of the stack. This
