@@ -30,5 +30,77 @@
       "matchPackageNames": ["notify"],
       "allowedVersions": "!/^9\\.0\\.0$/",
     },
+    // 1.0.15: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["anstyle"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(1[.]0[.]15)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(1[.]0[.]15)$/')",
+      ],
+    },
+    // 1.13.0: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["cc"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(1[.]13[.]0)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(1[.]13[.]0)$/')",
+      ],
+    },
+    // 3.5.4: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["ctrlc"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(3[.]5[.]4)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(3[.]5[.]4)$/')",
+      ],
+    },
+    // 0.8.0: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["notify-debouncer-full"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(0[.]8[.]0)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(0[.]8[.]0)$/')",
+      ],
+    },
+    // 2.1.4: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["rustc-hash"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(2[.]1[.]4)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(2[.]1[.]4)$/')",
+      ],
+    },
+    // 0.264.0: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["wasmparser"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(0[.]264[.]0)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(0[.]264[.]0)$/')",
+      ],
+    },
+    // 51.0.1: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["wasmtime-c-api"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(51[.]0[.]1)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(51[.]0[.]1)$/')",
+      ],
+    },
+    // 1.2.8: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
+    {
+      "enabled": false,
+      "matchDepNames": ["webbrowser"],
+      "matchJsonata": [
+        "$matchRegexOrGlob(newVersion, '/^v?(1[.]2[.]8)$/')",
+        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(1[.]2[.]8)$/')",
+      ],
+    },
   ],
 }
