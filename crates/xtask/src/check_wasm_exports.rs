@@ -78,9 +78,12 @@ fn check_wasm_exports() -> Result<()> {
 
     let exports = export_reader
         .filter_map(|line| {
-            line.split_whitespace()
-                .nth(2)
-                .map(|symbol| unprefixed_symbol(symbol).to_string())
+            line.split_whitespace().nth(2).map(|symbol| {
+                symbol
+                    .strip_prefix("_wb_")
+                    .unwrap_or_else(|| unprefixed_symbol(symbol))
+                    .to_string()
+            })
         })
         .filter(|symbol| !EXCLUDES.contains(&symbol.as_str()))
         .collect::<HashSet<_>>();
