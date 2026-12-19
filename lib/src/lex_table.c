@@ -114,7 +114,7 @@ TS_FORCE_INLINE LexFastPos ts_lex_utf16_ascii_self_loop(
 static TS_NOINLINE LexFastPos ts_lex_unicode_self_loop(
   LexUnicodeRun *run, TSLexStateMeta sm, uint16_t act, LexFastPos cur
 );
-static inline bool ts_lex_matches_loop(TSLexTableView *v, TSLexStateMeta sm, uint16_t act, uint32_t cp);
+static TSLexRange ts_lex_loop_exceptions(TSLexTableView *v, TSLexStateMeta sm, uint16_t act);
 static inline uint32_t ts_lex_decode_non_ascii(
   const uint8_t *ptr, const uint8_t *ptr_limit, bool utf16, uint32_t *cp_out
 );
@@ -668,6 +668,7 @@ static TS_NOINLINE LexFastPos ts_lex_unicode_self_loop(
   LexFastPos cur
 ) {
   TSLexTableView *v = run->v;
+  TSLexRange exceptions = ts_lex_loop_exceptions(v, sm, act);
   uint32_t stride = run->utf16 ? 2u : 1u;
   while (cur.ptr < run->ptr_limit) {
     uint16_t u = run->utf16 ? ts_lex_read_u16le(cur.ptr) : cur.ptr[0];
@@ -678,7 +679,7 @@ static TS_NOINLINE LexFastPos ts_lex_unicode_self_loop(
     }
     uint32_t cp = 0;
     uint32_t step = ts_lex_decode_non_ascii(cur.ptr, run->ptr_limit, run->utf16, &cp);
-    if (!step || !ts_lex_matches_loop(v, sm, act, cp)) break;
+    if (!step || (cp - exceptions.lo <= exceptions.span && ts_lex_unicode_action(v, sm, cp) != act)) break;
     cur.ptr += step;
     cur.col += step;
     run->extra_bytes += step - stride;
@@ -686,25 +687,19 @@ static TS_NOINLINE LexFastPos ts_lex_unicode_self_loop(
   return cur;
 }
 
-static inline bool ts_lex_matches_loop(TSLexTableView *v, TSLexStateMeta sm, uint16_t act, uint32_t cp) {
+static TSLexRange ts_lex_loop_exceptions(TSLexTableView *v, TSLexStateMeta sm, uint16_t act) {
   // A self-loop's shift target also identifies its source state.
-  if (act == v->loop_action && cp - v->loop_range.lo <= v->loop_range.span) return true;
-  uint32_t i = ts_lex_unicode_index(v, cp);
-  if (ts_lex_lookup_action(v, sm, v->unicode_classes[i]) != act) return false;
-  // Bound miss cost even for grammars with thousands of Unicode ranges.
-  const uint32_t radius = 16;
-  uint32_t first = i, last = i;
-  while (first && i - first < radius &&
-         ts_lex_lookup_action(v, sm, v->unicode_classes[first - 1]) == act) {
-    first--;
+  for (unsigned i = 0; i < TS_LEX_LOOP_CACHE_SIZE; i++) {
+    if (v->loop_actions[i] == act) return v->loop_ranges[i];
   }
-  while (last + 1 < v->unicode_range_count && last - i < radius &&
-         ts_lex_lookup_action(v, sm, v->unicode_classes[last + 1]) == act) {
-    last++;
-  }
-  v->loop_action = act;
-  v->loop_range = ts_lex_unicode_range(v, first, last);
-  return true;
+  uint32_t first = 0;
+  uint32_t end = v->unicode_range_count;
+  while (first < end && ts_lex_lookup_action(v, sm, v->unicode_classes[first]) == act) first++;
+  while (end > first && ts_lex_lookup_action(v, sm, v->unicode_classes[end - 1]) == act) end--;
+  unsigned slot = v->next_loop++ % TS_LEX_LOOP_CACHE_SIZE;
+  v->loop_actions[slot] = act;
+  v->loop_ranges[slot] = first == end ? (TSLexRange){0} : ts_lex_unicode_range(v, first, end - 1);
+  return v->loop_ranges[slot];
 }
 
 static inline uint32_t ts_lex_decode_non_ascii(
