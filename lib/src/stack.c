@@ -9,7 +9,8 @@
 #include <inttypes.h>
 #include <stdio.h>
 
-#define BASE_LINK_COUNT 8
+#define INITIAL_LINK_CAPACITY 4
+#define LINK_DEDUPLICATION_THRESHOLD 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
 #define MAX_NODE_POOL_SIZE 256
@@ -21,6 +22,11 @@
 #else
 #define forceinline static inline __attribute__((always_inline))
 #endif
+
+_Static_assert(
+  INITIAL_LINK_CAPACITY >= 2 && (INITIAL_LINK_CAPACITY & (INITIAL_LINK_CAPACITY - 1)) == 0,
+  "Stack link capacity must grow from a power of two"
+);
 
 typedef struct StackNode StackNode;
 
@@ -343,15 +349,15 @@ static bool stack_node_same_continuation(const StackNode *left, const StackNode 
 static bool stack_node_append_link(StackNode *node, StackLink link) {
   unsigned count = stack_node_link_count(node);
   StackLink *links = stack_node_links(node);
-  if (count >= BASE_LINK_COUNT) {
+  if (count >= LINK_DEDUPLICATION_THRESHOLD) {
     for (unsigned i = 0; i < count; i++) {
       if (stack_node_same_continuation(links[i].node, link.node)) return false;
     }
-    if ((count & (count - 1)) == 0) {
-      links = node->overflow.links = ts_realloc(links, 2 * count * sizeof(StackLink));
-    }
+  }
+  if (count >= INITIAL_LINK_CAPACITY && (count & (count - 1)) == 0) {
+    links = node->overflow.links = ts_realloc(links, 2 * count * sizeof(StackLink));
   } else if (count == 1) {
-    links = ts_malloc(BASE_LINK_COUNT * sizeof(StackLink));
+    links = ts_malloc(INITIAL_LINK_CAPACITY * sizeof(StackLink));
     links[0] = node->inline_link;
     node->overflow.links = links;
   }
