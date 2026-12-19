@@ -1456,13 +1456,9 @@ static bool ts_parser__eof_token_is_usable(
 // Whether shifting some token from `state` reaches a state that reduces on `lookahead`.
 static bool ts_parser__token_shift_reduces_on(TSParser *self, TSStateId state, TSSymbol lookahead) {
   LookaheadIterator iterator = ts_language_lookaheads(self->language, state);
-  while (ts_lookahead_iterator__next(&iterator)) {
-    if (iterator.symbol == 0 || iterator.symbol >= self->language->token_count) continue;
-    TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, iterator.symbol);
-    if (next_state != 0 && next_state != state &&
-        ts_language_has_reduce_action(self->language, next_state, lookahead)) {
-      return true;
-    }
+  TSStateId next;
+  while ((next = ts_lookahead_iterator__next_shift(&iterator))) {
+    if (ts_language_has_reduce_action(self->language, next, lookahead)) return true;
   }
   return false;
 }
@@ -2165,8 +2161,11 @@ static bool ts_parser__collect_recovery_actions(TSParser *self, TSStateId state,
 
   bool has_shift_action = false;
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
+  const uint32_t *previous_actions = NULL;
   while (ts_lookahead_iterator__next(&iter)) {
     if (iter.symbol == ts_builtin_sym_end || iter.symbol >= self->language->token_count) continue;
+    if (iter.actions == previous_actions) continue;
+    previous_actions = iter.actions;
     if (ts_parser__process_candidate_recovery_actions(self, iter.actions, iter.action_count))
       has_shift_action = true;
   }
@@ -2522,7 +2521,13 @@ static bool ts_parser__state_finishes_root(TSParser *self, TSStateId state) {
   return false;
 }
 
-static TSSymbol ts_parser__sole_missing_token(TSParser *self, TSStateId state);
+typedef struct {
+  TSSymbol symbol;
+  TSStateId state;
+} MissingToken;
+
+static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadIterator *iter, uint32_t *cursor);
+static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter);
 
 static unsigned ts_parser__insertion_chain_limit(TSParser *self, StackVersion version);
 
@@ -2629,20 +2634,16 @@ static bool ts_parser__insert_missing_token(
   bool require_reduction
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, version);
-  TSSymbol first_symbol = require_reduction ? 1 : ts_parser__sole_missing_token(self, state);
-  if (first_symbol == 0) return false;
-  uint32_t symbol_limit = require_reduction ? self->language->token_count : first_symbol + 1;
-  for (TSSymbol missing_symbol = first_symbol; missing_symbol < symbol_limit; missing_symbol++) {
-    TSStateId state_after_missing_symbol = ts_table_cache_next_state(self->table_cache, self->language, state, missing_symbol);
-    if (state_after_missing_symbol == 0 || state_after_missing_symbol == state) {
-      continue;
-    }
-
+  LookaheadIterator iter = ts_language_lookaheads(self->language, state);
+  uint32_t cursor = 1;
+  do {
+    MissingToken token = require_reduction
+      ? ts_parser__next_missing_token(self, &iter, &cursor)
+      : ts_parser__sole_missing_token(&iter);
+    if (!token.state) return false;
     TableEntry entry;
-    ts_table_cache_entry(self->table_cache, self->language, state_after_missing_symbol, ts_subtree_symbol(lookahead), &entry);
-    if (entry.action_count == 0) continue;
-    bool has_reduce = ts_table_entry_has_reduce_action(&entry);
-    if (has_reduce != require_reduction) continue;
+    ts_table_cache_entry(self->table_cache, self->language, token.state, ts_subtree_symbol(lookahead), &entry);
+    if (!entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
 
     // In case the parser is currently outside of any included range, the lexer will
     // snap to the beginning of the next included range. The missing token's padding
@@ -2653,11 +2654,11 @@ static bool ts_parser__insert_missing_token(
 
     StackVersion version_with_missing_tree = wb_ts_stack_copy_version(self->stack, version);
     Subtree missing_tree = wb_ts_subtree_new_missing_leaf(
-      &self->tree_pool, missing_symbol, padding, self->language
+      &self->tree_pool, token.symbol, padding, self->language
     );
     wb_ts_stack_push(
       self->stack, version_with_missing_tree,
-      missing_tree, state_after_missing_symbol
+      missing_tree, token.state
     );
     wb_ts_stack_set_unconfirmed_missing_token(self->stack, version_with_missing_tree, !require_reduction);
 
@@ -2667,7 +2668,7 @@ static bool ts_parser__insert_missing_token(
     )) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
-        SYM_NAME(missing_symbol),
+        SYM_NAME(token.symbol),
         wb_ts_stack_state(self->stack, version_with_missing_tree)
       );
       return true;
@@ -2678,7 +2679,7 @@ static bool ts_parser__insert_missing_token(
     while (wb_ts_stack_version_count(self->stack) > version_with_missing_tree) {
       wb_ts_stack_remove_version(self->stack, version_with_missing_tree);
     }
-  }
+  } while (require_reduction);
   return false;
 }
 
@@ -2691,17 +2692,25 @@ static unsigned ts_parser__insertion_chain_limit(TSParser *self, StackVersion ve
   return MAX_SUMMARY_DEPTH + progress;
 }
 
-static TSSymbol ts_parser__sole_missing_token(TSParser *self, TSStateId state) {
-  TSSymbol result = 0;
-  LookaheadIterator iter = ts_language_lookaheads(self->language, state);
-  while (ts_lookahead_iterator__next(&iter)) {
-    if (iter.symbol == 0 || iter.symbol >= self->language->token_count) continue;
-    TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, iter.symbol);
-    if (next_state == 0 || next_state == state) continue;
-    if (result != 0) return 0;
-    result = iter.symbol;
+static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadIterator *iter, uint32_t *cursor) {
+  // The first successful insertion wins. Grouped rows need the numeric scan to preserve that order.
+  if (ts_lookahead_iterator__is_ordered(iter)) {
+    TSStateId next = ts_lookahead_iterator__next_shift(iter);
+    return (MissingToken){iter->symbol, next};
   }
-  if (result != 0 && wb_ts_language_symbol_metadata(self->language, result).named) return 0;
+  while (*cursor < self->language->token_count) {
+    TSSymbol symbol = (TSSymbol)(*cursor)++;
+    TSStateId next = ts_table_cache_next_state(self->table_cache, self->language, iter->state, symbol);
+    if (next && next != iter->state) return (MissingToken){symbol, next};
+  }
+  return (MissingToken){0};
+}
+
+static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter) {
+  TSStateId next = ts_lookahead_iterator__next_shift(iter);
+  if (!next || wb_ts_language_symbol_metadata(iter->language, iter->symbol).named) return (MissingToken){0};
+  MissingToken result = {iter->symbol, next};
+  if (ts_lookahead_iterator__next_shift(iter)) return (MissingToken){0};
   return result;
 }
 

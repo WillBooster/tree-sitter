@@ -108,6 +108,7 @@ typedef struct {
   uint64_t bitmap_bits;
   uint32_t set_bits;
   uint32_t set_symbol;
+  ActionLayout layout;
   uint16_t table_value;
   uint16_t group_count;
   const uint16_t *descriptor;
@@ -325,7 +326,6 @@ static inline void ts_lookahead_iterator__start_small_row(LookaheadIterator *sel
     self->set_symbol = set[0] * 16u - 16u;
     self->set_data = set + 2;
     self->group_end = self->set_data + set[1];
-    self->set_bits = 0;
     return;
   }
   if (encoding == SMALL_STATE_BITMAP_FLAG) {
@@ -353,6 +353,7 @@ static inline LookaheadIterator ts_language_lookaheads(
 ) {
   LookaheadIterator result = {
     .language = self,
+    .layout = ts_language_action_layout(self),
     .is_small_state = state >= self->large_state_count,
     .is_block_state = state >= self->large_state_count && ts_language_uses_block_table(self),
     .state = state,
@@ -376,8 +377,12 @@ static inline LookaheadIterator ts_language_lookaheads(
   return result;
 }
 
+static inline bool ts_lookahead_iterator__is_ordered(const LookaheadIterator *self) {
+  return !self->is_small_state || self->is_block_state || self->descriptor || self->is_bitmap_state || self->is_pair_state;
+}
+
 static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self);
-static inline bool ts_lookahead_iterator__next_described(LookaheadIterator *self);
+static inline bool ts_lookahead_iterator__next_bitset(LookaheadIterator *self);
 static inline bool ts_lookahead_iterator__next_set(LookaheadIterator *self);
 static inline bool ts_lookahead_iterator__next_bitmap(LookaheadIterator *self);
 static inline bool ts_lookahead_iterator__next_group(LookaheadIterator *self);
@@ -388,29 +393,30 @@ static inline bool ts_lookahead_iterator__next(LookaheadIterator *self) {
     self->phase = LookaheadDone;
     return false;
   }
-  self->actions = ts_language_action_list(self->language, ts_language_action_layout(self->language), self->table_value);
+  self->actions = ts_language_action_list(self->language, self->layout, self->table_value);
   self->action_count = *self->actions >> TS_PARSE_ACTION_COUNT_SHIFT;
   self->phase = LookaheadPositioned;
   return true;
 }
 
-static inline bool ts_lookahead_iterator__next_block(LookaheadIterator *self) {
-  while (!self->set_bits) {
-    if (self->set_data == self->group_end) return false;
-    self->set_bits = *self->set_data++;
-    self->set_symbol += 16;
+static inline TSStateId ts_terminal_next_state(TSStateId state, const uint32_t *actions, uint32_t action_count) {
+  if (action_count == 0) return 0;
+  uint32_t action = actions[action_count - 1];
+  if ((action & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeShift) return 0;
+  return action & TS_PARSE_ACTION_EXTRA ? state : ts_packed_shift_state(action);
+}
+
+static inline TSStateId ts_lookahead_iterator__next_shift(LookaheadIterator *self) {
+  while (ts_lookahead_iterator__next(self)) {
+    if (self->symbol == ts_builtin_sym_end || self->symbol >= self->language->token_count) continue;
+    TSStateId next = ts_terminal_next_state(self->state, self->actions, self->action_count);
+    if (next && next != self->state) return next;
   }
-  self->symbol = self->set_symbol + ts_language__trailing_zeros(self->set_bits);
-  self->set_bits &= self->set_bits - 1;
-  self->table_value = ts_language_lookup(self->language, self->state, self->symbol);
-  return true;
+  return 0;
 }
 
 static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self) {
-  if (self->is_block_state) {
-    return ts_lookahead_iterator__next_block(self);
-  }
-  if (self->descriptor) return ts_lookahead_iterator__next_described(self);
+  if (self->is_block_state || self->descriptor) return ts_lookahead_iterator__next_bitset(self);
   if (self->is_set_state) return ts_lookahead_iterator__next_set(self);
   if (self->is_bitmap_state) return ts_lookahead_iterator__next_bitmap(self);
   if (self->is_pair_state) {
@@ -435,7 +441,7 @@ static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self) {
   return true;
 }
 
-static inline bool ts_lookahead_iterator__next_described(LookaheadIterator *self) {
+static inline bool ts_lookahead_iterator__next_bitset(LookaheadIterator *self) {
   while (!self->set_bits) {
     if (self->set_data == self->group_end) return false;
     self->set_bits = *(self->set_data++);
@@ -443,7 +449,9 @@ static inline bool ts_lookahead_iterator__next_described(LookaheadIterator *self
   }
   self->symbol = self->set_symbol + ts_language__trailing_zeros(self->set_bits);
   self->set_bits &= self->set_bits - 1;
-  self->table_value = ts_language_lookup_described(self->language, self->descriptor, self->symbol);
+  self->table_value = self->descriptor
+    ? ts_language_lookup_described(self->language, self->descriptor, self->symbol)
+    : ts_language_lookup(self->language, self->state, self->symbol);
   return true;
 }
 
