@@ -213,7 +213,6 @@ static TSLexDeadEndCache *ts_lex_ensure_dead_cache(Lexer *self, const uint16_t *
     c->slot_mask = TS_LEX_DEAD_END_INIT_SLOTS - 1u;
     c->end_cap = TS_LEX_DEAD_END_INIT_ENDS;
     self->dead_ends = c;
-    self->utf8_fast_limit = 0;
   }
   return self->dead_ends;
 }

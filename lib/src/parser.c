@@ -1395,7 +1395,7 @@ static inline bool ts_parser__lookup_keyword(
     self->language->keyword_lex_table,
     bytes,
     end_byte - start_byte,
-    self->lexer.input.encoding
+    ts_lexer_encoding(&self->lexer)
   );
   if (!kw.handled) return false;
   *is_keyword = kw.is_keyword;
