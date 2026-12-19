@@ -102,7 +102,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "dts-buddy": "0.8.3",
@@ -111,7 +111,7 @@
     "playwright": "1.65.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.74.0",
+    "typescript-eslint": "8.75.0",
     "vitest": "5.1.2",
     "wrangler": "4.156.0"
   },
