@@ -788,8 +788,10 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (flags & NameRoleUseRequired) return known != use;
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
   if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
-  return !name_role_has_unbound_alternative(self, version, child, leaf, flags) ||
-    name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known);
+  if (name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known)) return true;
+  // A parameter may redeclare a visible type when no reduction can use it as a type.
+  if (name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version)).collect_locals) return false;
+  return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
 
 static bool name_role_contradicts_reduction(TSParser *self, StackVersion version, MutableSubtree parent,
