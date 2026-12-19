@@ -38,8 +38,14 @@ typedef struct {
 struct StackNode {
   Length position;
   uint32_t ref_count;
-  unsigned error_cost;
-  unsigned node_count;
+  union {
+    struct {
+      unsigned error_cost;
+      unsigned node_count;
+    };
+    // Only nodes with no remaining references can lend their counters to the release list.
+    StackNode *next_pending;
+  };
   TSRoleRank dynamic_precedence;
   TSStateId state;
   uint32_t extra_context_id;
@@ -194,35 +200,26 @@ static void stack_node_release(
   StackNodePool *pool,
   SubtreePool *subtree_pool
 ) {
-  Array(StackNode *) pending = array_new();
-recur:
-  ts_assert(self->ref_count != 0);
-  if (--self->ref_count > 0) goto next;
+  ts_assert(self->ref_count > 0);
+  if (--self->ref_count > 0) return;
 
-  StackLink *links = stack_node_links(self);
-  StackNode *first_predecessor = NULL;
-  for (unsigned i = stack_node_link_count(self); i > 0; i--) {
-    StackLink link = links[i - 1];
-    if (link.subtree.ptr) wb_ts_subtree_release(subtree_pool, link.subtree);
-    if (i == 1) {
-      first_predecessor = link.node;
-    } else {
-      array_push(&pending, link.node);
+  self->next_pending = NULL;
+  while (self) {
+    StackNode *pending = self->next_pending;
+    StackLink *links = stack_node_links(self);
+    for (unsigned i = stack_node_link_count(self); i > 0; i--) {
+      StackLink link = links[i - 1];
+      if (link.subtree.ptr) wb_ts_subtree_release(subtree_pool, link.subtree);
+      ts_assert(link.node->ref_count > 0);
+      if (--link.node->ref_count == 0) {
+        link.node->next_pending = pending;
+        pending = link.node;
+      }
     }
+    if (self->link_count > 1) ts_free(self->overflow.links);
+    stack_node_recycle(pool, self);
+    self = pending;
   }
-  if (self->link_count > 1) ts_free(self->overflow.links);
-  stack_node_recycle(pool, self);
-  if (first_predecessor) {
-    self = first_predecessor;
-    goto recur;
-  }
-
-next:
-  if (pending.size > 0) {
-    self = array_pop(&pending);
-    goto recur;
-  }
-  array_delete(&pending);
 }
 
 static inline void stack_node_recycle(StackNodePool *pool, StackNode *node) {
@@ -235,9 +232,7 @@ static inline void stack_node_recycle(StackNodePool *pool, StackNode *node) {
   }
 }
 
-/// Get the number of nodes in the subtree, for the purpose of measuring
-/// how much progress has been made by a given version of the stack.
-static uint32_t stack__subtree_node_count(Subtree subtree) {
+forceinline uint32_t stack__subtree_node_count(Subtree subtree) {
   uint32_t count = ts_subtree_visible_descendant_count(subtree);
   if (ts_subtree_visible(subtree)) count++;
 
