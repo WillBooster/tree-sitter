@@ -738,6 +738,7 @@ static void ts_lexer__replay_columns(Lexer *self, bool display) {
     ts_lexer__set_column_data(self, 0);
     self->display_column_data = (ColumnData) {0, self->display_tab_width != 0, true};
   }
+  if (ts_lexer__eof(&self->data)) return;
   if (!self->chunk) ts_lexer__get_chunk(self);
   if (!ts_lexer__eof(&self->data)) {
     wb_ts_lexer_get_lookahead(self);
