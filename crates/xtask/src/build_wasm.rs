@@ -124,7 +124,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
             "-g",
         ]
     } else {
-        vec!["-O2", "-flto", "--minify", "0"]
+        vec!["-Os", "-flto", "--minify", "0"]
     };
 
     if args.verbose {
