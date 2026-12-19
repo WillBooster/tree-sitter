@@ -1743,11 +1743,6 @@ static void ts_parser__shift(
     subtree_to_push = ts_name_roles_shift_token(self, version, subtree_to_push, snapshot_role);
   }
   wb_ts_stack_push(self->stack, version, subtree_to_push, next_state);
-  if (ts_subtree_has_external_tokens(subtree_to_push)) {
-    wb_ts_stack_set_external_scanner_state_id(
-      self->stack, version, ts_subtree_scanner_state_id(subtree_to_push)
-    );
-  }
   if (fork) ts_parser__merge_into_earlier_version(self, version, source);
 }
 
@@ -2499,11 +2494,6 @@ static void ts_parser__recover(
   }
 
   wb_ts_stack_push(self->stack, version, ts_subtree_from_mut(error_repeat), ERROR_STATE);
-  if (ts_subtree_has_external_tokens(lookahead.subtree)) {
-    wb_ts_stack_set_external_scanner_state_id(
-      self->stack, version, ts_subtree_scanner_state_id(lookahead.subtree)
-    );
-  }
 
   bool has_error = true;
   for (unsigned i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
