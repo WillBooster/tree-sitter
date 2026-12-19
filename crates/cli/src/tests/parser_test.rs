@@ -7981,6 +7981,36 @@ fn display_column_parsers() -> impl Iterator<Item = Parser> {
 }
 
 #[test]
+fn test_parsing_get_column_after_empty_included_range() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("depends_on_column"))
+        .unwrap();
+    parser
+        .set_included_ranges(&[Range {
+            start_byte: 1,
+            end_byte: 1,
+            start_point: Point::new(1, 0),
+            end_point: Point::new(1, 0),
+        }])
+        .unwrap();
+
+    let mut reads = Vec::new();
+    let tree = parser
+        .parse_with_options(
+            &mut |byte, _| {
+                reads.push(byte);
+                &b"\nx"[byte..]
+            },
+            None,
+        )
+        .unwrap();
+    assert!(reads.is_empty(), "read excluded input at {reads:?}");
+    assert!(tree.root_node().has_error());
+    assert_eq!(tree.root_node().end_byte(), 1);
+}
+
+#[test]
 fn test_parsing_get_column_at_eof() {
     let mut parser = Parser::new();
     parser
