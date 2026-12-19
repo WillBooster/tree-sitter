@@ -50,6 +50,7 @@ uint32_t wb_ts_stack_halted_version_count(Stack *self);
 // empty, this returns the initial state, 1.
 TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);
 
+TSSymbol wb_ts_stack_previous_symbol(const Stack *self, StackVersion version);
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
