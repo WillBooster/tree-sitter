@@ -608,7 +608,21 @@ static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope
   }
 }
 
-static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t *op, NameBinding *binding) {
+static void name_role_discount_direct_binding(TSParser *self, TSNode node, TSFieldId field, MutableSubtree parent) {
+  TSNameRoleStore *store = self->tree_pool.role_store;
+  TSRoleTuple rank = ts_rank_tuple(store, parent.ptr->dynamic_precedence);
+  if (!rank.cost) return;
+  TSNode child = wb_ts_node_unique_direct_field(node, field);
+  if (!child.id || !ts_rank_tuple(store, ts_subtree_dynamic_precedence(*(const Subtree *)child.id)).cost) return;
+  // A bare parameter can shadow a type. Parenthesized names still compete with unnamed parameters.
+  TSNode visible = wb_ts_node_child_by_field_id(node, field);
+  if (!visible.id || !name_role_identifier(self, visible, false)) return;
+  rank.cost--;
+  parent.ptr->dynamic_precedence = wb_ts_rank_save(store, rank);
+}
+
+static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t *op, NameBinding *binding,
+                                    MutableSubtree parent) {
   binding->role = op[1] & NameRoleValueMask;
   binding->only_when_bound = (op[1] & NameRoleRequireBinding) != 0;
   uint32_t key = name_role_selected_spelling(self, node, op[3], !binding->only_when_bound);
@@ -617,6 +631,9 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
   } else {
     binding->next = op[2];
     name_role_bind(self, key, binding);
+    if (key && binding->role && binding->scope.collect_locals && (op[3] & NameRoleRepeatField)) {
+      name_role_discount_direct_binding(self, node, op[3] & NameRoleValueMask, parent);
+    }
   }
 }
 
@@ -640,7 +657,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
       name_transfer_scope(self, node, &binding.scope, op);
       continue;
     }
-    if (*op == NameRoleBind || *op == NameRoleFileBind) name_role_apply_binding(self, node, op, &binding);
+    if (*op == NameRoleBind || *op == NameRoleFileBind) name_role_apply_binding(self, node, op, &binding, parent);
   }
   name_retire_consumed_captures(self, node, &binding.scope);
   if (memcmp(&original, &binding.scope, sizeof(original))) {
@@ -788,10 +805,8 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (flags & NameRoleUseRequired) return known != use;
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
   if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
-  if (name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known)) return true;
-  // A parameter may redeclare a visible type when no reduction can use it as a type.
-  if (name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version)).collect_locals) return false;
-  return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
+  return !name_role_has_unbound_alternative(self, version, child, leaf, flags) ||
+    name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known);
 }
 
 static bool name_role_contradicts_reduction(TSParser *self, StackVersion version, MutableSubtree parent,
