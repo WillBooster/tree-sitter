@@ -82,28 +82,6 @@ jobs:
       - name: Install Clang PGO tooling
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang llvm lld
-      # The CLI embeds the web runtime that its playground loads, so it takes the one that this release published.
-      # The `release` job has waited for the registry to list the version. Each attempt checks the tarball against the
-      # integrity that the manifest of the version lists.
-      - run: |
-          for attempt in {1..20}; do
-            if manifest=$(curl -fsS --max-time 60 "https://registry.npmjs.org/@willbooster%2fweb-tree-sitter/${TAG#v}") &&
-              tarball=$(jq -er .dist.tarball <<< "$manifest") &&
-              curl -fsSL --max-time 300 "$tarball" -o web-tree-sitter.tgz &&
-              [[ "sha512-$(openssl dgst -sha512 -binary web-tree-sitter.tgz | openssl base64 -A)" == \
-                "$(jq -er .dist.integrity <<< "$manifest")" ]]; then
-              break
-            fi
-            if (( attempt == 20 )); then
-              echo "::error::Could not download @willbooster/web-tree-sitter@${TAG#v} matching its manifest's integrity"
-              exit 1
-            fi
-            sleep 30
-          done
-          tar -xzf web-tree-sitter.tgz --strip-components 1 -C lib/binding_web \
-            package/web-tree-sitter.js package/web-tree-sitter.wasm
-        env:
-          TAG: ${{ needs.release.outputs.tag }}
       # The grammar repositories run `tree-sitter test --wasm`, which needs the wasm feature.
       - run: cargo build --release --locked -p tree-sitter-cli --features wasm
         env:

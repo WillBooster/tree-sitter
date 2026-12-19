@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
 import { expect, it, vi } from 'vitest';
-import * as TreeSitter from '@willbooster/web-tree-sitter';
+import type * as TreeSitter from '@willbooster/web-tree-sitter';
 import playgroundHtml from '../../../../crates/cli/src/playground.html?raw';
 import playgroundJsUrl from '../../../../crates/cli/src/playground.js?url';
+import runtimeUrl from '../../../../crates/cli/src/playground_assets/web-tree-sitter.js?url';
 import javascriptUrl from '../../../../target/release/tree-sitter-javascript.wasm?url';
 
 interface PlaygroundTestParent extends Window {
@@ -25,7 +26,7 @@ it('initializes the CLI playground and renders parsed trees without query contro
 
   const parentWin = window as PlaygroundTestParent;
   parentWin.__playgroundErrors = [];
-  parentWin.__playgroundTreeSitter = TreeSitter;
+  parentWin.__playgroundTreeSitter = (await import(/* @vite-ignore */ runtimeUrl)) as typeof TreeSitter;
 
   const errorHook = `<script>
     window.addEventListener('error', (e) => parent.__playgroundErrors.push(String(e.error?.stack || e.message)));

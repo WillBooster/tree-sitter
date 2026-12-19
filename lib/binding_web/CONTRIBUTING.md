@@ -37,6 +37,14 @@ Build the library:
 npm run build
 ```
 
+The CLI playground embeds the generated runtime. After changing the web binding or native runtime, update its assets:
+
+```sh
+cp web-tree-sitter.js web-tree-sitter.wasm ../../crates/cli/src/playground_assets/
+```
+
+The web CI job checks that the embedded assets match a fresh build.
+
 Note that the build process requires a Rust toolchain to be installed. If you don't have one installed, you can install it
 by visiting the [Rust website][rust] and following the instructions there.
 

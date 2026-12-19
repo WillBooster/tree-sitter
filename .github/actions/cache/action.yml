@@ -24,6 +24,7 @@ runs:
         key: fixtures-${{ inputs.variant }}-${{ join(matrix.*, '_') }}-${{ hashFiles(
           'crates/generate/src/**',
           'crates/xtask/src/generate.rs',
+          'lib/include/tree_sitter/api.h',
           'lib/src/parser.h',
           'lib/src/array.h',
           'lib/src/alloc.h',
