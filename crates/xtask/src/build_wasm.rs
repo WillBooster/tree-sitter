@@ -158,10 +158,6 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
         EXPORTED_RUNTIME_METHODS.join(",")
     );
 
-    if !args.watch {
-        clean_previous_wasm_outputs();
-    }
-
     if !args.cjs {
         emscripten_flags.extend(["-s", "EXPORT_ES6=1"]);
     }
@@ -209,15 +205,8 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
     }
 
-    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)?;
-    // Both loader formats share the same Wasm binary.
-    let other = Path::new(runtime_path).with_extension(if args.cjs { "mjs" } else { "cjs" });
-    if let Err(error) = fs::remove_file(other)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(error.into());
-    }
-    Ok(())
+    clean_previous_wasm_outputs(args)?;
+    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
 }
 
 fn emcc_command(args: &BuildWasm) -> Result<Command> {
@@ -287,15 +276,31 @@ fn exported_functions_flag() -> Result<String> {
     ))
 }
 
-fn clean_previous_wasm_outputs() {
-    for file in [
-        "web-tree-sitter.mjs",
-        "web-tree-sitter.cjs",
-        "web-tree-sitter.wasm",
-        "web-tree-sitter.wasm.map",
-    ] {
-        fs::remove_file(PathBuf::from("lib/binding_web/lib").join(file)).ok();
+fn clean_previous_wasm_outputs(args: &BuildWasm) -> Result<()> {
+    // Both loaders share one binary, so the other format becomes stale as soon as emcc writes.
+    let stale_loader = if args.cjs {
+        "web-tree-sitter.mjs"
+    } else {
+        "web-tree-sitter.cjs"
+    };
+    let files: &[&str] = if args.watch {
+        &[stale_loader]
+    } else {
+        &[
+            "web-tree-sitter.mjs",
+            "web-tree-sitter.cjs",
+            "web-tree-sitter.wasm",
+            "web-tree-sitter.wasm.map",
+        ]
+    };
+    for file in files {
+        if let Err(error) = fs::remove_file(Path::new("lib/binding_web/lib").join(file))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
     }
+    Ok(())
 }
 
 fn detect_emcc_source(args: &BuildWasm, emcc_name: &str) -> Result<EmccSource> {
