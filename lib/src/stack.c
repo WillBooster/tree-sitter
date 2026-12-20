@@ -1023,10 +1023,11 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
 }
 
 static TSSymbol stack__trailing_symbol(Subtree tree) {
+  TSSymbol wrapper = ts_subtree_symbol(tree);
   if (ts_subtree_visible(tree)) return ts_subtree_symbol(tree);
   for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS && ts_subtree_child_count(tree); depth++) {
     tree = ts_subtree_children(tree)[ts_subtree_child_count(tree) - 1];
-    if (ts_subtree_visible(tree)) return ts_subtree_named(tree) ? ts_subtree_symbol(tree) : 0;
+    if (ts_subtree_visible(tree)) return ts_subtree_named(tree) ? wrapper : 0;
   }
   return 0;
 }
