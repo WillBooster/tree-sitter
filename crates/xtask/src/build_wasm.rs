@@ -181,7 +181,8 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
     } else {
         "web-tree-sitter.mjs"
     });
-    let runtime_path = runtime.to_str().unwrap();
+    // The Linux emcc container also receives this checkout-relative path on Windows.
+    let runtime_path = runtime.to_string_lossy().replace('\\', "/");
 
     #[rustfmt::skip]
     emscripten_flags.extend([
@@ -212,7 +213,7 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
         "-I", "lib/include",
         "--js-library", JS_LIBRARY,
         "--pre-js",     PREFIX,
-        "-o",           runtime_path,
+        "-o",           &runtime_path,
         RUNTIME,
         BINDING,
     ]);
@@ -223,7 +224,7 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
     if !args.watch {
         clean_previous_wasm_outputs();
     }
-    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
+    build_wasm(command.args(emscripten_flags), args.emit_tsd, &runtime_path)
 }
 
 fn emcc_command(args: &BuildWasm) -> Result<Command> {
