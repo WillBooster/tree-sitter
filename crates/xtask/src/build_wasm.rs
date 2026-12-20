@@ -13,7 +13,7 @@ use regex::Regex;
 use tree_sitter_loader::{IoError, LoaderError, WasmToolError};
 
 use crate::{
-    BuildWasm, EMSCRIPTEN_TAG, EMSCRIPTEN_VERSION, bail_on_err,
+    BuildWasm, EMSCRIPTEN_TAG, EMSCRIPTEN_VERSION, WASM_EXPORTS, bail_on_err,
     embed_sources::embed_sources_in_map, watch_wasm,
 };
 
@@ -23,6 +23,12 @@ enum EmccSource {
     Docker,
     Podman,
 }
+
+const IMPORTS: &str = "lib/src/wasm-stdlib/imports.txt";
+const JS_LIBRARY: &str = "lib/binding_web/lib/imports.js";
+const PREFIX: &str = "lib/binding_web/lib/prefix.js";
+const BINDING: &str = "lib/binding_web/lib/tree-sitter.c";
+const RUNTIME: &str = "lib/src/lib.c";
 
 const EXPORTED_RUNTIME_METHODS: [&str; 8] = [
     "AsciiToString",
@@ -106,7 +112,18 @@ const ARCH_OS: Result<&str, LoaderError> = Err(LoaderError::WasiSDKPlatform);
 
 pub fn run_wasm(args: &BuildWasm) -> Result<()> {
     if args.watch {
-        watch_wasm(|| compile_wasm(args));
+        watch_wasm(
+            [
+                BINDING,
+                "lib/binding_web/lib/memory_limit.h",
+                WASM_EXPORTS,
+                IMPORTS,
+                JS_LIBRARY,
+                PREFIX,
+                RUNTIME,
+            ],
+            || compile_wasm(args),
+        );
     }
     compile_wasm(args)
 }
@@ -179,11 +196,11 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
         "-D", "_DARWIN_C_SOURCE=",
         "-I", "lib/src",
         "-I", "lib/include",
-        "--js-library", "lib/binding_web/lib/imports.js",
-        "--pre-js",     "lib/binding_web/lib/prefix.js",
+        "--js-library", JS_LIBRARY,
+        "--pre-js",     PREFIX,
         "-o",           runtime_path,
-        "lib/src/lib.c",
-        "lib/binding_web/lib/tree-sitter.c",
+        RUNTIME,
+        BINDING,
     ]);
     if args.emit_tsd {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
@@ -244,8 +261,8 @@ fn volume_mount(host: &Path, container_suffix: &str) -> OsString {
 fn exported_functions_flag() -> Result<String> {
     let symbols = format!(
         "{}{}",
-        fs::read_to_string("lib/src/wasm-stdlib/imports.txt")?,
-        fs::read_to_string("lib/binding_web/lib/exports.txt")?
+        fs::read_to_string(IMPORTS)?,
+        fs::read_to_string(WASM_EXPORTS)?
     )
     .replace('"', "")
     .lines()

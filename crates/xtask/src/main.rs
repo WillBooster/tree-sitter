@@ -306,20 +306,12 @@ pub fn create_commit(msg: &str, paths: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_string())
 }
 
-fn watch_wasm(mut build: impl FnMut() -> Result<()>) -> ! {
-    let inputs = [
-        "tree-sitter.c",
-        "memory_limit.h",
-        "exports.txt",
-        "imports.js",
-        "prefix.js",
-    ]
-    .map(|name| Path::new("lib/binding_web/lib").join(name));
+const WASM_EXPORTS: &str = "lib/binding_web/lib/exports.txt";
+
+fn watch_wasm<const N: usize>(inputs: [&str; N], mut build: impl FnMut() -> Result<()>) -> ! {
     let mut previous = None;
     loop {
-        let current = inputs
-            .each_ref()
-            .map(|path| std::fs::read(path).map_err(|e| e.kind()));
+        let current = inputs.map(|path| std::fs::read(path).map_err(|e| e.kind()));
         if previous.as_ref() != Some(&current) {
             previous = Some(current);
             match build() {
