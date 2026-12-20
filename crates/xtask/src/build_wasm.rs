@@ -24,7 +24,6 @@ enum EmccSource {
     Podman,
 }
 
-const OUTPUT_DIR: &str = "lib/binding_web/lib";
 const IMPORTS: &str = "lib/src/wasm-stdlib/imports.txt";
 const JS_LIBRARY: &str = "lib/binding_web/lib/imports.js";
 const PREFIX: &str = "lib/binding_web/lib/prefix.js";
@@ -124,26 +123,13 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
                 "lib/src/**/*.[ch]",
                 "lib/include/**/*.h",
             ],
-            || rebuild_wasm(args),
+            || compile_wasm(args),
         );
     }
-    compile_wasm(args, Path::new(OUTPUT_DIR))
+    compile_wasm(args)
 }
 
-fn rebuild_wasm(args: &BuildWasm) -> Result<()> {
-    // Keep the output depth unchanged for relative paths in the source map.
-    let parent = Path::new("lib/binding_web");
-    let staging = tempfile::tempdir_in(parent)?;
-    let dir = parent.join(staging.path().file_name().unwrap());
-    compile_wasm(args, &dir)?;
-    for entry in fs::read_dir(dir)? {
-        let file = entry?;
-        fs::rename(file.path(), Path::new(OUTPUT_DIR).join(file.file_name()))?;
-    }
-    Ok(())
-}
-
-fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
+fn compile_wasm(args: &BuildWasm) -> Result<()> {
     let mut emscripten_flags = if args.debug {
         vec![
             "-O0",
@@ -172,17 +158,19 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
         EXPORTED_RUNTIME_METHODS.join(",")
     );
 
+    if !args.watch {
+        clean_previous_wasm_outputs();
+    }
+
     if !args.cjs {
         emscripten_flags.extend(["-s", "EXPORT_ES6=1"]);
     }
 
-    let runtime = output.join(if args.cjs {
-        "web-tree-sitter.cjs"
+    let runtime_path = if args.cjs {
+        "lib/binding_web/lib/web-tree-sitter.cjs"
     } else {
-        "web-tree-sitter.mjs"
-    });
-    // The Linux emcc container also receives this checkout-relative path on Windows.
-    let runtime_path = runtime.to_string_lossy().replace('\\', "/");
+        "lib/binding_web/lib/web-tree-sitter.mjs"
+    };
 
     #[rustfmt::skip]
     emscripten_flags.extend([
@@ -213,7 +201,7 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
         "-I", "lib/include",
         "--js-library", JS_LIBRARY,
         "--pre-js",     PREFIX,
-        "-o",           &runtime_path,
+        "-o",           runtime_path,
         RUNTIME,
         BINDING,
     ]);
@@ -221,10 +209,7 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
     }
 
-    if !args.watch {
-        clean_previous_wasm_outputs();
-    }
-    build_wasm(command.args(emscripten_flags), args.emit_tsd, &runtime_path)
+    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
 }
 
 fn emcc_command(args: &BuildWasm) -> Result<Command> {
@@ -301,7 +286,7 @@ fn clean_previous_wasm_outputs() {
         "web-tree-sitter.wasm",
         "web-tree-sitter.wasm.map",
     ] {
-        fs::remove_file(Path::new(OUTPUT_DIR).join(file)).ok();
+        fs::remove_file(PathBuf::from("lib/binding_web/lib").join(file)).ok();
     }
 }
 
@@ -371,8 +356,8 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
     )?;
 
     if edit_tsd {
-        let file = Path::new(runtime_path).with_extension("d.ts");
-        let content = fs::read_to_string(&file)?
+        let file = "lib/binding_web/lib/web-tree-sitter.d.ts";
+        let content = fs::read_to_string(file)?
             .replace("Automatically generated", "Automatically @generated")
             .replace(
                 "AsciiToString(ptr: any): string",
@@ -434,7 +419,11 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
         fs::write(file, content)?;
     }
 
-    let map_path = Path::new(runtime_path).with_extension("wasm.map");
+    // Post-process the source map to embed source content for optimized builds
+    let map_path = Path::new("lib")
+        .join("binding_web")
+        .join("lib")
+        .join("web-tree-sitter.wasm.map");
     if map_path.exists()
         && let Err(e) = embed_sources_in_map(&map_path)
     {

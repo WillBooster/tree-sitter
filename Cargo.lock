@@ -2595,7 +2595,6 @@ dependencies = [
  "regex",
  "schemars",
  "serde_json",
- "tempfile",
  "tree-sitter-cli",
  "tree-sitter-loader",
 ]
