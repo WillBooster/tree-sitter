@@ -316,8 +316,12 @@ fn watch_wasm<const N: usize>(patterns: [&str; N], mut build: impl FnMut() -> Re
             .flat_map(|pattern| glob::glob(pattern).expect("valid Wasm input pattern"))
             .map(|entry| match entry {
                 Ok(path) => {
-                    let contents = std::fs::read(&path).map_err(|e| e.kind());
-                    (path, contents)
+                    // A save and undo during compilation can leave the compiler on the intervening version.
+                    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                    let snapshot = std::fs::read(&path)
+                        .map(|bytes| (modified, bytes))
+                        .map_err(|e| e.kind());
+                    (path, snapshot)
                 }
                 Err(error) => (error.path().to_owned(), Err(error.error().kind())),
             })
