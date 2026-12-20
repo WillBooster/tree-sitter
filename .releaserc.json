@@ -27,7 +27,7 @@
       "@willbooster/wb/release-plugin",
       {
         "crate": "willbooster-tree-sitter",
-        "pkgRoot": "lib/binding_web"
+        "pkgRoot": "packages/web-tree-sitter"
       }
     ]
   ]

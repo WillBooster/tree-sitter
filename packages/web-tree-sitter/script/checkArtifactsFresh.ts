@@ -1,0 +1,46 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+
+const dslSource = path.resolve(scriptDir, '../../../crates/generate/src/dsl.d.ts');
+const dslOutput = path.resolve(scriptDir, '../dsl.d.ts');
+if (!fs.existsSync(dslOutput) || !fs.readFileSync(dslSource).equals(fs.readFileSync(dslOutput))) {
+  console.error("Grammar DSL declarations are missing or stale. Re-run 'bun run build:dts'.");
+  process.exit(1);
+}
+
+const inputFiles = [
+  '../lib/tree-sitter.c',
+  '../lib/memory_limit.h',
+  '../../../crates/xtask/src/build_wasm.rs',
+  ...listFiles('../src'),
+  'build.ts',
+  '../lib/exports.txt',
+  '../lib/imports.js',
+  '../lib/prefix.js',
+  ...listFiles('../../../lib/include/tree_sitter'),
+  ...listFiles('../../../lib/src'),
+];
+
+const outputFiles = ['../web-tree-sitter.js', '../web-tree-sitter.web.js', '../web-tree-sitter.wasm'];
+const outputMtime = Math.min(...outputFiles.map(getMtime));
+
+for (const inputFile of inputFiles) {
+  if (getMtime(inputFile) > outputMtime) {
+    console.log(`File '${inputFile}' has changed. Re-run 'bun run build:release'.`);
+    process.exit(1);
+  }
+}
+
+function listFiles(dir: string): string[] {
+  return fs
+    .readdirSync(path.resolve(scriptDir, dir))
+    .filter((p) => !p.startsWith('.'))
+    .map((p) => path.join(dir, p));
+}
+
+function getMtime(p: string): number {
+  return fs.statSync(path.resolve(scriptDir, p)).mtime.getTime();
+}

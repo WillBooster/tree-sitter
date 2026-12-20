@@ -133,31 +133,13 @@ pub fn run(args: &Test) -> Result<()> {
 }
 
 pub fn run_wasm() -> Result<()> {
-    std::env::set_current_dir("lib/binding_web")?;
-
-    let node_modules_dir = Path::new("node_modules");
-    let npm = if cfg!(target_os = "windows") {
-        "npm.cmd"
-    } else {
-        "npm"
-    };
-
-    if !node_modules_dir.join("vitest").exists() {
-        println!("Installing test dependencies...");
-        let output = Command::new(npm).arg("install").output()?;
-        bail_on_err(&output, "Failed to install test dependencies")?;
+    let status = Command::new("bun")
+        .args(["run", "test"])
+        .current_dir("packages/web-tree-sitter")
+        .status()?;
+    if !status.success() {
+        return Err(anyhow!("Web tests failed: {status}"));
     }
-
-    let child = Command::new(npm).arg("test").spawn()?;
-    let output = child.wait_with_output()?;
-    bail_on_err(&output, &format!("Failed to run `{npm} test`"))?;
-
-    // Display test results
-    let output = String::from_utf8_lossy(&output.stdout);
-    for line in output.lines() {
-        println!("{line}");
-    }
-
     Ok(())
 }
 

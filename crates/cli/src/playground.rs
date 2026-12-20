@@ -37,8 +37,11 @@ macro_rules! optional_resource {
     };
 }
 
-optional_resource!(get_lib_js, "lib/binding_web/web-tree-sitter.js");
-optional_resource!(get_lib_wasm, "lib/binding_web/web-tree-sitter.wasm");
+optional_resource!(get_lib_js, "packages/web-tree-sitter/web-tree-sitter.js");
+optional_resource!(
+    get_lib_wasm,
+    "packages/web-tree-sitter/web-tree-sitter.wasm"
+);
 
 struct PlaygroundAssets {
     main_html: String,

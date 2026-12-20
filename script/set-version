@@ -1,30 +1,33 @@
 #!/usr/bin/env node
-// Writes the release version into the Cargo workspace (the version of every crate and of the path dependencies
-// between them), Cargo.lock, and the web package, which semantic-release does not update.
-
+const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseTOML } = require('toml-eslint-parser');
 
 const version = process.argv[2];
-if (!/^\d+\.\d+\.\d+/.test(version ?? '')) throw new Error('Usage: script/set-version <major.minor.patch>');
-
-const manifestFile = path.join(__dirname, '..', 'Cargo.toml');
-const manifest = fs.readFileSync(manifestFile, 'utf8');
-const sectionStart = manifest.indexOf('\n[workspace.package]\n');
-const sectionEnd = manifest.indexOf('\n[', sectionStart + 1);
-const section = manifest.slice(sectionStart, sectionEnd);
-if (sectionStart < 0 || !/\nversion = "[^"]*"/.test(section)) {
-  throw new Error('Cargo.toml has no [workspace.package] version');
+assert(/^\d+\.\d+\.\d+$/.test(version), 'Usage: script/set-version <major.minor.patch>');
+process.chdir(path.join(__dirname, '..'));
+let manifest = fs.readFileSync('Cargo.toml', 'utf8');
+const tables = parseTOML(manifest).body[0].body;
+const workspace = tables.find(table => table.resolvedKey?.join('.') === 'workspace.package');
+const dependencies = tables.find(table => table.resolvedKey?.join('.') === 'workspace.dependencies');
+const ranges = [field(workspace, 'version').range];
+for (const { value } of dependencies.body) {
+  if (value.type === 'TOMLInlineTable' && field(value, 'path') && field(value, 'version')) {
+    ranges.push(field(value, 'version').range);
+  }
 }
-const updated = (
-  manifest.slice(0, sectionStart) + section.replace(/\nversion = "[^"]*"/, `\nversion = "${version}"`) + manifest.slice(sectionEnd)
-)
-  // Path dependencies on workspace crates carry the version they are published against.
-  .replace(/^(tree-sitter[\w-]* = \{[^}\n]*path = "[^"]+", version = )"[^"]*"/gm, `$1"${version}"`);
-fs.writeFileSync(manifestFile, updated);
-execFileSync('cargo', ['update', '--workspace'], { cwd: path.dirname(manifestFile), stdio: 'inherit' });
-execFileSync('npm', ['version', version, '--no-git-tag-version', '--allow-same-version'], {
-  cwd: path.join(path.dirname(manifestFile), 'lib', 'binding_web'),
-  stdio: 'inherit',
-});
+for (const [start, end] of ranges.sort(([a], [b]) => b - a)) {
+  manifest = manifest.slice(0, start) + JSON.stringify(version) + manifest.slice(end);
+}
+fs.writeFileSync('Cargo.toml', manifest);
+execFileSync('cargo', ['update', '--workspace'], { stdio: 'inherit' });
+
+const web = 'packages/web-tree-sitter/package.json';
+const pkg = JSON.parse(fs.readFileSync(web, 'utf8'));
+fs.writeFileSync(web, JSON.stringify({ ...pkg, version }, null, 2) + '\n');
+
+function field(table, name) {
+  return table.body.find(entry => entry.key.keys[0].name === name)?.value;
+}

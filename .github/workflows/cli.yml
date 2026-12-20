@@ -100,7 +100,8 @@ jobs:
             fi
             sleep 30
           done
-          tar -xzf web-tree-sitter.tgz --strip-components 1 -C lib/binding_web \
+          package_dir=$(jq -er '.plugins[] | arrays | .[1].pkgRoot? // empty' .releaserc.json)
+          tar -xzf web-tree-sitter.tgz --strip-components 1 -C "$package_dir" \
             package/web-tree-sitter.js package/web-tree-sitter.wasm
         env:
           TAG: ${{ needs.release.outputs.tag }}

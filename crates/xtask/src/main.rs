@@ -19,8 +19,9 @@ use clap::{Args, FromArgMatches as _, Subcommand, crate_authors};
 enum Commands {
     /// Runs `cargo benchmark` with some optional environment variables set.
     Benchmark(Benchmark),
-    /// Compile the Tree-sitter Wasm library. This will create two files in the
-    /// `lib/binding_web` directory: `web-tree-sitter.js` and `web-tree-sitter.wasm`.
+    /// Compile web-tree-sitter.wasm and the .mjs or .cjs loader in packages/web-tree-sitter/lib.
+    ///
+    /// Run `mise exec -- bun run build` in packages/web-tree-sitter to bundle the package.
     BuildWasm(BuildWasm),
     /// Compile the Tree-sitter Wasm standard library.
     BuildWasmStdlib,
@@ -306,7 +307,7 @@ pub fn create_commit(msg: &str, paths: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_string())
 }
 
-const WASM_EXPORTS: &str = "lib/binding_web/lib/exports.txt";
+const WASM_EXPORTS: &str = "packages/web-tree-sitter/lib/exports.txt";
 
 fn watch_wasm<const N: usize>(patterns: [&str; N], mut build: impl FnMut() -> Result<()>) -> ! {
     let mut previous = None;

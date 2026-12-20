@@ -68,8 +68,9 @@ jobs:
           -Ilib/src -Ilib/src/wasm -Ilib/include lib/src/lib.c
       - name: Check parser version budget configuration
         run: script/check-version-budget
-      - run: npm ci && npm run build:debug
-        working-directory: lib/binding_web
+      - run: bun install --frozen-lockfile
+      - run: bun run build:debug
+        working-directory: packages/web-tree-sitter
       - run: cargo xtask check-wasm-exports
   # The single required check for this workflow, so that the ruleset does not have to list each job.
   robustness-result:

@@ -9,7 +9,7 @@ use anyhow::{Result, anyhow};
 
 use crate::{CheckWasmExports, WASM_EXPORTS, bail_on_err, watch_wasm};
 
-const DEBUG_WASM: &str = "lib/binding_web/debug/web-tree-sitter.wasm";
+const DEBUG_WASM: &str = "packages/web-tree-sitter/debug/web-tree-sitter.wasm";
 const SHARED_LIBRARY: &str = "libtree-sitter.so";
 
 const EXCLUDES: [&str; 18] = [
