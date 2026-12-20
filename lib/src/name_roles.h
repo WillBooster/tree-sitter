@@ -169,11 +169,19 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
   return key && !name_map_get(maps, other.invalidated, key) && !memcmp(&winner, &other, sizeof(winner));
 }
 
+static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_t left, uint32_t right) {
+  NameScope scope = name_scope_load(self, joined);
+  if (!scope.collect_locals) return false;
+  // Nested parameters can still refer to a typedef shadowed in just one enclosing path.
+  return name_scope_load(self, scope.parent).collect_locals ||
+    !name_map_equal(&self->name_roles->maps, name_scope_load(self, left).locals, name_scope_load(self, right).locals);
+}
+
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
-static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackRoleJoinMode mode) {
+static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, StackRoleJoinMode mode, bool *prefer_local_path) {
   bool require_same_scopes = mode != StackRoleJoinRecovery;
-  uint32_t a = *left;
+  uint32_t a = *left, b = right;
   TSParser *self = payload;
   array_clear(&self->name_roles->scope_join_path);
   uint32_t parent;
@@ -221,6 +229,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t b, StackR
     *array_get(&workspace->pair_results, pair.index) = parent;
   }
   if (parent == NAME_SCOPE_INCOMPATIBLE) return false;
+  *prefer_local_path = mode == StackRoleJoinAgreement && name_scope_needs_local_path(self, parent, *left, right);
   *left = parent;
   return true;
 }
@@ -790,10 +799,11 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
   if (name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known)) return true;
   if (name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version)).collect_locals) {
-    // A name immediately after a scope opener can still be a type on a different parse path.
-    TSSymbol previous = wb_ts_stack_previous_symbol(self->stack, version);
+    // An identifier may be a prefix macro, and a hidden list may end in a separator. Neither proves shadowing.
+    TSSymbol previous;
+    if (!wb_ts_stack_previous_symbol(self->stack, version, &previous)) return false;
     const uint16_t *op = name_role_ops(self->language, previous);
-    if (previous && (!op || *op != NameRoleOpen)) return false;
+    if (previous && !name_role_is_identifier(self->language, previous) && (!op || *op != NameRoleOpen)) return false;
   }
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
