@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
 const { files } = z.object({ files: z.array(z.string()) }).parse(JSON.parse(readFileSync('package.json', 'utf8')));
-const report = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
+const report = execSync('npm pack --dry-run --json', { encoding: 'utf8' });
 const [{ files: packed }] = z
   .tuple([z.object({ files: z.array(z.object({ path: z.string(), size: z.number().positive() })) })])
   .parse(JSON.parse(report));
