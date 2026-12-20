@@ -105,6 +105,13 @@ const ARCH_OS: Result<&str, LoaderError> = Err(LoaderError::WasiSDKPlatform);
 const ARCH_OS: Result<&str, LoaderError> = Err(LoaderError::WasiSDKPlatform);
 
 pub fn run_wasm(args: &BuildWasm) -> Result<()> {
+    if args.watch {
+        watch_wasm(|| compile_wasm(args));
+    }
+    compile_wasm(args)
+}
+
+fn compile_wasm(args: &BuildWasm) -> Result<()> {
     let mut emscripten_flags = if args.debug {
         vec![
             "-O0",
@@ -182,15 +189,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
     }
 
-    let command = command.args(&emscripten_flags);
-
-    if args.watch {
-        watch_wasm(|| build_wasm(command, args.emit_tsd, runtime_path))?;
-    } else {
-        build_wasm(command, args.emit_tsd, runtime_path)?;
-    }
-
-    Ok(())
+    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
 }
 
 fn emcc_command(args: &BuildWasm) -> Result<Command> {

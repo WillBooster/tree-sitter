@@ -306,32 +306,27 @@ pub fn create_commit(msg: &str, paths: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_string())
 }
 
-fn watch_wasm(mut build: impl FnMut() -> Result<()>) -> Result<()> {
-    use std::{sync::mpsc, time::Duration};
-
-    use notify_debouncer_full::{new_debouncer, notify::RecursiveMode};
-
-    let (tx, rx) = mpsc::channel();
-    let mut debouncer = new_debouncer(Duration::from_secs(1), None, tx)?;
-    debouncer.watch("lib/binding_web/lib", RecursiveMode::NonRecursive)?;
-
-    let mut run = || match build() {
-        Ok(()) => println!("Build succeeded"),
-        Err(error) => eprintln!("{error}"),
-    };
-    run();
-    for batch in rx {
-        let events = batch.map_err(|errors| anyhow::anyhow!("{errors:?}"))?;
-        if events.iter().flat_map(|event| &event.paths).any(|path| {
-            matches!(
-                path.file_name().and_then(|name| name.to_str()),
-                Some(
-                    "tree-sitter.c" | "memory_limit.h" | "exports.txt" | "imports.js" | "prefix.js"
-                )
-            )
-        }) {
-            run();
+fn watch_wasm(mut build: impl FnMut() -> Result<()>) -> ! {
+    let inputs = [
+        "tree-sitter.c",
+        "memory_limit.h",
+        "exports.txt",
+        "imports.js",
+        "prefix.js",
+    ]
+    .map(|name| Path::new("lib/binding_web/lib").join(name));
+    let mut previous = None;
+    loop {
+        let current = inputs
+            .each_ref()
+            .map(|path| std::fs::read(path).map_err(|e| e.kind()));
+        if previous.as_ref() != Some(&current) {
+            previous = Some(current);
+            match build() {
+                Ok(()) => println!("Build succeeded"),
+                Err(error) => eprintln!("{error}"),
+            }
         }
+        std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    Ok(())
 }

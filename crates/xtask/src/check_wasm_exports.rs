@@ -35,12 +35,9 @@ const EXCLUDES: [&str; 18] = [
 
 pub fn run(args: &CheckWasmExports) -> Result<()> {
     if args.watch {
-        watch_wasm(check_wasm_exports)?;
-    } else {
-        check_wasm_exports()?;
+        watch_wasm(check_wasm_exports);
     }
-
-    Ok(())
+    check_wasm_exports()
 }
 
 fn check_wasm_exports() -> Result<()> {
