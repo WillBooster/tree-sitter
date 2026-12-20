@@ -1022,12 +1022,15 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
 }
 
-static TSSymbol stack__trailing_symbol(Subtree tree) {
+static TSSymbol stack__trailing_symbol(Subtree tree, bool merged) {
   TSSymbol wrapper = ts_subtree_symbol(tree);
-  if (ts_subtree_visible(tree)) return ts_subtree_symbol(tree);
+  if (ts_subtree_visible(tree)) return wrapper;
   for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS && ts_subtree_child_count(tree); depth++) {
     tree = ts_subtree_children(tree)[ts_subtree_child_count(tree) - 1];
-    if (ts_subtree_visible(tree)) return ts_subtree_named(tree) ? wrapper : 0;
+    if (ts_subtree_visible(tree)) {
+      if (!ts_subtree_named(tree)) return 0;
+      return merged ? ts_subtree_symbol(tree) : wrapper;
+    }
   }
   return 0;
 }
@@ -1039,12 +1042,24 @@ bool wb_ts_stack_previous_symbol(const Stack *self, StackVersion version, TSSymb
     const StackLink *link = stack_node_links_const(node);
     if (!link->subtree.ptr) break;
     if (!ts_subtree_extra(link->subtree)) {
-      *symbol = stack__trailing_symbol(link->subtree);
+      *symbol = stack__trailing_symbol(link->subtree, false);
       break;
     }
     node = link->node;
   }
-  return node->link_count <= 1;
+  if (node->link_count <= 1) return true;
+  // A merged path has no single specifier reduction, but its alternatives may agree on a trailing identifier.
+  unsigned count = stack_node_link_count(node);
+  if (count > MAX_PREFERRED_PATH_STEPS) return false;
+  const StackLink *links = stack_node_links_const(node);
+  for (unsigned i = 0; i < count; i++) {
+    Subtree tree = links[i].subtree;
+    if (!tree.ptr || ts_subtree_extra(tree)) return false;
+    TSSymbol trailing = stack__trailing_symbol(tree, true);
+    if (i && *symbol != trailing) return false;
+    *symbol = trailing;
+  }
+  return true;
 }
 
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
