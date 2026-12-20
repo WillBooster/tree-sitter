@@ -21,12 +21,17 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "composite": true,
     "isolatedModules": true,
+    "types": [
+      "node",
+      "emscripten"
+    ],
+    "stripInternal": true,
   },
   "include": [
     "src/*.ts",

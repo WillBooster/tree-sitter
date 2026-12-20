@@ -2,7 +2,24 @@ import { Parser, Language } from '../src';
 import path from 'path';
 
 // https://github.com/tree-sitter/tree-sitter/blob/master/xtask/src/fetch.rs#L15
-export type LanguageName = 'bash' | 'c' | 'cpp' | 'embedded-template' | 'error-types' | 'go' | 'html' | 'java' | 'javascript' | 'jsdoc' | 'json' | 'php' | 'python' | 'ruby' | 'rust' | 'typescript' | 'tsx';
+export type LanguageName =
+  | 'bash'
+  | 'c'
+  | 'cpp'
+  | 'embedded-template'
+  | 'error-types'
+  | 'go'
+  | 'html'
+  | 'java'
+  | 'javascript'
+  | 'jsdoc'
+  | 'json'
+  | 'php'
+  | 'python'
+  | 'ruby'
+  | 'rust'
+  | 'typescript'
+  | 'tsx';
 
 function languageURL(name: LanguageName): string {
   const basePath = process.cwd();

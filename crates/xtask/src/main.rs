@@ -306,58 +306,33 @@ pub fn create_commit(msg: &str, paths: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_string())
 }
 
-#[macro_export]
-macro_rules! watch_wasm {
-    ($watch_fn:expr) => {
-        if let Err(e) = $watch_fn() {
-            eprintln!("{e}");
-        } else {
-            println!("Build succeeded");
-        }
+const WASM_EXPORTS: &str = "lib/binding_web/lib/exports.txt";
 
-        let watch_files = [
-            "lib/tree-sitter.c",
-            "lib/exports.txt",
-            "lib/imports.js",
-            "lib/prefix.js",
-        ]
-        .iter()
-        .map(PathBuf::from)
-        .collect::<HashSet<PathBuf>>();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut debouncer = new_debouncer(Duration::from_secs(1), None, tx)?;
-        debouncer.watch("lib/binding_web", RecursiveMode::NonRecursive)?;
-
-        for result in rx {
-            match result {
-                Ok(events) => {
-                    for event in events {
-                        if event.kind == EventKind::Access(AccessKind::Close(AccessMode::Write))
-                            && event
-                                .paths
-                                .iter()
-                                .filter_map(|p| p.file_name())
-                                .any(|p| watch_files.contains(&PathBuf::from(p)))
-                        {
-                            if let Err(e) = $watch_fn() {
-                                eprintln!("{e}");
-                            } else {
-                                println!("Build succeeded");
-                            }
-                        }
-                    }
+fn watch_wasm<const N: usize>(patterns: [&str; N], mut build: impl FnMut() -> Result<()>) -> ! {
+    let mut previous = None;
+    loop {
+        let current = patterns
+            .into_iter()
+            .flat_map(|pattern| glob::glob(pattern).expect("valid Wasm input pattern"))
+            .map(|entry| match entry {
+                Ok(path) => {
+                    // A save and undo during compilation can leave the compiler on the intervening version.
+                    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                    let snapshot = std::fs::read(&path)
+                        .map(|bytes| (modified, bytes))
+                        .map_err(|e| e.kind());
+                    (path, snapshot)
                 }
-                Err(errors) => {
-                    return Err(anyhow!(
-                        "{}",
-                        errors
-                            .into_iter()
-                            .map(|e| e.to_string())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    ));
-                }
+                Err(error) => (error.path().to_owned(), Err(error.error().kind())),
+            })
+            .collect::<Vec<_>>();
+        if previous.as_ref() != Some(&current) {
+            previous = Some(current);
+            match build() {
+                Ok(()) => println!("Build succeeded"),
+                Err(error) => eprintln!("{error}"),
             }
         }
-    };
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }

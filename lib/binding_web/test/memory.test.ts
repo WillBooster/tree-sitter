@@ -10,7 +10,7 @@ describe('Memory Management', () => {
       const timer = setInterval(() => {
         gc();
       }, 100);
-      let done = 0; 
+      let done = 0;
       event.on('gc', () => {
         done++;
       });

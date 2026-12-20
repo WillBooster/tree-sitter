@@ -3,12 +3,6 @@
   "extends": ["github>WillBooster/willbooster-configs:renovate.jsonc"],
   "packageRules": [
     {
-      // The web package's node module resolution and type-aware linting fail with TypeScript 6.
-      "matchFileNames": ["lib/binding_web/package.json"],
-      "matchPackageNames": ["typescript"],
-      "allowedVersions": "<6.0.0",
-    },
-    {
       // These are templates of the files that `tree-sitter init` writes into a grammar repository, not manifests of
       // this repository, so the preset's pinning and updates would ship in every generated grammar. `ignorePaths` is
       // not used because Renovate does not merge it: a value here would replace the inherited list that keeps the
@@ -24,83 +18,6 @@
       "matchFileNames": ["lib/binding_web/package.json"],
       "matchDepTypes": ["dependencies"],
       "rangeStrategy": "replace",
-    },
-    // 9.0.0: The existing notify-debouncer-full 0.7 uses notify 8, so its watch method cannot accept the notify 9 RecursiveMode imported by xtask; resolving this requires changing code or updating the debouncer. The latter also excludes the close-write events xtask requires by default. https://github.com/notify-rs/notify/blob/notify-9.0.0/docs/UPGRADING_V8_TO_V9.md https://github.com/WillBooster/tree-sitter/pull/390#issuecomment-7240144892
-    {
-      "matchPackageNames": ["notify"],
-      "allowedVersions": "!/^9\\.0\\.0$/",
-    },
-    // 1.0.15: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["anstyle"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(1[.]0[.]15)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(1[.]0[.]15)$/')",
-      ],
-    },
-    // 1.13.0: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["cc"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(1[.]13[.]0)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(1[.]13[.]0)$/')",
-      ],
-    },
-    // 3.5.4: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["ctrlc"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(3[.]5[.]4)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(3[.]5[.]4)$/')",
-      ],
-    },
-    // 0.8.0: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["notify-debouncer-full"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(0[.]8[.]0)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(0[.]8[.]0)$/')",
-      ],
-    },
-    // 2.1.4: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["rustc-hash"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(2[.]1[.]4)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(2[.]1[.]4)$/')",
-      ],
-    },
-    // 0.264.0: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["wasmparser"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(0[.]264[.]0)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(0[.]264[.]0)$/')",
-      ],
-    },
-    // 51.0.1: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["wasmtime-c-api"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(51[.]0[.]1)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(51[.]0[.]1)$/')",
-      ],
-    },
-    // 1.2.8: Too many distinct failures; the behavior check did not verify Wasm exports, watching, or automatic browser launch.
-    {
-      "enabled": false,
-      "matchDepNames": ["webbrowser"],
-      "matchJsonata": [
-        "$matchRegexOrGlob(newVersion, '/^v?(1[.]2[.]8)$/')",
-        "newValue != currentValue and $matchRegexOrGlob(newValue, '/^[~^=<>]*v?(1[.]2[.]8)$/')",
-      ],
     },
   ],
 }

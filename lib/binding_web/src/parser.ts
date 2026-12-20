@@ -46,7 +46,6 @@ export interface ParseOptions {
    * takes a single argument, which is a {@link ParseState} representing the current
    * state of the parser.
    */
-  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- A callback may record progress without returning a cancellation decision.
   progressCallback?: (state: ParseState) => boolean | void;
 
   /**
@@ -108,7 +107,7 @@ export function assertSupportedLanguage(language: Language): void {
   if (version < MIN_COMPATIBLE_VERSION || version > LANGUAGE_VERSION) {
     throw new Error(
       `Incompatible language version 0x${(version >>> 0).toString(16)}. ` +
-      `Expected 0x${MIN_COMPATIBLE_VERSION.toString(16)} to 0x${LANGUAGE_VERSION.toString(16)}.`
+        `Expected 0x${MIN_COMPATIBLE_VERSION.toString(16)} to 0x${LANGUAGE_VERSION.toString(16)}.`
     );
   }
 }
@@ -228,10 +227,7 @@ export class Parser {
    *  - The progress callback returned true.
    *  - The memory limit was reached or the operation limit was exceeded.
    */
-  parse(
-    callback: string | ParseCallback,
-    options?: ParseOptions,
-  ): Tree | null {
+  parse(callback: string | ParseCallback, options?: ParseOptions): Tree | null {
     const maxMemoryBytes = validateMemoryLimit(options?.maxMemoryBytes);
     const maxOperations = validateOperationLimit(options?.maxOperations);
     if (typeof callback !== 'string' && typeof callback !== 'function') {
@@ -275,7 +271,7 @@ export class Parser {
   private runParse(
     options: ParseOptions | undefined,
     maxMemoryBytes: number | undefined,
-    maxOperations: number | undefined,
+    maxOperations: number | undefined
   ): number {
     if (maxMemoryBytes !== undefined && !C.treeSitterSetMemoryLimit(maxMemoryBytes)) {
       return 0;
@@ -285,9 +281,7 @@ export class Parser {
       if (rangeCount && !rangeAddress) return 0;
       marshalParseInputs(maxOperations, rangeAddress, rangeCount, options?.progressCallback ? 1 : 0);
       try {
-        return maxMemoryBytes === undefined
-          ? this.executeOrdinaryParse()
-          : this.executeLimitedParse();
+        return maxMemoryBytes === undefined ? this.executeOrdinaryParse() : this.executeLimitedParse();
       } finally {
         this.lastParseOperations = unmarshalOperationCount();
       }
@@ -354,8 +348,10 @@ export class Parser {
 }
 
 function validateMemoryLimit(maxMemoryBytes?: number): number | undefined {
-  if (maxMemoryBytes !== undefined &&
-    (!Number.isSafeInteger(maxMemoryBytes) || maxMemoryBytes <= 0 || maxMemoryBytes > 0x7fffffff)) {
+  if (
+    maxMemoryBytes !== undefined &&
+    (!Number.isSafeInteger(maxMemoryBytes) || maxMemoryBytes <= 0 || maxMemoryBytes > 0x7fffffff)
+  ) {
     throw new RangeError('maxMemoryBytes must be a positive integer no greater than 2147483647');
   }
   return maxMemoryBytes;
@@ -389,7 +385,7 @@ function marshalParseInputs(
   maxOperations: number | undefined,
   rangeAddress: number,
   rangeCount: number,
-  hasProgressCallback: number,
+  hasProgressCallback: number
 ): void {
   const base = TRANSFER_BUFFER >>> 2;
   const heapU32 = C.HEAPU32;

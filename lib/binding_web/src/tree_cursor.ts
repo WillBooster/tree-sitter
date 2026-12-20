@@ -264,13 +264,7 @@ export class TreeCursor {
    * `false` if no such child was found.
    */
   gotoFirstChildForPosition(goalPosition: Point): boolean {
-    if (
-      !C._ts_tree_cursor_goto_first_child_for_position_wasm(
-        this[0],
-        goalPosition.row,
-        goalPosition.column,
-      )
-    ) {
+    if (!C._ts_tree_cursor_goto_first_child_for_position_wasm(this[0], goalPosition.row, goalPosition.column)) {
       return false;
     }
     this.readNodeCache();

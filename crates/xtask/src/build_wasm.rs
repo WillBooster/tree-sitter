@@ -1,26 +1,19 @@
 use std::{
-    collections::HashSet,
     ffi::{OsStr, OsString},
     fmt::Write,
     fs,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
 };
 
 use anyhow::{Result, anyhow, ensure};
 use etcetera::BaseStrategy as _;
 use indoc::indoc;
-use notify::{
-    EventKind, RecursiveMode,
-    event::{AccessKind, AccessMode},
-};
-use notify_debouncer_full::new_debouncer;
 use regex::Regex;
 use tree_sitter_loader::{IoError, LoaderError, WasmToolError};
 
 use crate::{
-    BuildWasm, EMSCRIPTEN_TAG, EMSCRIPTEN_VERSION, bail_on_err,
+    BuildWasm, EMSCRIPTEN_TAG, EMSCRIPTEN_VERSION, WASM_EXPORTS, bail_on_err,
     embed_sources::embed_sources_in_map, watch_wasm,
 };
 
@@ -30,6 +23,12 @@ enum EmccSource {
     Docker,
     Podman,
 }
+
+const IMPORTS: &str = "lib/src/wasm-stdlib/imports.txt";
+const JS_LIBRARY: &str = "lib/binding_web/lib/imports.js";
+const PREFIX: &str = "lib/binding_web/lib/prefix.js";
+const BINDING: &str = "lib/binding_web/lib/tree-sitter.c";
+const RUNTIME: &str = "lib/src/lib.c";
 
 const EXPORTED_RUNTIME_METHODS: [&str; 8] = [
     "AsciiToString",
@@ -112,6 +111,25 @@ const ARCH_OS: Result<&str, LoaderError> = Err(LoaderError::WasiSDKPlatform);
 const ARCH_OS: Result<&str, LoaderError> = Err(LoaderError::WasiSDKPlatform);
 
 pub fn run_wasm(args: &BuildWasm) -> Result<()> {
+    if args.watch {
+        watch_wasm(
+            [
+                BINDING,
+                "lib/binding_web/lib/memory_limit.h",
+                WASM_EXPORTS,
+                IMPORTS,
+                JS_LIBRARY,
+                PREFIX,
+                "lib/src/**/*.[ch]",
+                "lib/include/**/*.h",
+            ],
+            || compile_wasm(args),
+        );
+    }
+    compile_wasm(args)
+}
+
+fn compile_wasm(args: &BuildWasm) -> Result<()> {
     let mut emscripten_flags = if args.debug {
         vec![
             "-O0",
@@ -139,8 +157,6 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
         "EXPORTED_RUNTIME_METHODS={}",
         EXPORTED_RUNTIME_METHODS.join(",")
     );
-
-    clean_previous_wasm_outputs();
 
     if !args.cjs {
         emscripten_flags.extend(["-s", "EXPORT_ES6=1"]);
@@ -179,25 +195,18 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
         "-D", "_DARWIN_C_SOURCE=",
         "-I", "lib/src",
         "-I", "lib/include",
-        "--js-library", "lib/binding_web/lib/imports.js",
-        "--pre-js",     "lib/binding_web/lib/prefix.js",
+        "--js-library", JS_LIBRARY,
+        "--pre-js",     PREFIX,
         "-o",           runtime_path,
-        "lib/src/lib.c",
-        "lib/binding_web/lib/tree-sitter.c",
+        RUNTIME,
+        BINDING,
     ]);
     if args.emit_tsd {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
     }
 
-    let command = command.args(&emscripten_flags);
-
-    if args.watch {
-        watch_wasm!(|| build_wasm(command, args.emit_tsd, runtime_path));
-    } else {
-        build_wasm(command, args.emit_tsd, runtime_path)?;
-    }
-
-    Ok(())
+    clean_previous_wasm_outputs(args)?;
+    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
 }
 
 fn emcc_command(args: &BuildWasm) -> Result<Command> {
@@ -252,8 +261,8 @@ fn volume_mount(host: &Path, container_suffix: &str) -> OsString {
 fn exported_functions_flag() -> Result<String> {
     let symbols = format!(
         "{}{}",
-        fs::read_to_string("lib/src/wasm-stdlib/imports.txt")?,
-        fs::read_to_string("lib/binding_web/lib/exports.txt")?
+        fs::read_to_string(IMPORTS)?,
+        fs::read_to_string(WASM_EXPORTS)?
     )
     .replace('"', "")
     .lines()
@@ -267,15 +276,31 @@ fn exported_functions_flag() -> Result<String> {
     ))
 }
 
-fn clean_previous_wasm_outputs() {
-    for file in [
-        "web-tree-sitter.mjs",
-        "web-tree-sitter.cjs",
-        "web-tree-sitter.wasm",
-        "web-tree-sitter.wasm.map",
-    ] {
-        fs::remove_file(PathBuf::from("lib/binding_web/lib").join(file)).ok();
+fn clean_previous_wasm_outputs(args: &BuildWasm) -> Result<()> {
+    // Both loaders share one binary, so the other format becomes stale as soon as emcc writes.
+    let stale_loader = if args.cjs {
+        "web-tree-sitter.mjs"
+    } else {
+        "web-tree-sitter.cjs"
+    };
+    let files: &[&str] = if args.watch {
+        &[stale_loader]
+    } else {
+        &[
+            "web-tree-sitter.mjs",
+            "web-tree-sitter.cjs",
+            "web-tree-sitter.wasm",
+            "web-tree-sitter.wasm.map",
+        ]
+    };
+    for file in files {
+        if let Err(error) = fs::remove_file(Path::new("lib/binding_web/lib").join(file))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
     }
+    Ok(())
 }
 
 fn detect_emcc_source(args: &BuildWasm, emcc_name: &str) -> Result<EmccSource> {

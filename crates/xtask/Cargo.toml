@@ -20,9 +20,8 @@ anyhow.workspace = true
 bindgen = { default-features = false, features = [ "logging", "runtime" ], version = "0.73.0" }
 clap.workspace = true
 etcetera.workspace = true
+glob.workspace = true
 indoc.workspace = true
-notify = "8.2.0"
-notify-debouncer-full = "0.7.0"
 regex.workspace = true
 schemars.workspace = true
 serde_json.workspace = true

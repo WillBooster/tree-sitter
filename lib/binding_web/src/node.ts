@@ -1,4 +1,15 @@
-import { INTERNAL, Internal, assertInternal, SIZE_OF_INT, SIZE_OF_NODE, SIZE_OF_POINT, ZERO_POINT, isPoint, C, Point } from './constants';
+import {
+  INTERNAL,
+  Internal,
+  assertInternal,
+  SIZE_OF_INT,
+  SIZE_OF_NODE,
+  SIZE_OF_POINT,
+  ZERO_POINT,
+  isPoint,
+  C,
+  Point,
+} from './constants';
 import { getCallbackText, Tree } from './tree';
 import { TreeCursor } from './tree_cursor';
 import { Language } from './language';
@@ -261,10 +272,10 @@ export class Node {
   }
 
   /**
-    * Get an array of this node's children with a given field id.
-    *
-    * See also {@link Node#childrenForFieldName}.
-    */
+   * Get an array of this node's children with a given field id.
+   *
+   * See also {@link Node#childrenForFieldName}.
+   */
   childrenForFieldId(fieldId: number): Node[] {
     marshalNode(this);
     C._ts_node_children_by_field_id_wasm(this.tree[0], fieldId);
@@ -294,7 +305,6 @@ export class Node {
     marshalNode(this);
     return C._ts_node_child_count_wasm(this.tree[0]);
   }
-
 
   /**
    * Get this node's number of *named* children.
@@ -385,11 +395,7 @@ export class Node {
     const pointAddress = TRANSFER_BUFFER + SIZE_OF_NODE;
     marshalPoint(pointAddress, startPosition);
     marshalPoint(pointAddress + SIZE_OF_POINT, endPosition);
-    C._ts_node_descendants_of_type_wasm(
-      this.tree[0],
-      symbolsAddress,
-      symbols.length,
-    );
+    C._ts_node_descendants_of_type_wasm(this.tree[0], symbolsAddress, symbols.length);
 
     const result = unmarshalNodeArray(this.tree, true);
     C._free(symbolsAddress);

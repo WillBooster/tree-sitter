@@ -2,19 +2,15 @@ use std::{
     collections::HashSet,
     env,
     io::BufRead,
-    path::PathBuf,
     process::{Command, Stdio},
-    time::Duration,
 };
 
 use anyhow::{Result, anyhow};
-use notify::{
-    EventKind, RecursiveMode,
-    event::{AccessKind, AccessMode},
-};
-use notify_debouncer_full::new_debouncer;
 
-use crate::{CheckWasmExports, bail_on_err, watch_wasm};
+use crate::{CheckWasmExports, WASM_EXPORTS, bail_on_err, watch_wasm};
+
+const DEBUG_WASM: &str = "lib/binding_web/debug/web-tree-sitter.wasm";
+const SHARED_LIBRARY: &str = "libtree-sitter.so";
 
 const EXCLUDES: [&str; 18] = [
     // Unneeded because the JS side has its own way of implementing it
@@ -42,30 +38,28 @@ const EXCLUDES: [&str; 18] = [
 
 pub fn run(args: &CheckWasmExports) -> Result<()> {
     if args.watch {
-        watch_wasm!(check_wasm_exports);
-    } else {
-        check_wasm_exports()?;
+        watch_wasm(
+            [WASM_EXPORTS, DEBUG_WASM, SHARED_LIBRARY],
+            check_wasm_exports,
+        );
     }
-
-    Ok(())
+    check_wasm_exports()
 }
 
 fn check_wasm_exports() -> Result<()> {
-    let mut wasm_exports = std::fs::read_to_string("lib/binding_web/lib/exports.txt")?
+    let mut wasm_exports = std::fs::read_to_string(WASM_EXPORTS)?
         .lines()
-        .map(|s| s.replace("_wasm", "").replace("byte", "index"))
-        // remove leading and trailing quotes, trailing comma
-        .map(|s| unprefixed_symbol(&s[1..s.len() - 2]).to_string())
-        .collect::<HashSet<_>>();
+        .map(|line| {
+            let symbol: String = serde_json::from_str(line.trim_end_matches(','))?;
+            Ok(unprefixed_symbol(&symbol)
+                .replace("_wasm", "")
+                .replace("byte", "index"))
+        })
+        .collect::<Result<HashSet<_>>>()?;
 
     // Run wasm-objdump to see symbols used internally in binding.c but not exposed in any way.
     let wasm_objdump = Command::new("wasm-objdump")
-        .args([
-            "--details",
-            "lib/binding_web/debug/web-tree-sitter.wasm",
-            "--section",
-            "Name",
-        ])
+        .args(["--details", DEBUG_WASM, "--section", "Name"])
         .output()
         .expect("Failed to run wasm-objdump");
     bail_on_err(&wasm_objdump, "Failed to run wasm-objdump")?;
@@ -94,7 +88,7 @@ fn check_wasm_exports() -> Result<()> {
     let nm_child = Command::new(nm_cmd)
         .arg("-W")
         .arg("-U")
-        .arg("libtree-sitter.so")
+        .arg(SHARED_LIBRARY)
         .stdout(Stdio::piped())
         .output()
         .expect("Failed to run nm");
