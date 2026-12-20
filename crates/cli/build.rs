@@ -8,10 +8,10 @@ use std::{
     time::SystemTime,
 };
 
-const WEB_BINDING_DIR: &str = "../../lib/binding_web";
+const WEB_BINDING_DIR: &str = "../../packages/web-tree-sitter";
 const WEB_BINDING_PATHS: [&str; 2] = [
-    "../../lib/binding_web/web-tree-sitter.js",
-    "../../lib/binding_web/web-tree-sitter.wasm",
+    "../../packages/web-tree-sitter/web-tree-sitter.js",
+    "../../packages/web-tree-sitter/web-tree-sitter.wasm",
 ];
 
 fn main() {

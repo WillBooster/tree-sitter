@@ -30,8 +30,9 @@ jobs:
         with:
           tool: taplo@0.10.0
       - run: taplo check && taplo format --check
-      - run: npm ci && npm run lint && npm run format:check
-        working-directory: lib/binding_web
+      - run: bun install --frozen-lockfile
+      - run: bun run lint && bun run format:check
+        working-directory: packages/web-tree-sitter
   test:
     name: test (${{ matrix.os }})
     strategy:
@@ -51,7 +52,7 @@ jobs:
           persist-credentials: false
       # The release embeds the published web runtime. The CLI's build script embeds these files if they exist when it
       # first runs for a build configuration, so they are created before any build to compile that embedding here too.
-      - run: touch lib/binding_web/web-tree-sitter.js lib/binding_web/web-tree-sitter.wasm
+      - run: touch packages/web-tree-sitter/web-tree-sitter.js packages/web-tree-sitter/web-tree-sitter.wasm
       - run: rustup toolchain install
       - name: Install Clang PGO tooling
         if: runner.os == 'Linux'
@@ -106,7 +107,6 @@ jobs:
           - wasm32-wasip1
     runs-on: ubuntu-latest
     env:
-      WASI_SDK_VERSION: '34.0'
       # From the release's asset digest; the download is checked against it before extraction.
       WASI_SDK_SHA256: b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4
     steps:
@@ -119,6 +119,7 @@ jobs:
       - name: Install wasi-sdk
         if: matrix.target == 'wasm32-wasip1'
         run: |
+          WASI_SDK_VERSION=$(cat crates/loader/wasi-sdk-version)
           name="wasi-sdk-${WASI_SDK_VERSION}-x86_64-linux"
           curl --proto '=https' --tlsv1.2 --fail --show-error --silent --location --retry 3 -o wasi-sdk.tar.gz \
             "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION%%.*}/${name}.tar.gz"
@@ -147,24 +148,20 @@ jobs:
         run: cargo xtask generate-fixtures --wasm
       - name: Test native and Wasmtime parsers
         run: cargo test -p tree-sitter-cli --features wasm --lib --locked
-      - run: npm ci
-        working-directory: lib/binding_web
+      - run: bun install --frozen-lockfile
       # Without emcc on the runner, xtask builds the Wasm library in the emscripten Docker image.
-      - run: npm run build
-        working-directory: lib/binding_web
-      - run: npm test
-        working-directory: lib/binding_web
-      - run: npx playwright install --with-deps chromium
-        working-directory: lib/binding_web
-      - run: npm run test:browser
-        working-directory: lib/binding_web
-      # The release also publishes the CommonJS bundle and the type declarations.
-      - run: CJS=true npm run build && npm run build:dts
-        working-directory: lib/binding_web
+      - run: bun run build:release
+        working-directory: packages/web-tree-sitter
+      - run: bun run test
+        working-directory: packages/web-tree-sitter
+      - run: bun run playwright install --with-deps chromium
+        working-directory: packages/web-tree-sitter
+      - run: bun run test:browser
+        working-directory: packages/web-tree-sitter
       - run: node -e "require('@willbooster/web-tree-sitter').Parser.init().then(() => console.log('Loaded the CommonJS bundle'))"
-        working-directory: lib/binding_web
-      - run: npm run test:types
-        working-directory: lib/binding_web
+        working-directory: packages/web-tree-sitter
+      - run: bun run test:types
+        working-directory: packages/web-tree-sitter
   # The single required check for this workflow, so that the ruleset does not have to list each matrix leg.
   build-result:
     if: always()

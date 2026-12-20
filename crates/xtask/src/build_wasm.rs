@@ -25,9 +25,9 @@ enum EmccSource {
 }
 
 const IMPORTS: &str = "lib/src/wasm-stdlib/imports.txt";
-const JS_LIBRARY: &str = "lib/binding_web/lib/imports.js";
-const PREFIX: &str = "lib/binding_web/lib/prefix.js";
-const BINDING: &str = "lib/binding_web/lib/tree-sitter.c";
+const JS_LIBRARY: &str = "packages/web-tree-sitter/lib/imports.js";
+const PREFIX: &str = "packages/web-tree-sitter/lib/prefix.js";
+const BINDING: &str = "packages/web-tree-sitter/lib/tree-sitter.c";
 const RUNTIME: &str = "lib/src/lib.c";
 
 const EXPORTED_RUNTIME_METHODS: [&str; 8] = [
@@ -115,7 +115,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
         watch_wasm(
             [
                 BINDING,
-                "lib/binding_web/lib/memory_limit.h",
+                "packages/web-tree-sitter/lib/memory_limit.h",
                 WASM_EXPORTS,
                 IMPORTS,
                 JS_LIBRARY,
@@ -163,9 +163,9 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
     }
 
     let runtime_path = if args.cjs {
-        "lib/binding_web/lib/web-tree-sitter.cjs"
+        "packages/web-tree-sitter/lib/web-tree-sitter.cjs"
     } else {
-        "lib/binding_web/lib/web-tree-sitter.mjs"
+        "packages/web-tree-sitter/lib/web-tree-sitter.mjs"
     };
 
     #[rustfmt::skip]
@@ -294,7 +294,7 @@ fn clean_previous_wasm_outputs(args: &BuildWasm) -> Result<()> {
         ]
     };
     for file in files {
-        if let Err(error) = fs::remove_file(Path::new("lib/binding_web/lib").join(file))
+        if let Err(error) = fs::remove_file(Path::new("packages/web-tree-sitter/lib").join(file))
             && error.kind() != std::io::ErrorKind::NotFound
         {
             return Err(error.into());
@@ -369,7 +369,7 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
     )?;
 
     if edit_tsd {
-        let file = "lib/binding_web/lib/web-tree-sitter.d.ts";
+        let file = "packages/web-tree-sitter/lib/web-tree-sitter.d.ts";
         let content = fs::read_to_string(file)?
             .replace("Automatically generated", "Automatically @generated")
             .replace(
@@ -433,8 +433,7 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
     }
 
     // Post-process the source map to embed source content for optimized builds
-    let map_path = Path::new("lib")
-        .join("binding_web")
+    let map_path = Path::new("packages/web-tree-sitter")
         .join("lib")
         .join("web-tree-sitter.wasm.map");
     if map_path.exists()

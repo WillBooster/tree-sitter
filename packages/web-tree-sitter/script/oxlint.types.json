@@ -1,0 +1,5 @@
+{
+  "rules": {
+    "typescript/unbound-method": "error"
+  }
+}

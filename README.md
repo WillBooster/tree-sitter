@@ -13,7 +13,7 @@ into:
 
 - the Rust crate [`willbooster-tree-sitter`](lib/binding_rust/README.md), used by code-gauge and ultra-uni, natively and
   compiled to Wasm;
-- the npm package [`@willbooster/web-tree-sitter`](lib/binding_web/README.md), which runs in browsers and in Cloudflare
+- the npm package [`@willbooster/web-tree-sitter`](packages/web-tree-sitter/README.md), which runs in browsers and in Cloudflare
   Workers.
 
 The CLI and the parser generator under `crates/` build the test fixtures and are not published as packages. The GitHub
@@ -41,7 +41,9 @@ mise exec -- bun run verify
 
 Run `mise install` before activating the project environment: it installs the configured tools and trusts the repository configuration.
 
-Keep Rust toolchain changes in `rust-toolchain.toml`; a `rust` tool entry in `mise.toml` overrides that file.
+Keep the Rust version, components and targets in `mise.toml` and `rust-toolchain.toml` in sync. Jobs using rustup directly read the latter.
+
+For the [web package](packages/web-tree-sitter/CONTRIBUTING.md), install the pinned Emscripten SDK or start Docker, then run `bun run --cwd packages/web-tree-sitter build:release`.
 
 ## Parser generation and tuning
 
@@ -243,4 +245,4 @@ rules: {
 
 - [Tree-sitter documentation](https://tree-sitter.github.io) (upstream)
 - [Rust binding](lib/binding_rust/README.md)
-- [Wasm binding](lib/binding_web/README.md)
+- [Wasm binding](packages/web-tree-sitter/README.md)

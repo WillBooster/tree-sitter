@@ -100,7 +100,7 @@ jobs:
             fi
             sleep 30
           done
-          tar -xzf web-tree-sitter.tgz --strip-components 1 -C lib/binding_web \
+          tar -xzf web-tree-sitter.tgz --strip-components 1 -C packages/web-tree-sitter \
             package/web-tree-sitter.js package/web-tree-sitter.wasm
         env:
           TAG: ${{ needs.release.outputs.tag }}
