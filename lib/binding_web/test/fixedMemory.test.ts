@@ -16,7 +16,9 @@ beforeAll(async () => {
     wasmMemory: memory,
   });
   typescript = Language.loadSync(
-    new WebAssembly.Module(readFileSync(new URL('../../../target/release/tree-sitter-typescript.wasm', import.meta.url))),
+    new WebAssembly.Module(
+      readFileSync(new URL('../../../target/release/tree-sitter-typescript.wasm', import.meta.url))
+    )
   );
 });
 
@@ -32,12 +34,14 @@ afterEach(() => {
 describe('Fixed WebAssembly.Memory ceiling', () => {
   it('parses large string inputs and preserves AST headroom without allocating a second full-string copy', () => {
     const rangedTree = parser.parse('const skipped = 0; const kept = 1;', {
-      includedRanges: [{
-        startPosition: { row: 0, column: 19 },
-        endPosition: { row: 0, column: 34 },
-        startIndex: 19,
-        endIndex: 34,
-      }],
+      includedRanges: [
+        {
+          startPosition: { row: 0, column: 19 },
+          endPosition: { row: 0, column: 34 },
+          startIndex: 19,
+          endIndex: 34,
+        },
+      ],
     });
     expect(rangedTree?.rootNode.text).toBe('const kept = 1;');
     rangedTree?.delete();

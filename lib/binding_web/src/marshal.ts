@@ -143,11 +143,7 @@ export function unmarshalNodeArray(tree: Tree, useTsFree = false): Node[] {
   return unmarshalArray(SIZE_OF_NODE, (address) => unmarshalNode(tree, address)!, useTsFree);
 }
 
-function unmarshalArray<T>(
-  stride: number,
-  readItem: (address: number) => T,
-  useTsFree: boolean,
-): T[] {
+function unmarshalArray<T>(stride: number, readItem: (address: number) => T, useTsFree: boolean): T[] {
   const base = TRANSFER_BUFFER >>> 2;
   const count = C.HEAPU32[base];
   const buffer = C.HEAP32[base + 1];

@@ -9,7 +9,10 @@ const load = (path: string | URL) => new WebAssembly.Module(readFileSync(path));
 // A file of its own: it needs a fresh, small memory, and it fills the heap with parsers that keep their caches.
 it('returns null instead of trapping when a fresh parser cannot reserve its cache under the limit', async () => {
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 2048 });
-  await Parser.init({ wasmModule: load(resolve('@willbooster/web-tree-sitter/web-tree-sitter.wasm')), wasmMemory: memory });
+  await Parser.init({
+    wasmModule: load(resolve('@willbooster/web-tree-sitter/web-tree-sitter.wasm')),
+    wasmMemory: memory,
+  });
   const bash = Language.loadSync(load(new URL('../../../target/release/tree-sitter-bash.wasm', import.meta.url)));
   const parsers: Parser[] = [];
   const outcomes = new Set<string>();

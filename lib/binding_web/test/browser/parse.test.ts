@@ -8,6 +8,6 @@ it('parses in a browser, loading the Wasm files over HTTP', async () => {
   const parser = new Parser();
   parser.setLanguage(await Language.load(javascriptUrl));
   expect(parser.parse('let x = 1;')?.rootNode.toString()).toBe(
-    '(program (lexical_declaration (variable_declarator name: (identifier) value: (number))))',
+    '(program (lexical_declaration (variable_declarator name: (identifier) value: (number))))'
   );
 });

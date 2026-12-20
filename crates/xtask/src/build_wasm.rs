@@ -1,21 +1,14 @@
 use std::{
-    collections::HashSet,
     ffi::{OsStr, OsString},
     fmt::Write,
     fs,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
 };
 
 use anyhow::{Result, anyhow, ensure};
 use etcetera::BaseStrategy as _;
 use indoc::indoc;
-use notify::{
-    EventKind, RecursiveMode,
-    event::{AccessKind, AccessMode},
-};
-use notify_debouncer_full::new_debouncer;
 use regex::Regex;
 use tree_sitter_loader::{IoError, LoaderError, WasmToolError};
 
@@ -192,7 +185,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
     let command = command.args(&emscripten_flags);
 
     if args.watch {
-        watch_wasm!(|| build_wasm(command, args.emit_tsd, runtime_path));
+        watch_wasm(|| build_wasm(command, args.emit_tsd, runtime_path))?;
     } else {
         build_wasm(command, args.emit_tsd, runtime_path)?;
     }

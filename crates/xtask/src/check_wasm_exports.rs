@@ -2,17 +2,10 @@ use std::{
     collections::HashSet,
     env,
     io::BufRead,
-    path::PathBuf,
     process::{Command, Stdio},
-    time::Duration,
 };
 
 use anyhow::{Result, anyhow};
-use notify::{
-    EventKind, RecursiveMode,
-    event::{AccessKind, AccessMode},
-};
-use notify_debouncer_full::new_debouncer;
 
 use crate::{CheckWasmExports, bail_on_err, watch_wasm};
 
@@ -42,7 +35,7 @@ const EXCLUDES: [&str; 18] = [
 
 pub fn run(args: &CheckWasmExports) -> Result<()> {
     if args.watch {
-        watch_wasm!(check_wasm_exports);
+        watch_wasm(check_wasm_exports)?;
     } else {
         check_wasm_exports()?;
     }

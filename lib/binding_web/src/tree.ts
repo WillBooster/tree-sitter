@@ -1,4 +1,14 @@
-import { INTERNAL, Internal, assertInternal, ParseCallback, Point, Range, SIZE_OF_NODE, SIZE_OF_INT, C } from './constants';
+import {
+  INTERNAL,
+  Internal,
+  assertInternal,
+  ParseCallback,
+  Point,
+  Range,
+  SIZE_OF_NODE,
+  SIZE_OF_INT,
+  C,
+} from './constants';
 import { Language } from './language';
 import { Node } from './node';
 import { TreeCursor } from './tree_cursor';
@@ -11,7 +21,7 @@ export function getCallbackText(
   textSource: ParseCallback,
   startIndex: number,
   endIndex: number,
-  startPosition: Point,
+  startPosition: Point
 ): string {
   const length = endIndex - startIndex;
   let result = textSource(startIndex, startPosition);

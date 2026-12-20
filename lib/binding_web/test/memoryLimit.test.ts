@@ -19,7 +19,9 @@ beforeAll(async () => {
     wasmMemory: memory,
   });
   typescript = Language.loadSync(
-    new WebAssembly.Module(readFileSync(new URL('../../../target/release/tree-sitter-typescript.wasm', import.meta.url))),
+    new WebAssembly.Module(
+      readFileSync(new URL('../../../target/release/tree-sitter-typescript.wasm', import.meta.url))
+    )
   );
   tsx = Language.loadSync(load(new URL('../../../target/release/tree-sitter-tsx.wasm', import.meta.url).pathname));
   html = Language.loadSync(load(new URL('../../../target/release/tree-sitter-html.wasm', import.meta.url).pathname));
@@ -44,12 +46,14 @@ describe('Parse memory limit', () => {
     const beforeBytes = memory.buffer.byteLength;
 
     const singleRangeTree = parser.parse(source, {
-      includedRanges: [{
-        startPosition: { row: 0, column: secondStart },
-        endPosition: { row: 0, column: source.length },
-        startIndex: secondStart,
-        endIndex: source.length,
-      }],
+      includedRanges: [
+        {
+          startPosition: { row: 0, column: secondStart },
+          endPosition: { row: 0, column: source.length },
+          startIndex: secondStart,
+          endIndex: source.length,
+        },
+      ],
     });
     expect(singleRangeTree?.rootNode.hasError).toBe(false);
     expect(singleRangeTree?.rootNode.text).toBe(secondFragment);
@@ -99,16 +103,22 @@ describe('Parse memory limit', () => {
   });
 
   it('cleans up when a callback throws during a limited parse', () => {
-    expect(() => parser.parse('f<'.repeat(1000), {
-      includedRanges: [{
-        startPosition: { row: 0, column: 0 },
-        endPosition: { row: 0, column: 2000 },
-        startIndex: 0,
-        endIndex: 2000,
-      }],
-      maxMemoryBytes: 48 * 2 ** 20,
-      progressCallback: () => { throw new Error('callback failed'); },
-    })).toThrow('callback failed');
+    expect(() =>
+      parser.parse('f<'.repeat(1000), {
+        includedRanges: [
+          {
+            startPosition: { row: 0, column: 0 },
+            endPosition: { row: 0, column: 2000 },
+            startIndex: 0,
+            endIndex: 2000,
+          },
+        ],
+        maxMemoryBytes: 48 * 2 ** 20,
+        progressCallback: () => {
+          throw new Error('callback failed');
+        },
+      })
+    ).toThrow('callback failed');
     const tree = parser.parse('const value = 1;', { maxMemoryBytes: 48 * 2 ** 20 });
     expect(tree?.rootNode.hasError).toBe(false);
     tree?.delete();
@@ -138,11 +148,14 @@ describe('Parse memory limit', () => {
       };
       const parse = () =>
         trigger === 'input'
-          ? parser.parse((index) => {
-              // The first read precedes any parse-table lookup, so switch on a later one.
-              if (index > 0) switchLanguage();
-              return source.slice(index, index + 64);
-            }, { maxMemoryBytes: 48 * 2 ** 20 })
+          ? parser.parse(
+              (index) => {
+                // The first read precedes any parse-table lookup, so switch on a later one.
+                if (index > 0) switchLanguage();
+                return source.slice(index, index + 64);
+              },
+              { maxMemoryBytes: 48 * 2 ** 20 }
+            )
           : parser.parse(source, { maxMemoryBytes: 48 * 2 ** 20, progressCallback: switchLanguage });
       if (trigger === 'cancel') expect(parse()).toBeNull();
       else expect(parse).toThrow(failure);
@@ -150,7 +163,7 @@ describe('Parse memory limit', () => {
       const tree = parser.parse(tsxSource);
       expect(tree?.rootNode.toString()).toBe(expected);
       tree?.delete();
-    },
+    }
   );
 
   it('reports the included ranges after a limited parse', () => {
@@ -184,11 +197,13 @@ describe('Parse memory limit', () => {
     };
     const maxMemoryBytes = 48 * 2 ** 20;
 
-    expect(parser.parse(source, {
-      includedRanges: [range],
-      maxMemoryBytes,
-      progressCallback: () => true,
-    })).toBeNull();
+    expect(
+      parser.parse(source, {
+        includedRanges: [range],
+        maxMemoryBytes,
+        progressCallback: () => true,
+      })
+    ).toBeNull();
     expect(parser.getIncludedRanges()).toEqual([range]);
 
     const fullTree = parser.parse('const value = 1;');
@@ -197,24 +212,28 @@ describe('Parse memory limit', () => {
     fullTree?.delete();
 
     const rangedTree = parser.parse('const first = 1; const second = 2;', {
-      includedRanges: [{
-        startPosition: { row: 0, column: startIndex },
-        endPosition: { row: 0, column: 34 },
-        startIndex,
-        endIndex: 34,
-      }],
+      includedRanges: [
+        {
+          startPosition: { row: 0, column: startIndex },
+          endPosition: { row: 0, column: 34 },
+          startIndex,
+          endIndex: 34,
+        },
+      ],
     });
     expect(rangedTree?.rootNode.text).toBe('const second = 2;');
     rangedTree?.delete();
 
-    expect(parser.parse(source, {
-      maxMemoryBytes,
-      progressCallback: () => true,
-    })).toBeNull();
+    expect(
+      parser.parse(source, {
+        maxMemoryBytes,
+        progressCallback: () => true,
+      })
+    ).toBeNull();
     expect(parser.getIncludedRanges()).toHaveLength(1);
     expect(parser.getIncludedRanges()[0].startIndex).toBe(0);
 
-    const callbackTree = parser.parse((index) => index === 0 ? 'const after = 3;' : '');
+    const callbackTree = parser.parse((index) => (index === 0 ? 'const after = 3;' : ''));
     expect(callbackTree?.rootNode.text).toBe('const after = 3;');
     callbackTree?.delete();
   });

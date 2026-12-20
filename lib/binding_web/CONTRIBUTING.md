@@ -82,11 +82,13 @@ you should run:
 npm run build:dts
 ```
 
-[`script/generate-dts.js`](script/generate-dts.js) bundles the runtime declarations with [dts-buddy] and copies the grammar DSL
+[`script/generate-dts.js`](script/generate-dts.js) bundles the runtime declarations with Rolldown and copies the grammar DSL
 source from `crates/generate/src/dsl.d.ts` into the package. Edit that generator-side source when changing the DSL types.
-`npx tsc -p test/types` checks the package exports in CommonJS and ESM consumers, including a grammar that binds the
-CLI-injected globals and an invalid-input diagnostic. `npx eslint --no-ignore test/types/cjs.cts` checks extracted
+`npm run test:types` checks the package exports in CommonJS and ESM consumers, including a grammar that binds the
+CLI-injected globals and an invalid-input diagnostic. Oxlint checks extracted
 DSL helpers for receiver restrictions. Declaration maps for the runtime API support editor navigation into `src`.
+
+Run `npm run lint` for type-aware Oxlint checks and `npm run format` to format the web sources with Oxfmt.
 
 Legacy `moduleResolution: node10` consumers use `typesVersions` in `package.json`. The consumer checks use
 NodeNext resolution; verify the legacy mapping separately when changing it.
@@ -148,7 +150,6 @@ file mentioned earlier, namely in the `run_wasm` function.
 [build.js]: script/build.js
 [covenant]: https://www.contributor-covenant.org/version/1/4/code-of-conduct
 [docker]: https://www.docker.com
-[dts-buddy]: https://github.com/Rich-Harris/dts-buddy
 [emscripten]: https://emscripten.org
 [emscripten-version]: ../../crates/loader/emscripten-version
 [exports.txt]: lib/exports.txt

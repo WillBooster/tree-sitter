@@ -306,58 +306,32 @@ pub fn create_commit(msg: &str, paths: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_string())
 }
 
-#[macro_export]
-macro_rules! watch_wasm {
-    ($watch_fn:expr) => {
-        if let Err(e) = $watch_fn() {
-            eprintln!("{e}");
-        } else {
-            println!("Build succeeded");
-        }
+fn watch_wasm(mut build: impl FnMut() -> Result<()>) -> Result<()> {
+    use std::{sync::mpsc, time::Duration};
 
-        let watch_files = [
-            "lib/tree-sitter.c",
-            "lib/exports.txt",
-            "lib/imports.js",
-            "lib/prefix.js",
-        ]
-        .iter()
-        .map(PathBuf::from)
-        .collect::<HashSet<PathBuf>>();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut debouncer = new_debouncer(Duration::from_secs(1), None, tx)?;
-        debouncer.watch("lib/binding_web", RecursiveMode::NonRecursive)?;
+    use notify_debouncer_full::{new_debouncer, notify::RecursiveMode};
 
-        for result in rx {
-            match result {
-                Ok(events) => {
-                    for event in events {
-                        if event.kind == EventKind::Access(AccessKind::Close(AccessMode::Write))
-                            && event
-                                .paths
-                                .iter()
-                                .filter_map(|p| p.file_name())
-                                .any(|p| watch_files.contains(&PathBuf::from(p)))
-                        {
-                            if let Err(e) = $watch_fn() {
-                                eprintln!("{e}");
-                            } else {
-                                println!("Build succeeded");
-                            }
-                        }
-                    }
-                }
-                Err(errors) => {
-                    return Err(anyhow!(
-                        "{}",
-                        errors
-                            .into_iter()
-                            .map(|e| e.to_string())
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    ));
-                }
-            }
-        }
+    let (tx, rx) = mpsc::channel();
+    let mut debouncer = new_debouncer(Duration::from_secs(1), None, tx)?;
+    debouncer.watch("lib/binding_web/lib", RecursiveMode::NonRecursive)?;
+
+    let mut run = || match build() {
+        Ok(()) => println!("Build succeeded"),
+        Err(error) => eprintln!("{error}"),
     };
+    run();
+    for batch in rx {
+        let events = batch.map_err(|errors| anyhow::anyhow!("{errors:?}"))?;
+        if events.iter().flat_map(|event| &event.paths).any(|path| {
+            matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some(
+                    "tree-sitter.c" | "memory_limit.h" | "exports.txt" | "imports.js" | "prefix.js"
+                )
+            )
+        }) {
+            run();
+        }
+    }
+    Ok(())
 }

@@ -17,10 +17,7 @@ interface CodeMirrorHostElement extends HTMLElement {
 }
 
 it('initializes the CLI playground and renders parsed trees without query controls', async () => {
-  const languageBaseUrl = new URL('.', new URL(javascriptUrl, window.location.href)).href.replace(
-    /\/$/,
-    '',
-  );
+  const languageBaseUrl = new URL('.', new URL(javascriptUrl, window.location.href)).href.replace(/\/$/, '');
   const resolvedPlaygroundJsUrl = new URL(playgroundJsUrl, window.location.href).href;
 
   const parentWin = window as PlaygroundTestParent;
@@ -40,7 +37,7 @@ it('initializes the CLI playground and renders parsed trees without query contro
     .replace('src="playground.js"', `src=${JSON.stringify(resolvedPlaygroundJsUrl)}`)
     .replace(
       "import * as TreeSitter from './web-tree-sitter.js';",
-      'const TreeSitter = parent.__playgroundTreeSitter;',
+      'const TreeSitter = parent.__playgroundTreeSitter;'
     );
 
   const pageUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
@@ -55,7 +52,7 @@ it('initializes the CLI playground and renders parsed trees without query contro
         const container = iframe.contentDocument?.getElementById('playground-container');
         expect(container?.style.visibility).toBe('visible');
       },
-      { timeout: 8000 },
+      { timeout: 8000 }
     );
 
     const iframeDoc = iframe.contentDocument!;
@@ -76,9 +73,7 @@ it('initializes the CLI playground and renders parsed trees without query contro
       expect(treeOutput).not.toContain('let');
     });
 
-    const anonymousCheckbox = iframeDoc.getElementById(
-      'anonymous-nodes-checkbox',
-    ) as HTMLInputElement;
+    const anonymousCheckbox = iframeDoc.getElementById('anonymous-nodes-checkbox') as HTMLInputElement;
     anonymousCheckbox.click();
 
     await vi.waitFor(() => {
