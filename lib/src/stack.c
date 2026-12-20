@@ -1022,15 +1022,28 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
 }
 
-TSSymbol wb_ts_stack_previous_symbol(const Stack *self, StackVersion version) {
-  const StackNode *node = array_get(&self->heads, version)->node;
-  while (node->link_count == 1) {
-    const StackLink *link = stack_node_links_const(node);
-    if (!link->subtree.ptr) return 0;
-    if (!ts_subtree_extra(link->subtree)) return ts_subtree_symbol(link->subtree);
-    node = link->node;
+static TSSymbol stack__trailing_symbol(Subtree tree) {
+  if (ts_subtree_visible(tree)) return ts_subtree_symbol(tree);
+  for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS && ts_subtree_child_count(tree); depth++) {
+    tree = ts_subtree_children(tree)[ts_subtree_child_count(tree) - 1];
+    if (ts_subtree_visible(tree)) return ts_subtree_named(tree) ? ts_subtree_symbol(tree) : 0;
   }
   return 0;
+}
+
+bool wb_ts_stack_previous_symbol(const Stack *self, StackVersion version, TSSymbol *symbol) {
+  const StackNode *node = array_get(&self->heads, version)->node;
+  *symbol = 0;
+  while (node->link_count == 1) {
+    const StackLink *link = stack_node_links_const(node);
+    if (!link->subtree.ptr) break;
+    if (!ts_subtree_extra(link->subtree)) {
+      *symbol = stack__trailing_symbol(link->subtree);
+      break;
+    }
+    node = link->node;
+  }
+  return node->link_count <= 1;
 }
 
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {
@@ -1552,11 +1565,11 @@ static bool stack__best_completed_rank(const Stack *stack, const StackNode *node
                                        Subtree reference, TSRoleRank *best);
 
 // code-gauge-allow functionCognitiveComplexity -- compare bounded common suffixes before their completed alternatives
-static int stack__preferred_budget_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+static int stack__preferred_budget_path(const Stack *stack, const StackHead *left, const StackHead *right, bool prefer_local_path) {
   const StackNode *a = left->node, *b = right->node;
   const TSNameRoleStore *store = stack->subtree_pool->role_store;
   TSRoleTuple l = ts_rank_tuple(store, a->dynamic_precedence), r = ts_rank_tuple(store, b->dynamic_precedence);
-  if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) {
+  if (l.cost != r.cost ? prefer_local_path : l.capture_fallbacks != r.capture_fallbacks) {
     return ts_rank_better(store, a->dynamic_precedence, b->dynamic_precedence) ? -1 : 1;
   }
   if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
@@ -1652,10 +1665,11 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (merge->role_context == head2->name_role_context_id) return true;
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
+  bool prefer_local_path;
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
-                             clean ? mode : StackRoleJoinRecovery)) return false;
+                             clean ? mode : StackRoleJoinRecovery, &prefer_local_path)) return false;
   if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
-    merge->preferred = stack__preferred_budget_path(self, head1, head2);
+    merge->preferred = stack__preferred_budget_path(self, head1, head2, prefer_local_path);
   }
   return true;
 }

@@ -32,7 +32,7 @@ typedef Array(StackSummaryEntry) StackSummary;
 
 // Create a stack.
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
-typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode);
+typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, bool *);
 typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
 typedef uint32_t (*StackRoleSharedDepth)(void *, uint32_t, uint32_t);
 Stack *wb_ts_stack_new(SubtreePool *, void *, StackNameRoleJoin, StackNameRoleCapturePreference, StackRoleSharedDepth);
@@ -50,7 +50,7 @@ uint32_t wb_ts_stack_halted_version_count(Stack *self);
 // empty, this returns the initial state, 1.
 TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);
 
-TSSymbol wb_ts_stack_previous_symbol(const Stack *self, StackVersion version);
+bool wb_ts_stack_previous_symbol(const Stack *self, StackVersion version, TSSymbol *symbol);
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
