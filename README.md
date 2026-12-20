@@ -43,7 +43,7 @@ Run `mise install` before activating the project environment: it installs the co
 
 Keep the Rust version, components and targets in `mise.toml` and `rust-toolchain.toml` in sync. Jobs using rustup directly read the latter.
 
-For the [web package](packages/web-tree-sitter/CONTRIBUTING.md), install the pinned Emscripten SDK or start Docker, then run `bun run --cwd packages/web-tree-sitter build:release`.
+For the [web package](packages/web-tree-sitter/CONTRIBUTING.md), install the pinned Emscripten SDK or start Docker, then run `mise exec -- bun run --cwd packages/web-tree-sitter build:release`.
 
 ## Parser generation and tuning
 

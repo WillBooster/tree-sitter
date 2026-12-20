@@ -36,7 +36,7 @@ cd packages/web-tree-sitter
 Build the library:
 
 ```sh
-bun run build
+mise exec -- bun run build
 ```
 
 Note that the build process requires a Rust toolchain to be installed. If you don't have one installed, you can install it
@@ -47,15 +47,15 @@ If you use a local Emscripten installation, it must match the [version pinned in
 > [!NOTE]
 > By default, the build process emits an ES6 module. For a CommonJS module, set `CJS` to `true` when building.
 >
-> In a POSIX shell, run `CJS=true bun run build`.
+> In a POSIX shell, run `CJS=true mise exec -- bun run build`.
 >
-> On Windows, run `cmd /d /c 'set CJS=true&& bun run build'` from PowerShell. The [child shell](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd) confines `CJS` to that build.
+> On Windows, run `cmd /d /c 'set CJS=true&& mise exec -- bun run build'` from PowerShell. The [child shell](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd) confines `CJS` to that build.
 
 > [!TIP]
-> To build the library with debug information, you can run `bun run build:debug`. The `CJS` environment variable is still
+> To build the library with debug information, you can run `mise exec -- bun run build:debug`. The `CJS` environment variable is still
 > taken into account.
 
-Run `bun run build:release` to build both module formats in debug and release mode, generate declarations, and check the npm package contents.
+Run `mise exec -- bun run build:release` to build both module formats in debug and release mode, generate declarations, and check the npm package contents.
 
 ### Putting it together
 
@@ -67,7 +67,7 @@ local `lib` folder, and is used only in [`src/bindings.ts`][bindings.ts] to hand
 is compiled into the Wasm module is located in at [`lib/tree-sitter.c`][tree-sitter.c], and contains all the necessary
 glue code to interact with the JS environment. If you need to update the imported functions from the tree-sitter library,
 or anywhere else, you must update [`lib/exports.txt`][exports.txt]. Lastly, the type information for the Wasm module is
-located at [`lib/web-tree-sitter.d.ts`][tree-sitter.d.ts], and can be updated by running `cargo xtask build-wasm --emit-tsd`
+located at [`lib/web-tree-sitter.d.ts`][tree-sitter.d.ts], and can be updated by running `mise exec -- cargo xtask build-wasm --emit-tsd`
 from the root directory.
 
 #### The TypeScript side
@@ -83,16 +83,16 @@ If you make changes to the library that require updating the type definitions, s
 you should run:
 
 ```sh
-bun run build:dts
+mise exec -- bun run build:dts
 ```
 
 [`script/generateDts.js`](script/generateDts.js) bundles the runtime declarations with Rolldown and copies the grammar DSL
 source from `crates/generate/src/dsl.d.ts` into the package. Edit that generator-side source when changing the DSL types.
-`bun run test:types` checks the package exports in CommonJS and ESM consumers, including a grammar that binds the
+`mise exec -- bun run test:types` checks the package exports in CommonJS and ESM consumers, including a grammar that binds the
 CLI-injected globals and an invalid-input diagnostic. Oxlint checks extracted
 DSL helpers for receiver restrictions. Declaration maps for the runtime API support editor navigation into `src`.
 
-Run `bun run lint` for type-aware Oxlint checks and `bun run format` to format the web sources with Bun.
+Run `mise exec -- bun run lint` for type-aware Oxlint checks and `mise exec -- bun run format` to format the web sources with Bun.
 
 Legacy `moduleResolution: node10` consumers use `typesVersions` in `package.json`. The consumer checks use
 NodeNext resolution; verify the legacy mapping separately when changing it.
@@ -107,41 +107,41 @@ Before you can run the tests, you need to fetch and build some upstream grammars
 Run this in the root of the repository:
 
 ```sh
-cargo xtask fetch-fixtures
+mise exec -- cargo xtask fetch-fixtures
 ```
 
 Then regenerate their parsers with this repository's CLI, because the runtime rejects the parsers that the upstream
 grammars ship, and build the Wasm modules. This command does both:
 
 ```sh
-cargo xtask generate-fixtures --wasm
+mise exec -- cargo xtask generate-fixtures --wasm
 ```
 
-Now, you can run the tests. They load the built package, so build it first with `bun run build`. In the
+Now, you can run the tests. They load the built package, so build it first with `mise exec -- bun run build`. In the
 `packages/web-tree-sitter` directory, run:
 
 ```sh
-bun run test
+mise exec -- bun run test
 ```
 
 The browser tests run in Chromium, which Playwright needs to install once:
 
 ```sh
-npx playwright install chromium
-bun run test:browser
+mise exec -- bun run playwright install --with-deps chromium
+mise exec -- bun run test:browser
 ```
 
 > [!NOTE]
 > We use `vitest` to run the tests. If you want to run a specific test, you can use the `-t` flag to pass in a pattern.
 > If you want to run a specific file, you can just pass the name of the file as is. For example, to run the `parser` tests
-> in `test/debug/wasm/parser.test.ts`, you can run `bun run test parser`. To run tests that have the name `descendant` somewhere, run
-> `bun run test -- -t descendant`.
+> in `test/debug/wasm/parser.test.ts`, you can run `mise exec -- bun run test parser`. To run tests that have the name `descendant` somewhere, run
+> `mise exec -- bun run test -- -t descendant`.
 >
-> For coverage information, you can run `bun run test -- --coverage`.
+> For coverage information, you can run `mise exec -- bun run test -- --coverage`.
 
 ### Debugging
 
-You might have noticed that when you ran `bun run build`, the build process generated a couple of [sourcemaps][sourcemap]:
+You might have noticed that when you ran `mise exec -- bun run build`, the build process generated a couple of [sourcemaps][sourcemap]:
 `web-tree-sitter.js.map`, `web-tree-sitter.web.js.map`, and `web-tree-sitter.wasm.map`. These sourcemaps can be used to debug the library in the browser, and are
 shipped with the library on NPM.
 
