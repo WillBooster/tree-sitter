@@ -1060,8 +1060,17 @@ static bool stack__shared_predecessor(const StackNode *node, StackPredecessor *r
     Length start = length_sub(node->position, ts_subtree_size(trailing));
     TSSymbol symbol = ts_subtree_symbol(trailing);
     if (i && (result->symbol != symbol || result->start.bytes != start.bytes)) return false;
-    *result = (StackPredecessor){symbol, trailing, start};
+    *result = (StackPredecessor){symbol, trailing, node, start};
   }
+  return true;
+}
+
+bool wb_ts_stack_predecessor_link(const StackPredecessor *previous, unsigned index, Subtree *tree, TSStateId *state) {
+  const StackNode *node = previous->shared_node;
+  if (!node || index >= stack_node_link_count(node)) return false;
+  const StackLink *link = &stack_node_links_const(node)[index];
+  *tree = link->subtree;
+  *state = link->node->state;
   return true;
 }
 

@@ -53,10 +53,12 @@ TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);
 typedef struct {
   TSSymbol symbol;
   Subtree shared_leaf;
+  const struct StackNode *shared_node;
   Length start;
 } StackPredecessor;
 
 bool wb_ts_stack_predecessor(const Stack *self, StackVersion version, StackPredecessor *result);
+bool wb_ts_stack_predecessor_link(const StackPredecessor *, unsigned, Subtree *, TSStateId *);
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);
