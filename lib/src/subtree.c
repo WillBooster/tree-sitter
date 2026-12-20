@@ -177,13 +177,17 @@ static void ts_subtree_pool_free_node(SubtreePool *self, SubtreeHeapData *data) 
   }
 }
 
+static inline bool ts_subtree_implicit_column(Length padding) {
+  return padding.bytes >= padding.extent.row && padding.extent.column == padding.bytes - padding.extent.row;
+}
+
 static inline bool ts_subtree_can_inline(Length padding, Length size, uint32_t scanner_state_id) {
   return
     padding.bytes < TS_MAX_INLINE_TREE_LENGTH &&
-    padding.extent.row < TS_MAX_INLINE_TREE_ROWS &&
-    (padding.extent.row
-      ? !scanner_state_id && padding.extent.column < TS_MAX_INLINE_TREE_LENGTH
-      : padding.extent.column == padding.bytes && scanner_state_id <= SUBTREE_INLINE_PAD_COLS_MASK) &&
+    padding.extent.row <= SUBTREE_INLINE_PAD_ROWS_MASK &&
+    (scanner_state_id
+      ? scanner_state_id <= SUBTREE_INLINE_PAD_COLS_MASK && ts_subtree_implicit_column(padding)
+      : padding.extent.column <= SUBTREE_INLINE_PAD_COLS_MASK) &&
     size.bytes < TS_MAX_INLINE_TREE_LENGTH &&
     size.extent.row == 0 &&
     size.extent.column == size.bytes;
@@ -206,7 +210,8 @@ static inline Subtree ts_subtree_pack_inline(
     ((uint64_t)size.bytes << SUBTREE_INLINE_SIZE_SHIFT) |
     ((uint64_t)padding.bytes << SUBTREE_INLINE_PAD_BYTES_SHIFT) |
     ((uint64_t)padding.extent.row << SUBTREE_INLINE_PAD_ROWS_SHIFT) |
-    ((uint64_t)(padding.extent.row ? padding.extent.column : scanner_state_id) << SUBTREE_INLINE_PAD_COLS_SHIFT);
+    (scanner_state_id ? SUBTREE_INLINE_SCANNER_STATE : 0) |
+    ((uint64_t)(scanner_state_id ? scanner_state_id : padding.extent.column) << SUBTREE_INLINE_PAD_COLS_SHIFT);
   return (Subtree) {.bits = ts_subtree_inline_raw(raw)};
 }
 
