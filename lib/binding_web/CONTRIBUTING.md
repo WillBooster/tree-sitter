@@ -144,7 +144,7 @@ shipped with the library on NPM.
 #### Tweaking the Emscripten build
 
 If you're trying to tweak the Emscripten build, or are trying to debug an issue, the code for this lies in `crates/xtask/src/build_wasm.rs`
-file mentioned earlier, namely in the `run_wasm` function.
+file mentioned earlier, namely in the `compile_wasm` function.
 
 [bindings.ts]: src/bindings.ts
 [build.js]: script/build.js
