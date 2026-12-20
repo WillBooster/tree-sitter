@@ -1022,29 +1022,56 @@ Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
 }
 
-static TSSymbol stack__trailing_symbol(Subtree tree) {
-  TSSymbol wrapper = ts_subtree_symbol(tree);
-  if (ts_subtree_visible(tree)) return ts_subtree_symbol(tree);
+static Subtree stack__trailing_visible(Subtree tree) {
+  if (ts_subtree_visible(tree)) return tree;
   for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS && ts_subtree_child_count(tree); depth++) {
     tree = ts_subtree_children(tree)[ts_subtree_child_count(tree) - 1];
-    if (ts_subtree_visible(tree)) return ts_subtree_named(tree) ? wrapper : 0;
+    if (ts_subtree_visible(tree)) return ts_subtree_named(tree) ? tree : NULL_SUBTREE;
   }
-  return 0;
+  return NULL_SUBTREE;
 }
 
-bool wb_ts_stack_previous_symbol(const Stack *self, StackVersion version, TSSymbol *symbol) {
+static bool stack__shared_predecessor(const StackNode *node, StackPredecessor *result);
+
+bool wb_ts_stack_predecessor(const Stack *self, StackVersion version, StackPredecessor *result) {
   const StackNode *node = array_get(&self->heads, version)->node;
-  *symbol = 0;
+  *result = (StackPredecessor){0};
   while (node->link_count == 1) {
     const StackLink *link = stack_node_links_const(node);
-    if (!link->subtree.ptr) break;
+    if (!link->subtree.ptr) return true;
     if (!ts_subtree_extra(link->subtree)) {
-      *symbol = stack__trailing_symbol(link->subtree);
-      break;
+      if (stack__trailing_visible(link->subtree).ptr) result->symbol = ts_subtree_symbol(link->subtree);
+      return true;
     }
     node = link->node;
   }
-  return node->link_count <= 1;
+  return stack__shared_predecessor(node, result);
+}
+
+static bool stack__shared_predecessor(const StackNode *node, StackPredecessor *result) {
+  unsigned count = stack_node_link_count(node);
+  if (count > MAX_PREFERRED_PATH_STEPS) return false;
+  const StackLink *links = stack_node_links_const(node);
+  for (unsigned i = 0; i < count; i++) {
+    Subtree tree = links[i].subtree;
+    if (!tree.ptr || ts_subtree_extra(tree)) return false;
+    Subtree trailing = stack__trailing_visible(tree);
+    if (!trailing.ptr) return false;
+    Length start = length_sub(node->position, ts_subtree_size(trailing));
+    TSSymbol symbol = ts_subtree_symbol(trailing);
+    if (i && (result->symbol != symbol || result->start.bytes != start.bytes)) return false;
+    *result = (StackPredecessor){symbol, trailing, node, start};
+  }
+  return true;
+}
+
+bool wb_ts_stack_predecessor_link(const StackPredecessor *previous, unsigned index, Subtree *tree, TSStateId *state) {
+  const StackNode *node = previous->shared_node;
+  if (!node || index >= stack_node_link_count(node)) return false;
+  const StackLink *link = &stack_node_links_const(node)[index];
+  *tree = link->subtree;
+  *state = link->node->state;
+  return true;
 }
 
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version) {

@@ -786,6 +786,57 @@ static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict
   return false;
 }
 
+static TSStateId name_role_trailing_state(TSParser *self, Subtree tree, TSStateId state) {
+  // Only a file role that can reduce before the current token competes with the local binding.
+  unsigned remaining = 32;
+  while (ts_subtree_child_count(tree)) {
+    unsigned count = ts_subtree_child_count(tree);
+    if (count > remaining || ts_subtree_error_cost(tree)) return 0;
+    remaining -= count;
+    const Subtree *children = ts_subtree_children(tree);
+    for (unsigned i = 0; i + 1 < count; i++) {
+      if (ts_subtree_extra(children[i])) continue;
+      state = ts_table_cache_next_state(self->table_cache, self->language, state, ts_subtree_symbol(children[i]));
+      if (!state) return 0;
+    }
+    tree = children[count - 1];
+  }
+  return ts_table_cache_next_state(self->table_cache, self->language, state, ts_subtree_symbol(tree));
+}
+
+static bool name_role_file_rival(TSParser *self, const StackPredecessor *previous, TSSymbol raw, uint16_t known, uint16_t file_role) {
+  Subtree tree;
+  TSStateId state;
+  for (unsigned i = 0; wb_ts_stack_predecessor_link(previous, i, &tree, &state); i++) {
+    TSStateId next = name_role_trailing_state(self, tree, state);
+    if (!next) continue;
+    TableEntry entry;
+    ts_table_cache_entry(self->table_cache, self->language, next, raw, &entry);
+    NameRoleConflict conflict = {.entry = &entry, .child_count = 1};
+    if (name_role_has_rival(self, &conflict, previous->symbol, known, file_role)) return true;
+  }
+  return false;
+}
+
+static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t known, uint16_t flags, TSSymbol raw) {
+  uint32_t context = *wb_ts_stack_name_roles(self->stack, version);
+  if (!name_scope_load(self, context).collect_locals) return false;
+  StackPredecessor previous;
+  if (!wb_ts_stack_predecessor(self->stack, version, &previous)) return true;
+  if (!previous.symbol) return false;
+  if (name_role_is_identifier(self->language, previous.symbol)) {
+    // A shared identifier can be a prefix macro or an established type introducing a parameter.
+    if (!previous.shared_leaf.ptr || ts_subtree_child_count(previous.shared_leaf)) return false;
+    uint32_t roles = name_roles_at_leaf(self, context, previous.shared_leaf, previous.start);
+    if (!roles) return true;
+    uint16_t file_role = roles >> 16;
+    if (!file_role || (flags & NameRoleUseFile)) return name_role_for_use(roles, flags) == known;
+    return !name_role_file_rival(self, &previous, raw, known, file_role);
+  }
+  const uint16_t *op = name_role_ops(self->language, previous.symbol);
+  return !op || *op != NameRoleOpen;
+}
+
 static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subtree child, Length leaf,
                                       const NameRoleConflict *conflict, TSSymbol symbol) {
   uint16_t use = self->language->name_roles[symbol] & NameRoleValueMask;
@@ -798,13 +849,7 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
   if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
   if (name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known)) return true;
-  if (name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version)).collect_locals) {
-    // An identifier may be a prefix macro, and a hidden list may end in a separator. Neither proves shadowing.
-    TSSymbol previous;
-    if (!wb_ts_stack_previous_symbol(self->stack, version, &previous)) return false;
-    const uint16_t *op = name_role_ops(self->language, previous);
-    if (previous && !name_role_is_identifier(self->language, previous) && (!op || *op != NameRoleOpen)) return false;
-  }
+  if (name_role_can_shadow(self, version, known, flags, ts_subtree_symbol(child))) return false;
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
 
