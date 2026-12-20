@@ -209,7 +209,15 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
     }
 
-    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
+    build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)?;
+    // Both loader formats share the same Wasm binary.
+    let other = Path::new(runtime_path).with_extension(if args.cjs { "mjs" } else { "cjs" });
+    if let Err(error) = fs::remove_file(other)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 fn emcc_command(args: &BuildWasm) -> Result<Command> {
