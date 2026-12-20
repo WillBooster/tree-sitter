@@ -19,8 +19,9 @@ use clap::{Args, FromArgMatches as _, Subcommand, crate_authors};
 enum Commands {
     /// Runs `cargo benchmark` with some optional environment variables set.
     Benchmark(Benchmark),
-    /// Compile the Tree-sitter Wasm library. This will create two files in the
-    /// `packages/web-tree-sitter` directory: `web-tree-sitter.js` and `web-tree-sitter.wasm`.
+    /// Compile web-tree-sitter.wasm and the .mjs or .cjs loader in packages/web-tree-sitter/lib.
+    ///
+    /// Run `mise exec -- bun run build` in packages/web-tree-sitter to bundle the package.
     BuildWasm(BuildWasm),
     /// Compile the Tree-sitter Wasm standard library.
     BuildWasmStdlib,
