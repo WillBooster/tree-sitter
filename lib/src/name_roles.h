@@ -828,9 +828,9 @@ static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t 
     // A shared identifier can be a prefix macro or an established type introducing a parameter.
     if (!previous.shared_leaf.ptr || ts_subtree_child_count(previous.shared_leaf)) return false;
     uint32_t roles = name_roles_at_leaf(self, context, previous.shared_leaf, previous.start);
-    if (name_role_for_use(roles, flags) != known) return false;
     uint16_t file_role = roles >> 16;
-    return !file_role || file_role == known || !name_role_file_rival(self, &previous, raw, known, file_role);
+    if (!file_role || (flags & NameRoleUseFile)) return name_role_for_use(roles, flags) == known;
+    return !name_role_file_rival(self, &previous, raw, known, file_role);
   }
   const uint16_t *op = name_role_ops(self->language, previous.symbol);
   return !op || *op != NameRoleOpen;
