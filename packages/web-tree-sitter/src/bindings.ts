@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- The published parser API represents absent languages, nodes, and callbacks with null.
 /// <reference types="emscripten" preserve="true" />
 import createModule, { type MainModule } from '../lib/web-tree-sitter';
 

@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Language, Parser } from '../../../src';
 
 const resolve = createRequire(import.meta.url).resolve;
-const load = (specifier: string) => new WebAssembly.Module(readFileSync(resolve(specifier)));
+const load = (specifier: string): WebAssembly.Module => new WebAssembly.Module(readFileSync(resolve(specifier)));
 
 let memory: WebAssembly.Memory;
 let typescript: Language;
@@ -145,14 +145,14 @@ describe('Parse memory limit', () => {
       const source = 'const value = 1;\n'.repeat(100);
       const failure = new Error('cancelled after switching languages');
       let switched = false;
-      const switchLanguage = () => {
+      const switchLanguage = (): boolean => {
         if (switched) return false;
         switched = true;
         parser.setLanguage(tsx);
         if (trigger !== 'cancel') throw failure;
         return true;
       };
-      const parse = () =>
+      const parse = (): ReturnType<Parser['parse']> =>
         trigger === 'input'
           ? parser.parse(
               (index) => {
@@ -237,7 +237,7 @@ describe('Parse memory limit', () => {
       })
     ).toBeNull();
     expect(parser.getIncludedRanges()).toHaveLength(1);
-    expect(parser.getIncludedRanges()[0].startIndex).toBe(0);
+    expect(parser.getIncludedRanges()[0]!.startIndex).toBe(0);
 
     const callbackTree = parser.parse((index) => (index === 0 ? 'const after = 3;' : ''));
     expect(callbackTree?.rootNode.text).toBe('const after = 3;');
@@ -255,7 +255,7 @@ describe('Parse memory limit', () => {
       startIndex: 0,
       endIndex: 1,
     };
-    const includedRanges = new Array<typeof range>(4_000_000).fill(range);
+    const includedRanges = Array.from({ length: 4_000_000 }, () => range);
     expect(parser.parse('x', { includedRanges, maxMemoryBytes: currentBytes })).toBeNull();
     expect(memory.buffer.byteLength).toBe(currentBytes);
     const tree = parser.parse('const value = 1;');

@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- Emscripten uses null for absent runtime callbacks and source-map roots.
 Module.currentProgressCallback = null;
 Module.currentLogCallback = null;
 Module.currentParseCallback = null;

@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- Emscripten uses null for absent runtime callbacks and source-map roots.
 import { execFileSync } from 'node:child_process';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';

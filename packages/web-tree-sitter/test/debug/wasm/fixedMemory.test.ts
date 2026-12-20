@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Language, Parser } from '../../../src';
 
 const resolve = createRequire(import.meta.url).resolve;
-const load = (specifier: string) => new WebAssembly.Module(readFileSync(resolve(specifier)));
+const load = (specifier: string): WebAssembly.Module => new WebAssembly.Module(readFileSync(resolve(specifier)));
 
 let typescript: Language;
 let parser: Parser;

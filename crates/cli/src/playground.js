@@ -1,5 +1,5 @@
-window.initializePlayground = async (opts) => {
-  const { Parser, Language } = window.TreeSitter;
+globalThis.initializePlayground = async (opts) => {
+  const { Parser, Language } = globalThis.TreeSitter;
   if (opts?.local) {
     initializeLocalTheme();
   }
@@ -11,8 +11,9 @@ window.initializePlayground = async (opts) => {
   await Parser.init();
   const parser = new Parser();
   const codeEditor = createCodeEditor(elements.codeInput);
-  const cluster = new window.Clusterize({
+  const cluster = new globalThis.Clusterize({
     rows: [],
+    // oxlint-disable-next-line unicorn/no-null -- Clusterize uses null to disable its empty-list placeholder.
     noDataText: null,
     contentElem: elements.outputContainer,
     scrollElem: elements.outputContainerScroll,
@@ -54,25 +55,25 @@ window.initializePlayground = async (opts) => {
 };
 
 function initializeLocalTheme() {
-  const themeToggle = document.getElementById('theme-toggle');
+  const themeToggle = document.querySelector('#theme-toggle');
   if (!themeToggle) return;
 
   const savedTheme = localStorage.getItem('theme');
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const prefersDark = globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
   const initialTheme = savedTheme || (prefersDark ? 'dark' : 'light');
-  document.documentElement.setAttribute('data-theme', initialTheme);
+  document.documentElement.dataset.theme = initialTheme;
 
   themeToggle.addEventListener('click', () => {
-    const currentTheme = document.documentElement.getAttribute('data-theme');
+    const currentTheme = document.documentElement.dataset.theme;
     const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', newTheme);
+    document.documentElement.dataset.theme = newTheme;
     localStorage.setItem('theme', newTheme);
   });
 }
 
 function initializeCustomSelect({ initialValue, addListeners = false }) {
-  const button = document.getElementById('language-button');
-  const select = document.getElementById('language-select');
+  const button = document.querySelector('#language-button');
+  const select = document.querySelector('#language-select');
   if (!button || !select) return;
 
   const dropdown = button.nextElementSibling;
@@ -81,11 +82,7 @@ function initializeCustomSelect({ initialValue, addListeners = false }) {
   if (initialValue) {
     select.value = initialValue;
   }
-  if (select.selectedIndex >= 0 && select.options[select.selectedIndex]) {
-    selectedValue.textContent = select.options[select.selectedIndex].text;
-  } else {
-    selectedValue.textContent = 'JavaScript';
-  }
+  selectedValue.textContent = select.options[select.selectedIndex]?.text ?? 'JavaScript';
 
   if (!addListeners) return;
 
@@ -112,16 +109,16 @@ function initializeCustomSelect({ initialValue, addListeners = false }) {
 
 function getPlaygroundElements() {
   return {
-    codeInput: document.getElementById('code-input'),
-    languageSelect: document.getElementById('language-select'),
-    languageVersion: document.getElementById('language-version'),
-    loggingCheckbox: document.getElementById('logging-checkbox'),
-    anonymousNodes: document.getElementById('anonymous-nodes-checkbox'),
-    outputContainer: document.getElementById('output-container'),
-    outputContainerScroll: document.getElementById('output-container-scroll'),
-    playgroundContainer: document.getElementById('playground-container'),
-    copyButton: document.getElementById('copy-button'),
-    updateTimeSpan: document.getElementById('update-time'),
+    codeInput: document.querySelector('#code-input'),
+    languageSelect: document.querySelector('#language-select'),
+    languageVersion: document.querySelector('#language-version'),
+    loggingCheckbox: document.querySelector('#logging-checkbox'),
+    anonymousNodes: document.querySelector('#anonymous-nodes-checkbox'),
+    outputContainer: document.querySelector('#output-container'),
+    outputContainerScroll: document.querySelector('#output-container-scroll'),
+    playgroundContainer: document.querySelector('#playground-container'),
+    copyButton: document.querySelector('#copy-button'),
+    updateTimeSpan: document.querySelector('#update-time'),
   };
 }
 
@@ -137,7 +134,7 @@ function loadState(elements) {
   }
   if (
     language !== null &&
-    Array.from(elements.languageSelect.options).some((option) => option.value === language)
+    [...elements.languageSelect.options].some((option) => option.value === language)
   ) {
     elements.languageSelect.value = language;
     initializeCustomSelect({ initialValue: language });
@@ -145,7 +142,7 @@ function loadState(elements) {
 }
 
 function createCodeEditor(codeInput) {
-  const editor = window.CodeMirror.fromTextArea(codeInput, {
+  const editor = globalThis.CodeMirror.fromTextArea(codeInput, {
     lineNumbers: true,
     showCursorWhenSelecting: true,
   });
@@ -161,7 +158,7 @@ async function handleLanguageChange(state) {
   const { elements, languagesByName, Language } = state;
   const newLanguageName = elements.languageSelect.value;
   if (!languagesByName[newLanguageName]) {
-    const url = `${window.LANGUAGE_BASE_URL}/tree-sitter-${newLanguageName}.wasm`;
+    const url = `${globalThis.LANGUAGE_BASE_URL}/tree-sitter-${newLanguageName}.wasm`;
     elements.languageSelect.disabled = true;
     try {
       languagesByName[newLanguageName] = await Language.load(url);
@@ -198,7 +195,7 @@ function handleCodeChange(state) {
   const newTree = state.parser.parse(newText);
   const duration = (performance.now() - start).toFixed(1);
 
-  state.elements.updateTimeSpan.innerText = `${duration} ms`;
+  state.elements.updateTimeSpan.textContent = `${duration} ms`;
   state.tree?.delete();
   state.tree = newTree;
   state.parseCount++;
@@ -221,7 +218,7 @@ async function renderTree(state) {
   };
 
   for (let i = 0; ; i++) {
-    if (i > 0 && i % 10000 === 0 && (await shouldAbortRender(state, currentRenderCount))) {
+    if (i > 0 && i % 10_000 === 0 && (await shouldAbortRender(state, currentRenderCount))) {
       cursor.delete();
       state.isRendering--;
       return;
@@ -270,7 +267,7 @@ function cursorDisplayName(cursor, showAnonymous) {
   if (cursor.nodeIsNamed || showAnonymous) {
     return cursor.nodeType;
   }
-  return undefined;
+  return;
 }
 
 function stepAfterChildren(cursor, walkState) {
@@ -365,13 +362,13 @@ function handleLoggingChange(state) {
   if (state.elements.loggingCheckbox.checked) {
     state.parser.setLogger((message, lexing) => {
       if (lexing) {
-        console.log('  ', message);
+        console.log('', message);
       } else {
         console.log(message);
       }
     });
   } else {
-    state.parser.setLogger(null);
+    state.parser.setLogger(false);
   }
 }
 
@@ -388,13 +385,13 @@ function handleTreeClick(state, event) {
   );
 }
 
-function handleCopy(outputContainer) {
-  const selection = window.getSelection();
+async function handleCopy(outputContainer) {
+  const selection = globalThis.getSelection();
   selection.removeAllRanges();
   const range = document.createRange();
   range.selectNodeContents(outputContainer);
   selection.addRange(range);
-  navigator.clipboard.writeText(selection.toString());
+  await navigator.clipboard.writeText(selection.toString());
   selection.removeRange(range);
   showToast('Tree copied to clipboard!');
 }
@@ -404,7 +401,7 @@ function showToast(message) {
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.textContent = message;
-  document.body.appendChild(toast);
+  document.body.append(toast);
 
   setTimeout(() => toast.classList.add('show'), 50);
   setTimeout(() => {

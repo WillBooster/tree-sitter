@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- The published parser API represents absent languages, nodes, and callbacks with null.
 import type { Internal, Point } from './constants';
 import {
   assertInternal,
@@ -470,7 +471,7 @@ export class Node {
   /** Get the smallest node within this node that spans the given byte range. */
   descendantForIndex(start: number, end: number = start): Node | null {
     if (typeof start !== 'number' || typeof end !== 'number') {
-      throw new Error('Arguments must be numbers');
+      throw new TypeError('Arguments must be numbers');
     }
 
     marshalNode(this);
@@ -485,7 +486,7 @@ export class Node {
   /** Get the smallest named node within this node that spans the given byte range. */
   namedDescendantForIndex(start: number, end: number = start): Node | null {
     if (typeof start !== 'number' || typeof end !== 'number') {
-      throw new Error('Arguments must be numbers');
+      throw new TypeError('Arguments must be numbers');
     }
 
     marshalNode(this);
@@ -554,7 +555,7 @@ function symbolsForTypes(language: Language, types: string | string[]): Uint32Ar
   }
   if (types.length === 0) return EMPTY_SYMBOLS;
   if (types.length === 1) {
-    return byType.get(types[0]) ?? EMPTY_SYMBOLS;
+    return byType.get(types[0]!) ?? EMPTY_SYMBOLS;
   }
   return collectSymbolsForTypes(byType, types);
 }

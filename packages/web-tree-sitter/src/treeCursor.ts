@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- The published parser API represents absent languages, nodes, and callbacks with null.
 import type { Internal, Point } from './constants';
 import { assertInternal, C, INTERNAL } from './constants';
 import { newFinalizer } from './finalizationRegistry';
@@ -301,10 +302,10 @@ export class TreeCursor {
   private readNodeCache(): void {
     const base = TRANSFER_BUFFER >>> 2;
     const heap = C.HEAPU32;
-    this._nodeTypeId = heap[base];
-    this._fieldId = heap[base + 1];
-    this._startIndex = heap[base + 2];
-    this._endIndex = heap[base + 3];
-    this._flags = heap[base + 4];
+    this._nodeTypeId = heap[base]!;
+    this._fieldId = heap[base + 1]!;
+    this._startIndex = heap[base + 2]!;
+    this._endIndex = heap[base + 3]!;
+    this._flags = heap[base + 4]!;
   }
 }

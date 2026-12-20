@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- The published parser API represents absent languages, nodes, and callbacks with null.
 import { checkModule, initializeBinding, type ParserInitOptions } from './bindings';
 import type { LogCallback, ParseCallback, Range } from './constants';
 import { C, INTERNAL, setModule, SIZE_OF_RANGE } from './constants';
@@ -113,7 +114,7 @@ export function assertSupportedLanguage(language: Language): void {
   }
 }
 
-const finalizer = newFinalizer((addresses: number[]) => {
+const finalizer = newFinalizer((addresses: [number, number]) => {
   C._wb_ts_parser_delete(addresses[0]);
   C._free(addresses[1]);
 });
@@ -152,8 +153,8 @@ export class Parser {
     setModule(await initializeBinding(options));
     TRANSFER_BUFFER = C._ts_init();
     const base = TRANSFER_BUFFER >>> 2;
-    LANGUAGE_VERSION = C.HEAP32[base];
-    MIN_COMPATIBLE_VERSION = C.HEAP32[base + 1];
+    LANGUAGE_VERSION = C.HEAP32[base]!;
+    MIN_COMPATIBLE_VERSION = C.HEAP32[base + 1]!;
   }
 
   /**
@@ -171,8 +172,8 @@ export class Parser {
     }
     C._ts_parser_new_wasm();
     const base = TRANSFER_BUFFER >>> 2;
-    this[0] = C.HEAP32[base];
-    this[1] = C.HEAP32[base + 1];
+    this[0] = C.HEAP32[base]!;
+    this[1] = C.HEAP32[base + 1]!;
     this.loggerEnabled = false;
   }
 
@@ -232,7 +233,7 @@ export class Parser {
     const maxMemoryBytes = validateMemoryLimit(options?.maxMemoryBytes);
     const maxOperations = validateOperationLimit(options?.maxOperations);
     if (typeof callback !== 'string' && typeof callback !== 'function') {
-      throw new Error('Argument must be a string or a function');
+      throw new TypeError('Argument must be a string or a function');
     }
 
     const progressCallback = options?.progressCallback ?? null;
@@ -335,7 +336,7 @@ export class Parser {
     if (!callback) {
       this.logCallback = null;
     } else if (typeof callback !== 'function') {
-      throw new Error('Logger callback must be a function');
+      throw new TypeError('Logger callback must be a function');
     } else {
       this.logCallback = callback;
     }
@@ -400,7 +401,7 @@ function marshalParseInputs(
 function unmarshalOperationCount(): number {
   const base = TRANSFER_BUFFER >>> 2;
   const heapU32 = C.HEAPU32;
-  return heapU32[base] + heapU32[base + 1] * TWO_POW_32;
+  return heapU32[base]! + heapU32[base + 1]! * TWO_POW_32;
 }
 
 function clearCallbacks(): void {

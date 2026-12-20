@@ -4,7 +4,7 @@ import { Session } from 'node:inspector';
 const session = new Session();
 session.connect();
 
-export function gc() {
+export function gc(): void {
   session.post('HeapProfiler.collectGarbage');
 }
 

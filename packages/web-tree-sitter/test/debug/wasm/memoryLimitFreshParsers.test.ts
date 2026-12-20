@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { Language, Parser } from '../../../src';
 
 const resolve = createRequire(import.meta.url).resolve;
-const load = (path: string | URL) => new WebAssembly.Module(readFileSync(path));
+const load = (path: string | URL): WebAssembly.Module => new WebAssembly.Module(readFileSync(path));
 
 // A file of its own: it needs a fresh, small memory, and it fills the heap with parsers that keep their caches.
 it('returns null instead of trapping when a fresh parser cannot reserve its cache under the limit', async () => {

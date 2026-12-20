@@ -540,7 +540,7 @@ fn test_playground_export_writes_local_assets() {
     assert!(html.contains("Language: javascript"));
     assert!(html.contains(r#"<script type="module" src="playground.js"></script>"#));
     assert!(!html.contains("tree-sitter.github.io/tree-sitter/assets/js/playground.js"));
-    assert!(script.contains("window.initializePlayground"));
+    assert_eq!(script, include_str!("../playground.js"));
     assert!(!script.contains("query-input"));
     assert!(export_dir.path().join("tree-sitter-parser.wasm").exists());
 }

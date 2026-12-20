@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/prefer-code-point -- The Wasm input ABI consumes UTF-16 code units.
 mergeInto(LibraryManager.library, {
   tree_sitter_parse_callback(inputBufferAddress, maxCodeUnits, index, row, column, lengthAddress) {
     const source = Module.currentParseCallback;

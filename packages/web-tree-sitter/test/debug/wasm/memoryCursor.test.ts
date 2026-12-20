@@ -6,18 +6,18 @@ const cleanups = new Map<object, () => void>();
 globalThis.FinalizationRegistry = class<T> {
   constructor(private readonly cleanup: (heldValue: T) => void) {}
 
-  register(target: object, heldValue: T) {
+  register(target: object, heldValue: T): void {
     cleanups.set(target, () => {
       this.cleanup(heldValue);
     });
   }
 
-  unregister(token: object) {
+  unregister(token: object): boolean {
     return cleanups.delete(token);
   }
 } as unknown as typeof FinalizationRegistry;
 
-function collect(target: object) {
+function collect(target: object): void {
   cleanups.get(target)!();
   cleanups.delete(target);
 }
