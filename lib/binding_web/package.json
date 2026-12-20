@@ -108,7 +108,7 @@
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "rolldown": "1.5.0",
     "rolldown-plugin-dts": "0.31.0",
     "tsx": "4.23.15",
