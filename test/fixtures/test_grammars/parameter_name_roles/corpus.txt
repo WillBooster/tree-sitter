@@ -1,0 +1,21 @@
+==================
+A prefix modifier leaves the visible type for a nested parameter
+==================
+type T
+((ATTR T X)) { T }
+---
+(document
+  (declaration name: (name))
+  (parameters (parameters (parameter (modifier (name)) type: (name) name: (name))))
+  (body (type_use (name))))
+
+==================
+A qualified parameter shadows the type in the body
+==================
+type T
+(CONST T T) { T }
+---
+(document
+  (declaration name: (name))
+  (parameters (parameter (modifier (name)) type: (name) name: (name)))
+  (body (value_use (name))))
