@@ -24,6 +24,7 @@ enum EmccSource {
     Podman,
 }
 
+const OUTPUT_DIR: &str = "lib/binding_web/lib";
 const IMPORTS: &str = "lib/src/wasm-stdlib/imports.txt";
 const JS_LIBRARY: &str = "lib/binding_web/lib/imports.js";
 const PREFIX: &str = "lib/binding_web/lib/prefix.js";
@@ -123,13 +124,27 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
                 "lib/src/**/*.[ch]",
                 "lib/include/**/*.h",
             ],
-            || compile_wasm(args),
+            || rebuild_wasm(args),
         );
     }
-    compile_wasm(args)
+    clean_previous_wasm_outputs();
+    compile_wasm(args, Path::new(OUTPUT_DIR))
 }
 
-fn compile_wasm(args: &BuildWasm) -> Result<()> {
+fn rebuild_wasm(args: &BuildWasm) -> Result<()> {
+    // Keep the output depth unchanged for relative paths in the source map.
+    let parent = Path::new("lib/binding_web");
+    let staging = tempfile::tempdir_in(parent)?;
+    let dir = parent.join(staging.path().file_name().unwrap());
+    compile_wasm(args, &dir)?;
+    for entry in fs::read_dir(dir)? {
+        let file = entry?;
+        fs::rename(file.path(), Path::new(OUTPUT_DIR).join(file.file_name()))?;
+    }
+    Ok(())
+}
+
+fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
     let mut emscripten_flags = if args.debug {
         vec![
             "-O0",
@@ -158,17 +173,16 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
         EXPORTED_RUNTIME_METHODS.join(",")
     );
 
-    clean_previous_wasm_outputs();
-
     if !args.cjs {
         emscripten_flags.extend(["-s", "EXPORT_ES6=1"]);
     }
 
-    let runtime_path = if args.cjs {
-        "lib/binding_web/lib/web-tree-sitter.cjs"
+    let runtime = output.join(if args.cjs {
+        "web-tree-sitter.cjs"
     } else {
-        "lib/binding_web/lib/web-tree-sitter.mjs"
-    };
+        "web-tree-sitter.mjs"
+    });
+    let runtime_path = runtime.to_str().unwrap();
 
     #[rustfmt::skip]
     emscripten_flags.extend([
@@ -284,7 +298,7 @@ fn clean_previous_wasm_outputs() {
         "web-tree-sitter.wasm",
         "web-tree-sitter.wasm.map",
     ] {
-        fs::remove_file(PathBuf::from("lib/binding_web/lib").join(file)).ok();
+        fs::remove_file(Path::new(OUTPUT_DIR).join(file)).ok();
     }
 }
 
@@ -354,8 +368,8 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
     )?;
 
     if edit_tsd {
-        let file = "lib/binding_web/lib/web-tree-sitter.d.ts";
-        let content = fs::read_to_string(file)?
+        let file = Path::new(runtime_path).with_extension("d.ts");
+        let content = fs::read_to_string(&file)?
             .replace("Automatically generated", "Automatically @generated")
             .replace(
                 "AsciiToString(ptr: any): string",
@@ -417,11 +431,7 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
         fs::write(file, content)?;
     }
 
-    // Post-process the source map to embed source content for optimized builds
-    let map_path = Path::new("lib")
-        .join("binding_web")
-        .join("lib")
-        .join("web-tree-sitter.wasm.map");
+    let map_path = Path::new(runtime_path).with_extension("wasm.map");
     if map_path.exists()
         && let Err(e) = embed_sources_in_map(&map_path)
     {
