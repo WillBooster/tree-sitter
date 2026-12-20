@@ -120,7 +120,8 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
                 IMPORTS,
                 JS_LIBRARY,
                 PREFIX,
-                RUNTIME,
+                "lib/src/**/*.[ch]",
+                "lib/include/**/*.h",
             ],
             || compile_wasm(args),
         );

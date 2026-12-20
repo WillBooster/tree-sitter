@@ -20,6 +20,7 @@ anyhow.workspace = true
 bindgen = { default-features = false, features = [ "logging", "runtime" ], version = "0.73.0" }
 clap.workspace = true
 etcetera.workspace = true
+glob.workspace = true
 indoc.workspace = true
 regex.workspace = true
 schemars.workspace = true

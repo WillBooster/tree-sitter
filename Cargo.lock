@@ -2590,6 +2590,7 @@ dependencies = [
  "bindgen 0.73.2",
  "clap",
  "etcetera",
+ "glob",
  "indoc",
  "regex",
  "schemars",

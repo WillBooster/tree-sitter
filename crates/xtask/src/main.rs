@@ -308,10 +308,20 @@ pub fn create_commit(msg: &str, paths: &[&str]) -> Result<String> {
 
 const WASM_EXPORTS: &str = "lib/binding_web/lib/exports.txt";
 
-fn watch_wasm<const N: usize>(inputs: [&str; N], mut build: impl FnMut() -> Result<()>) -> ! {
+fn watch_wasm<const N: usize>(patterns: [&str; N], mut build: impl FnMut() -> Result<()>) -> ! {
     let mut previous = None;
     loop {
-        let current = inputs.map(|path| std::fs::read(path).map_err(|e| e.kind()));
+        let current = patterns
+            .into_iter()
+            .flat_map(|pattern| glob::glob(pattern).expect("valid Wasm input pattern"))
+            .map(|entry| match entry {
+                Ok(path) => {
+                    let contents = std::fs::read(&path).map_err(|e| e.kind());
+                    (path, contents)
+                }
+                Err(error) => (error.path().to_owned(), Err(error.error().kind())),
+            })
+            .collect::<Vec<_>>();
         if previous.as_ref() != Some(&current) {
             previous = Some(current);
             match build() {
