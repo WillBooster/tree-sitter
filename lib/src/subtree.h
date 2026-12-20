@@ -33,14 +33,14 @@ extern "C" {
 #define SUBTREE_INLINE_PAD_BYTES_SHIFT 31
 #define SUBTREE_INLINE_PAD_BYTES_MASK 0xFFFULL
 #define SUBTREE_INLINE_PAD_ROWS_SHIFT 43
-#define SUBTREE_INLINE_PAD_ROWS_MASK 0x1FFULL
-// With single-line padding the column equals the byte count, freeing this field for the scanner state ID.
+#define SUBTREE_INLINE_PAD_ROWS_MASK 0xFFULL
+// A nonzero scanner state replaces the column only when column = bytes - rows.
+#define SUBTREE_INLINE_SCANNER_STATE (1ULL << 51)
 #define SUBTREE_INLINE_PAD_COLS_SHIFT 52
 #define SUBTREE_INLINE_PAD_COLS_MASK 0xFFFULL
 
 #define TS_MAX_INLINE_TREE_SYMBOL 0x1FFFu
 #define TS_MAX_INLINE_TREE_LENGTH 0x1000u
-#define TS_MAX_INLINE_TREE_ROWS 0x200u
 
 #define SUBTREE_REF_MAX UINT8_MAX
 #define SUBTREE_FLAG_VISIBLE (1u << 0)
@@ -306,7 +306,7 @@ static inline uint32_t ts_subtree_identifier_roles(Subtree self) {
 static inline uint32_t ts_subtree_scanner_state_id(Subtree self) {
   if (ts_subtree_is_inline(self)) {
     uint64_t raw = ts_subtree_inline_raw(self.bits);
-    if ((raw >> SUBTREE_INLINE_PAD_ROWS_SHIFT) & SUBTREE_INLINE_PAD_ROWS_MASK) return 0;
+    if (!(raw & SUBTREE_INLINE_SCANNER_STATE)) return 0;
     return (uint32_t)(raw >> SUBTREE_INLINE_PAD_COLS_SHIFT);
   }
   if (
@@ -353,7 +353,7 @@ static inline Length ts_subtree_padding(Subtree self) {
         (uint32_t)((raw >> SUBTREE_INLINE_PAD_COLS_SHIFT) & SUBTREE_INLINE_PAD_COLS_MASK),
       },
     };
-    if (!result.extent.row) result.extent.column = result.bytes;
+    if (raw & SUBTREE_INLINE_SCANNER_STATE) result.extent.column = result.bytes - result.extent.row;
     return result;
   }
   return self.ptr->padding;
