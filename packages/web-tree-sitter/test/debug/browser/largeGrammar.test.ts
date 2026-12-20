@@ -27,7 +27,7 @@ it.each(['URL', 'module'] as const)('loads a grammar larger than 8 MiB from a %s
   }
 });
 
-function oversizedGrammar(original: Uint8Array) {
+function oversizedGrammar(original: Uint8Array): Uint8Array<ArrayBuffer> {
   const payload = new Uint8Array(9 * 1024 * 1024);
   const name = new TextEncoder().encode('padding');
   payload.set([name.length, ...name]);

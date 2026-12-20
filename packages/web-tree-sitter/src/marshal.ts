@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- The published parser API represents absent languages, nodes, and callbacks with null.
 import type { Point, Range } from './constants';
 import { C, INTERNAL, SIZE_OF_NODE, SIZE_OF_RANGE } from './constants';
 import type { LanguageMetadata } from './language';
@@ -28,20 +29,20 @@ export function marshalNode(node: Node, index = 0): void {
 export function unmarshalNode(tree: Tree, address = TRANSFER_BUFFER): Node | null {
   const base = address >>> 2;
   const heap = C.HEAP32;
-  const id = heap[base];
+  const id = heap[base]!;
   if (id === 0) return null;
 
   const heapU32 = C.HEAPU32;
   return new Node(INTERNAL, {
     id,
     tree,
-    startIndex: heapU32[base + 1],
-    startPosition: { row: heapU32[base + 2], column: heapU32[base + 3] },
-    other: heap[base + 4],
-    endIndex: heapU32[base + 5],
-    endRow: heapU32[base + 6],
-    endColumn: heapU32[base + 7],
-    flags: heapU32[base + 8],
+    startIndex: heapU32[base + 1]!,
+    startPosition: { row: heapU32[base + 2]!, column: heapU32[base + 3]! },
+    other: heap[base + 4]!,
+    endIndex: heapU32[base + 5]!,
+    endRow: heapU32[base + 6]!,
+    endColumn: heapU32[base + 7]!,
+    flags: heapU32[base + 8]!,
   });
 }
 
@@ -66,8 +67,8 @@ export function unmarshalPoint(address: number): Point {
   const base = address >>> 2;
   const heap = C.HEAPU32;
   return {
-    row: heap[base],
-    column: heap[base + 1],
+    row: heap[base]!,
+    column: heap[base + 1]!,
   };
 }
 
@@ -96,10 +97,10 @@ export function unmarshalRange(address: number): Range {
   const base = address >>> 2;
   const heap = C.HEAPU32;
   return {
-    startPosition: { row: heap[base], column: heap[base + 1] },
-    endPosition: { row: heap[base + 2], column: heap[base + 3] },
-    startIndex: heap[base + 4],
-    endIndex: heap[base + 5],
+    startPosition: { row: heap[base]!, column: heap[base + 1]! },
+    endPosition: { row: heap[base + 2]!, column: heap[base + 3]! },
+    startIndex: heap[base + 4]!,
+    endIndex: heap[base + 5]!,
   };
 }
 
@@ -112,23 +113,24 @@ export function unmarshalLanguageMetadata(address: number): LanguageMetadata {
   const base = address >>> 2;
   const heap = C.HEAP32;
   return {
-    major_version: heap[base],
-    minor_version: heap[base + 1],
-    patch_version: heap[base + 2],
+    major_version: heap[base]!,
+    minor_version: heap[base + 1]!,
+    patch_version: heap[base + 2]!,
   };
 }
 
 /** @internal */
 export function unmarshalSymbols(): number[] {
   const base = TRANSFER_BUFFER >>> 2;
-  const count = C.HEAPU32[base];
-  const buffer = C.HEAPU32[base + 1];
+  const count = C.HEAPU32[base]!;
+  const buffer = C.HEAPU32[base + 1]!;
+  // oxlint-disable-next-line unicorn/no-new-array -- Preallocate the array length supplied by the Wasm ABI.
   const result = new Array<number>(count);
   if (count > 0) {
     const symbolBase = buffer >>> 1;
     const heapU16 = C.HEAPU16;
     for (let i = 0; i < count; i++) {
-      result[i] = heapU16[symbolBase + i];
+      result[i] = heapU16[symbolBase + i]!;
     }
   }
   return result;
@@ -146,8 +148,9 @@ export function unmarshalNodeArray(tree: Tree, useTsFree = false): Node[] {
 
 function unmarshalArray<T>(stride: number, readItem: (address: number) => T, useTsFree: boolean): T[] {
   const base = TRANSFER_BUFFER >>> 2;
-  const count = C.HEAPU32[base];
-  const buffer = C.HEAP32[base + 1];
+  const count = C.HEAPU32[base]!;
+  const buffer = C.HEAP32[base + 1]!;
+  // oxlint-disable-next-line unicorn/no-new-array -- Preallocate the array length supplied by the Wasm ABI.
   const result = new Array<T>(count);
   for (let i = 0, address = buffer; i < count; i++, address += stride) {
     result[i] = readItem(address);

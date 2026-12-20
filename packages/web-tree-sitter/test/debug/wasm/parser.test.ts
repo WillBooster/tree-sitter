@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- These tests exercise the published API contract for null values.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ParseState, Tree } from '../../../src';
@@ -268,7 +269,7 @@ describe('Parser', () => {
 
     it('handles long input strings', { timeout: 10_000 }, () => {
       const repeatCount = 10_000;
-      const inputString = `[${new Array(repeatCount).fill('0').join(',')}]`;
+      const inputString = `[${Array.from({ length: repeatCount }, () => '0').join(',')}]`;
 
       tree = parser.parse(inputString)!;
       expect(tree.rootNode.type).toBe('program');
@@ -450,7 +451,7 @@ describe('Parser', () => {
 
       const startTime = performance.now();
       let currentByteOffset = 0;
-      const progressCallback = (state: ParseState) => {
+      const progressCallback = (state: ParseState): boolean => {
         expect(state.currentOffset).toBeGreaterThanOrEqual(currentByteOffset);
         currentByteOffset = state.currentOffset;
 
@@ -468,7 +469,7 @@ describe('Parser', () => {
 
       let offset = 0;
       const erroneousCode = '!,';
-      const progressCallback = (state: ParseState) => {
+      const progressCallback = (state: ParseState): boolean => {
         offset = state.currentOffset;
         return state.hasError;
       };

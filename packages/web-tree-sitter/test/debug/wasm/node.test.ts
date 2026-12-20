@@ -1,3 +1,6 @@
+// oxlint-disable unicorn/no-null -- These tests exercise the published API contract for null values.
+import assert from 'node:assert/strict';
+
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Language, Node, Tree } from '../../../src';
@@ -215,7 +218,7 @@ describe('Node', () => {
       const sourceCode = 'let x = 1; console.log(x);';
       tree = parser.parse(sourceCode)!;
       const root = tree.rootNode;
-      const child = root.children[0].children[0];
+      const child = root.children[0]!.children[0]!;
       const a = root.childWithDescendant(child);
       expect(a!.startIndex).toBe(0);
       const b = a!.childWithDescendant(child);
@@ -229,10 +232,10 @@ describe('Node', () => {
     it("returns the node's next and previous sibling", () => {
       tree = parser.parse('x10 + 1000')!;
       const sumNode = tree.rootNode.firstChild!.firstChild!;
-      expect(sumNode.children[1].id).toBe(sumNode.children[0].nextSibling!.id);
-      expect(sumNode.children[2].id).toBe(sumNode.children[1].nextSibling!.id);
-      expect(sumNode.children[0].id).toBe(sumNode.children[1].previousSibling!.id);
-      expect(sumNode.children[1].id).toBe(sumNode.children[2].previousSibling!.id);
+      expect(sumNode.children[1]!.id).toBe(sumNode.children[0]!.nextSibling!.id);
+      expect(sumNode.children[2]!.id).toBe(sumNode.children[1]!.nextSibling!.id);
+      expect(sumNode.children[0]!.id).toBe(sumNode.children[1]!.previousSibling!.id);
+      expect(sumNode.children[1]!.id).toBe(sumNode.children[2]!.previousSibling!.id);
     });
   });
 
@@ -240,8 +243,8 @@ describe('Node', () => {
     it("returns the node's next and previous named sibling", () => {
       tree = parser.parse('x10 + 1000')!;
       const sumNode = tree.rootNode.firstChild!.firstChild!;
-      expect(sumNode.namedChildren[1].id).toBe(sumNode.namedChildren[0].nextNamedSibling!.id);
-      expect(sumNode.namedChildren[0].id).toBe(sumNode.namedChildren[1].previousNamedSibling!.id);
+      expect(sumNode.namedChildren[1]!.id).toBe(sumNode.namedChildren[0]!.nextNamedSibling!.id);
+      expect(sumNode.namedChildren[0]!.id).toBe(sumNode.namedChildren[1]!.previousNamedSibling!.id);
     });
   });
 
@@ -313,9 +316,9 @@ describe('Node', () => {
 
       const sum = node.firstChild!.firstChild!;
       expect(sum.hasError).toBe(true);
-      expect(sum.children[0].hasError).toBe(false);
-      expect(sum.children[1].hasError).toBe(false);
-      expect(sum.children[2].hasError).toBe(true);
+      expect(sum.children[0]!.hasError).toBe(false);
+      expect(sum.children[1]!.hasError).toBe(false);
+      expect(sum.children[2]!.hasError).toBe(true);
     });
   });
 
@@ -329,10 +332,10 @@ describe('Node', () => {
 
       const multi = node.firstChild!.firstChild!;
       expect(multi.hasError).toBe(true);
-      expect(multi.children[0].isError).toBe(false);
-      expect(multi.children[1].isError).toBe(false);
-      expect(multi.children[2].isError).toBe(true);
-      expect(multi.children[3].isError).toBe(false);
+      expect(multi.children[0]!.isError).toBe(false);
+      expect(multi.children[1]!.isError).toBe(false);
+      expect(multi.children[2]!.isError).toBe(true);
+      expect(multi.children[3]!.isError).toBe(false);
     });
   });
 
@@ -347,9 +350,9 @@ describe('Node', () => {
       const sum = node.firstChild!.firstChild!.firstNamedChild!;
       expect(sum.type).toBe('binary_expression');
       expect(sum.hasError).toBe(true);
-      expect(sum.children[0].isMissing).toBe(false);
-      expect(sum.children[1].isMissing).toBe(false);
-      expect(sum.children[2].isMissing).toBe(true);
+      expect(sum.children[0]!.isMissing).toBe(false);
+      expect(sum.children[1]!.isMissing).toBe(false);
+      expect(sum.children[2]!.isMissing).toBe(true);
     });
   });
 
@@ -378,6 +381,7 @@ describe('Node', () => {
         tree = parser.parse(_parse)!;
         const quotientNode = tree.rootNode.firstChild!.firstChild!;
         const [numerator, slash, denominator] = quotientNode.children;
+        assert.ok(numerator && slash && denominator);
 
         expect(tree.rootNode.text).toBe(text);
         expect(denominator.text).toBe(denominatorSrc);
@@ -399,13 +403,13 @@ describe('Node', () => {
 
       const cursor = tree.walk();
       for (let i = 0; i < allNodes.length; i++) {
-        const node = allNodes[i];
+        const node = allNodes[i]!;
         cursor.gotoDescendant(i);
         expect(cursor.currentNode.id).toBe(node.id);
       }
 
       for (let i = allNodes.length - 1; i >= 0; i--) {
-        const node = allNodes[i];
+        const node = allNodes[i]!;
         cursor.gotoDescendant(i);
         expect(cursor.currentNode.id).toBe(node.id);
       }
@@ -423,11 +427,11 @@ describe('Node', () => {
 
       cursor.gotoDescendant(0);
       expect(cursor.currentDepth).toBe(0);
-      expect(cursor.currentNode.id).toBe(nodes[0].id);
+      expect(cursor.currentNode.id).toBe(nodes[0]!.id);
 
       cursor.gotoDescendant(1);
       expect(cursor.currentDepth).toBe(1);
-      expect(cursor.currentNode.id).toBe(nodes[1].id);
+      expect(cursor.currentNode.id).toBe(nodes[1]!.id);
     });
   });
 

@@ -69,7 +69,7 @@ const AUTHOR_EMAIL_PLACEHOLDER_GRAMMAR: &str = " PARSER_AUTHOR_EMAIL";
 
 const FUNDING_URL_PLACEHOLDER: &str = "FUNDING_URL";
 
-const GRAMMAR_JS_TEMPLATE: &str = include_str!("./templates/grammar.js");
+const GRAMMAR_JS_TEMPLATE: &str = include_str!("./templates/grammar.js.in");
 const PACKAGE_JSON_TEMPLATE: &str = include_str!("./templates/package.json");
 const NODE_PACKAGE_FIELDS: &[&str] = &["main", "types"];
 const NODE_PACKAGE_ENTRIES: &[(&str, &[&str])] = &[
@@ -94,7 +94,7 @@ const INDEX_JS_TEMPLATE: &str = include_str!("./templates/index.js");
 const INDEX_D_TS_TEMPLATE: &str = include_str!("./templates/index.d.ts");
 const JS_BINDING_CC_TEMPLATE: &str = include_str!("./templates/js-binding.cc");
 const BINDING_GYP_TEMPLATE: &str = include_str!("./templates/binding.gyp");
-const BINDING_TEST_JS_TEMPLATE: &str = include_str!("./templates/binding_test.js");
+const BINDING_TEST_JS_TEMPLATE: &str = include_str!("./templates/bindingTest.js");
 
 const MAKEFILE_TEMPLATE: &str = include_str!("./templates/makefile");
 const CMAKELISTS_TXT_TEMPLATE: &str = include_str!("./templates/cmakelists.cmake");

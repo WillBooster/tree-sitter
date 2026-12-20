@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- The published parser API represents absent languages, nodes, and callbacks with null.
 import type { Internal } from './constants';
 import { assertInternal, C, INTERNAL, SIZE_OF_INT } from './constants';
 import { unmarshalLanguageMetadata, unmarshalSymbols } from './marshal';
@@ -37,12 +38,14 @@ export class Language {
   constructor(internal: Internal, address: number) {
     assertInternal(internal);
     this[0] = address;
+    // oxlint-disable-next-line unicorn/no-new-array -- Preallocate ABI-sized arrays while preserving unpopulated symbol slots.
     this.types = new Array<string>(C._wb_ts_language_symbol_count(this[0]));
     for (let i = 0, n = this.types.length; i < n; i++) {
       if (C._wb_ts_language_symbol_type(this[0], i) < 2) {
         this.types[i] = C.UTF8ToString(C._wb_ts_language_symbol_name(this[0], i));
       }
     }
+    // oxlint-disable-next-line unicorn/no-new-array -- Preallocate ABI-sized arrays while preserving unpopulated symbol slots.
     this.fields = new Array<string>(C._wb_ts_language_field_count(this[0]) + 1);
     for (let i = 0, n = this.fields.length; i < n; i++) {
       const fieldName = C._wb_ts_language_field_name_for_id(this[0], i);
@@ -73,7 +76,7 @@ export class Language {
    */
   get metadata(): LanguageMetadata | null {
     C._ts_language_metadata_wasm(this[0]);
-    const length = C.HEAP32[TRANSFER_BUFFER >>> 2];
+    const length = C.HEAP32[TRANSFER_BUFFER >>> 2]!;
     if (length === 0) return null;
     return unmarshalLanguageMetadata(TRANSFER_BUFFER + SIZE_OF_INT);
   }
@@ -225,6 +228,6 @@ function loadFromWasmExports(mod: LanguageWasmExports, { sync }: { sync: boolean
     console.log(`Couldn't find language function in Wasm file. Symbols:\n${JSON.stringify(symbolNames, null, 2)}`);
     throw new Error(`Language.${sync ? 'loadSync' : 'load'} failed: no language function found in Wasm file`);
   }
-  const languageAddress = mod[functionName]();
+  const languageAddress = mod[functionName]!();
   return new Language(INTERNAL, languageAddress);
 }

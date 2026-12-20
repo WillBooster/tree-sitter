@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/no-null -- These tests exercise the published API contract for null values.
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -133,7 +134,7 @@ describe('Language', () => {
         const tree = parser.parse(input, options)!;
         try {
           expect(tree.rootNode.hasError).toBe(false);
-          const statement = tree.rootNode.descendantsOfType('return_statement')[0];
+          const statement = tree.rootNode.descendantsOfType('return_statement')[0]!;
           expect(statement.text).toBe('re@@@@turn 0;');
           expect(statement.firstChild!.type).toBe('return');
           expect(statement.firstChild!.startIndex).toBe(start - 2);
