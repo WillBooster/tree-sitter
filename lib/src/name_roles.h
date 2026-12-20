@@ -786,6 +786,21 @@ static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict
   return false;
 }
 
+static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t known, uint16_t flags) {
+  uint32_t context = *wb_ts_stack_name_roles(self->stack, version);
+  if (!name_scope_load(self, context).collect_locals) return false;
+  StackPredecessor previous;
+  if (!wb_ts_stack_predecessor(self->stack, version, &previous)) return true;
+  if (!previous.symbol) return false;
+  if (name_role_is_identifier(self->language, previous.symbol)) {
+    // A shared identifier can be a prefix macro or an established type introducing a parameter.
+    return previous.shared_leaf.ptr &&
+      name_role_for_use(name_roles_at_leaf(self, context, previous.shared_leaf, previous.start), flags) == known;
+  }
+  const uint16_t *op = name_role_ops(self->language, previous.symbol);
+  return !op || *op != NameRoleOpen;
+}
+
 static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subtree child, Length leaf,
                                       const NameRoleConflict *conflict, TSSymbol symbol) {
   uint16_t use = self->language->name_roles[symbol] & NameRoleValueMask;
@@ -798,13 +813,7 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
   if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
   if (name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known)) return true;
-  if (name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version)).collect_locals) {
-    // An identifier may be a prefix macro, and a hidden list may end in a separator. Neither proves shadowing.
-    TSSymbol previous;
-    if (!wb_ts_stack_previous_symbol(self->stack, version, &previous)) return false;
-    const uint16_t *op = name_role_ops(self->language, previous);
-    if (previous && !name_role_is_identifier(self->language, previous) && (!op || *op != NameRoleOpen)) return false;
-  }
+  if (name_role_can_shadow(self, version, known, flags)) return false;
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
 
