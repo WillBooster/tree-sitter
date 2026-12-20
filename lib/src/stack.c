@@ -1065,12 +1065,11 @@ static bool stack__shared_predecessor(const StackNode *node, StackPredecessor *r
   return true;
 }
 
-bool wb_ts_stack_predecessor_link(const StackPredecessor *previous, unsigned index, Subtree *tree, TSStateId *state) {
+bool wb_ts_stack_predecessor_link(const StackPredecessor *previous, unsigned index, StackPredecessorLink *result) {
   const StackNode *node = previous->shared_node;
   if (!node || index >= stack_node_link_count(node)) return false;
   const StackLink *link = &stack_node_links_const(node)[index];
-  *tree = link->subtree;
-  *state = link->node->state;
+  *result = (StackPredecessorLink){link->subtree, link->node->position, link->node->state};
   return true;
 }
 
