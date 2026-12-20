@@ -127,7 +127,6 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
             || rebuild_wasm(args),
         );
     }
-    clean_previous_wasm_outputs();
     compile_wasm(args, Path::new(OUTPUT_DIR))
 }
 
@@ -221,6 +220,9 @@ fn compile_wasm(args: &BuildWasm, output: &Path) -> Result<()> {
         emscripten_flags.extend(["--emit-tsd", "web-tree-sitter.d.ts"]);
     }
 
+    if !args.watch {
+        clean_previous_wasm_outputs();
+    }
     build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
 }
 
