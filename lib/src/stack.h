@@ -58,13 +58,7 @@ typedef struct {
 } StackPredecessor;
 
 bool wb_ts_stack_predecessor(const Stack *self, StackVersion version, StackPredecessor *result);
-typedef struct {
-  Subtree tree;
-  Length start;
-  TSStateId state;
-} StackPredecessorLink;
-
-bool wb_ts_stack_predecessor_link(const StackPredecessor *, unsigned, StackPredecessorLink *);
+bool wb_ts_stack_predecessor_link(const StackPredecessor *, unsigned, Subtree *, TSStateId *);
 bool wb_ts_stack_after_extra(const Stack *self, StackVersion version);
 
 bool wb_ts_stack_take_capture_fallback(Stack *, StackVersion);

@@ -786,55 +786,32 @@ static bool name_role_has_rival(TSParser *self, const NameRoleConflict *conflict
   return false;
 }
 
-static bool name_role_unbound_prefix(TSParser *self, uint32_t context, Subtree tree, Length start, unsigned *remaining) {
-  while (ts_subtree_child_count(tree) && *remaining) {
-    (*remaining)--;
-    tree = ts_subtree_children(tree)[0];
-  }
-  if (ts_subtree_child_count(tree) || !name_role_is_identifier(self->language, ts_subtree_symbol(tree))) return false;
-  return !name_roles_at_leaf(self, context, tree, length_add(start, ts_subtree_padding(tree)));
-}
-
-typedef struct {
-  TSStateId state;
-  bool unbound_prefix;
-} NameRolePrefix;
-
-static NameRolePrefix name_role_prefix(TSParser *self, uint32_t context, StackPredecessorLink link) {
-  Subtree tree = link.tree;
-  TSStateId state = link.state;
-  Length start = link.start;
-  NameRolePrefix result = {0};
+static TSStateId name_role_trailing_state(TSParser *self, Subtree tree, TSStateId state) {
+  // Only a file role that can reduce before the current token competes with the local binding.
   unsigned remaining = 32;
   while (ts_subtree_child_count(tree)) {
     unsigned count = ts_subtree_child_count(tree);
-    if (count > remaining || ts_subtree_error_cost(tree)) return result;
+    if (count > remaining || ts_subtree_error_cost(tree)) return 0;
     remaining -= count;
     const Subtree *children = ts_subtree_children(tree);
     for (unsigned i = 0; i + 1 < count; i++) {
-      Length position = start;
-      start = length_add(start, ts_subtree_total_size(children[i]));
       if (ts_subtree_extra(children[i])) continue;
-      result.unbound_prefix |= name_role_unbound_prefix(self, context, children[i], position, &remaining);
       state = ts_table_cache_next_state(self->table_cache, self->language, state, ts_subtree_symbol(children[i]));
-      if (!state) return result;
+      if (!state) return 0;
     }
     tree = children[count - 1];
   }
-  result.state = ts_table_cache_next_state(self->table_cache, self->language, state, ts_subtree_symbol(tree));
-  return result;
+  return ts_table_cache_next_state(self->table_cache, self->language, state, ts_subtree_symbol(tree));
 }
 
-static bool name_role_has_annotation(TSParser *self, const StackPredecessor *previous, TSSymbol raw,
-                                      uint16_t known, uint16_t file_role, uint32_t context) {
-  StackPredecessorLink link;
-  for (unsigned i = 0; wb_ts_stack_predecessor_link(previous, i, &link); i++) {
-    NameRolePrefix prefix = name_role_prefix(self, context, link);
-    // A resolved annotation can precede an unbound header type. Only an unresolved prefix suggests a chain.
-    if (!file_role && prefix.unbound_prefix) return true;
-    if (!file_role || !prefix.state) continue;
+static bool name_role_file_rival(TSParser *self, const StackPredecessor *previous, TSSymbol raw, uint16_t known, uint16_t file_role) {
+  Subtree tree;
+  TSStateId state;
+  for (unsigned i = 0; wb_ts_stack_predecessor_link(previous, i, &tree, &state); i++) {
+    TSStateId next = name_role_trailing_state(self, tree, state);
+    if (!next) continue;
     TableEntry entry;
-    ts_table_cache_entry(self->table_cache, self->language, prefix.state, raw, &entry);
+    ts_table_cache_entry(self->table_cache, self->language, next, raw, &entry);
     NameRoleConflict conflict = {.entry = &entry, .child_count = 1};
     if (name_role_has_rival(self, &conflict, previous->symbol, known, file_role)) return true;
   }
@@ -851,9 +828,10 @@ static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t 
     // A shared identifier can be a prefix macro or an established type introducing a parameter.
     if (!previous.shared_leaf.ptr || ts_subtree_child_count(previous.shared_leaf)) return false;
     uint32_t roles = name_roles_at_leaf(self, context, previous.shared_leaf, previous.start);
+    if (!roles) return true;
     uint16_t file_role = roles >> 16;
-    if (roles && (!file_role || (flags & NameRoleUseFile))) return name_role_for_use(roles, flags) == known;
-    return !name_role_has_annotation(self, &previous, raw, known, file_role, context);
+    if (!file_role || (flags & NameRoleUseFile)) return name_role_for_use(roles, flags) == known;
+    return !name_role_file_rival(self, &previous, raw, known, file_role);
   }
   const uint16_t *op = name_role_ops(self->language, previous.symbol);
   return !op || *op != NameRoleOpen;
