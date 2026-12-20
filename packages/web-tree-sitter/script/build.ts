@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import { build, type Plugin } from 'esbuild';
 import { z } from 'zod';
@@ -66,11 +67,12 @@ async function bundle(directory: string, cjs: boolean, browser: boolean): Promis
 
 async function writeMap(directory: string): Promise<void> {
   const map = mapSchema.parse(JSON.parse(await readFile(`lib/${wasm}.map`, 'utf8')));
+  const roots = ['lib', '../../lib/src', '../../lib/include'].map((dir) => path.resolve(dir) + path.sep);
   // Mappings reference source indices, so keep the SDK slots even when omitting their content.
   map.sources = map.sources.map((source, index) => {
-    const prefix = directory ? '../lib/' : 'lib/';
-    if (source === 'tree-sitter.c') return prefix + source;
-    if (source.startsWith('../../../lib/src/')) return prefix + source.slice('../../../lib/src/'.length);
+    const file = path.resolve('lib', source);
+    const root = roots.find((dir) => file.startsWith(dir));
+    if (root) return (directory ? '../lib/' : 'lib/') + file.slice(root.length).replaceAll(path.sep, '/');
     map.sourcesContent[index] = null;
     return source;
   });
