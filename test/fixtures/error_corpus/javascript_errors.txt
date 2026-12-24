@@ -291,3 +291,19 @@ Unclosed parenthesis around an arrow function at end of input
       (arrow_function (formal_parameters (identifier)) (identifier))
       (MISSING ")"))
     (MISSING ";")))
+
+=============================================
+Unclosed regex inside a block at end of input
+=============================================
+
+function f(){ /abc
+
+---
+
+(program
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (statement_block
+      (expression_statement (regex (regex_pattern) (MISSING "/")) (MISSING ";"))
+      (MISSING "}"))))

@@ -1864,6 +1864,7 @@ typedef struct {
   bool accepted;
 } ReductionResult;
 
+// code-gauge-allow functionCognitiveComplexity -- one loop decides for each reduced version whether it is kept
 static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
                                       ReductionContext context, const NameRoleConflict *ranking) {
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
@@ -1893,7 +1894,8 @@ static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion ver
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
     ts_parser__push_reduced_node(self, slice_version, action.symbol, parent, action.is_extra, context != ReductionWithoutLookahead);
 
-    if (ts_parser__merge_into_earlier_version(self, slice_version, version)) {
+    // While constructs are closed, an earlier version is already reduced or kept aside, and merging would lose this one.
+    if (!self->reserved_version_count && ts_parser__merge_into_earlier_version(self, slice_version, version)) {
       removed_version_count++;
       continue;
     }
@@ -2190,7 +2192,7 @@ static bool ts_parser__do_all_potential_reductions(
     if (version >= version_count) break;
 
     bool merged = false;
-    for (StackVersion j = initial_version_count; j < version; j++) {
+    for (StackVersion j = initial_version_count; !self->reserved_version_count && j < version; j++) {
       if (wb_ts_stack_merge(self->stack, j, version)) {
         merged = true;
         break;
@@ -2227,7 +2229,8 @@ static bool ts_parser__do_all_potential_reductions(
 
     chained_reduction_count = 0;
     if (version == starting_version) {
-      version = version_count;
+      // Closing constructs needs every reading reduced. In other recovery, the skipped versions change the choice of tree.
+      version = self->reserved_version_count ? initial_version_count : version_count;
     } else {
       version++;
     }
@@ -2611,7 +2614,7 @@ typedef struct {
 typedef enum {
   // The token after the missing one can follow it.
   MissingTokenBeforeLookahead,
-  // The token ends a construct that begins with another token, such as `}`.
+  // The token ends a construct that contains an opening token, such as `}` or the `]` of `b[1]`.
   MissingTokenCloser,
   // The token ends another construct, such as `;`, and a closer can follow it.
   MissingTokenTerminator,
@@ -2619,8 +2622,9 @@ typedef enum {
 
 static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadIterator *iter, uint32_t *cursor);
 static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter);
-static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, MissingToken token, bool begins_with_token);
-static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, uint32_t child_count);
+static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, MissingToken token, bool follows_opening_token);
+static bool ts_parser__has_opening_token(TSParser *self, const StackNode *node, uint32_t child_count);
+static bool ts_parser__state_reduces(TSParser *self, TSStateId state, ReduceAction expected);
 static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first, Subtree lookahead, Length position);
 static bool ts_parser__close_after_terminator(
   TSParser *self,
@@ -2957,6 +2961,7 @@ static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter) {
 // the end can follow it, so none is kept unless the last one completes the input.
 static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first, Subtree lookahead, Length position) {
   self->closed_input = false;
+  if (ts_parser__close_construct(self, first, lookahead, position, MissingTokenBeforeLookahead)) return true;
   for (unsigned i = 0; i < MAX_CLOSED_CONSTRUCT_COUNT; i++) {
     if (!ts_parser__close_construct(self, first, lookahead, position, MissingTokenCloser) &&
         !ts_parser__close_construct(self, first, lookahead, position, MissingTokenTerminator)) break;
@@ -3004,7 +3009,7 @@ static bool ts_parser__close_after_terminator(
 
 // Whether the token leading to `state` can only be the last one of a construct, apart from optional tokens after it.
 // code-gauge-allow functionCognitiveComplexity -- one flat scan of the actions, in which every guard rejects or skips
-static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, MissingToken token, bool begins_with_token) {
+static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, MissingToken token, bool follows_opening_token) {
   // A token that can follow itself, such as a type modifier in C, extends a construct.
   if (ts_table_cache_next_state(self->table_cache, self->language, token.state, token.symbol)) return false;
   LookaheadIterator iter = ts_language_lookaheads(self->language, token.state);
@@ -3014,26 +3019,48 @@ static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *nod
     for (unsigned i = 0; i < iter.action_count; i++) {
       uint32_t packed = iter.actions[i];
       if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
-      uint32_t child_count = ts_language_reduce_action(self->language, self->table_cache.layout, packed).child_count;
-      if (child_count == closed_child_count) continue;
-      if (child_count < 2) return false;
-      if (begins_with_token && !ts_parser__begins_with_token(self, node, child_count - 1)) return false;
-      closed_child_count = child_count;
+      ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+      if (action.child_count == closed_child_count) continue;
+      if (action.child_count < 2) return false;
+      if (follows_opening_token && !ts_parser__has_opening_token(self, node, action.child_count - 1)) return false;
+      action.child_count--;
+      if (ts_parser__state_reduces(self, wb_ts_stack_node_state(node), action)) return false;
+      closed_child_count = action.child_count + 1;
     }
   }
   return closed_child_count > 0;
 }
 
-static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, uint32_t child_count) {
-  Subtree subtree = NULL_SUBTREE;
+static bool ts_parser__has_opening_token(TSParser *self, const StackNode *node, uint32_t child_count) {
   for (unsigned step = 0; child_count > 0; step++) {
+    Subtree subtree = NULL_SUBTREE;
     node = wb_ts_stack_node_predecessor(node, 0, &subtree);
     if (!node || !subtree.ptr || step == MAX_OPENING_TOKEN_DISTANCE) return false;
-    if (!ts_subtree_extra(subtree)) child_count--;
+    if (ts_subtree_extra(subtree)) continue;
+    child_count--;
+    // A visible named token, such as an identifier, is content: `name :` is a label in PHP, not a bracketed construct.
+    bool is_content = ts_subtree_visible(subtree) && ts_subtree_named(subtree);
+    if (ts_subtree_symbol(subtree) < self->language->token_count && !is_content) return true;
   }
-  // A visible named token, such as an identifier, is content: `name :` is a label in PHP, not a bracketed construct.
-  bool is_content = ts_subtree_visible(subtree) && ts_subtree_named(subtree);
-  return ts_subtree_symbol(subtree) < self->language->token_count && !is_content;
+  return false;
+}
+
+// A construct that can also end before its last token, such as a regex before its flags, does not need that token. The
+// same holds for a repetition whose items form a construct without it, such as the type modifiers in C.
+static bool ts_parser__state_reduces(TSParser *self, TSStateId state, ReduceAction expected) {
+  TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(self->language, expected.symbol);
+  bool is_repetition = !metadata.visible && !metadata.named;
+  LookaheadIterator iter = ts_language_lookaheads(self->language, state);
+  while (ts_lookahead_iterator__next(&iter)) {
+    if (iter.symbol >= self->language->token_count) continue;
+    for (unsigned i = 0; i < iter.action_count; i++) {
+      uint32_t packed = iter.actions[i];
+      if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
+      ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+      if (action.child_count == expected.child_count && (is_repetition || action.symbol == expected.symbol)) return true;
+    }
+  }
+  return false;
 }
 
 static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {

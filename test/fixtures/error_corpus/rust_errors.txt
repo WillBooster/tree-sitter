@@ -17,3 +17,21 @@ fn f() { v.map(|x| x
           (closure_expression (closure_parameters (identifier)) (identifier))
           (MISSING ")")))
       (MISSING "}"))))
+
+=============================================
+Unclosed subscript inside a block at end of input
+=============================================
+
+fn f() { x = b[1
+
+---
+
+(source_file
+  (function_item
+    (identifier)
+    (parameters)
+    (block
+      (assignment_expression
+        (identifier)
+        (index_expression (identifier) (integer_literal) (MISSING "]")))
+      (MISSING "}"))))
