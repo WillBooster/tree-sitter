@@ -9259,7 +9259,7 @@ fn test_external_scanner_state_interning_and_reset_scaling() {
     let measure_malformed = |parser: &mut Parser, count: usize| {
         let mut source = colliding_heredocs[..count].concat();
         source.push_str("\"\n");
-        fastest_thread_time_per_run(Duration::from_millis(50), || {
+        fastest_thread_time_per_run(Duration::from_millis(200), || {
             let tree = parser.parse(&source).unwrap();
             let root = tree.root_node();
             assert!(root.has_error());
