@@ -821,8 +821,10 @@ void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
 
 static inline bool ts_subtree__is_repetition(Subtree tree);
 static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, SubtreeArray *, SubtreeArray *, SubtreeArray *);
+static void ts_subtree__push_pairs(SubtreePool *, const Subtree *, const Subtree *, uint32_t);
 static void ts_subtree__append_repetition_items(Subtree, SubtreeArray *, SubtreeArray *);
 
+// code-gauge-allow functionNcss -- the comparison loop owns the scratch arrays it frees on every exit
 int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   SubtreeArray left_items = array_new(), right_items = array_new(), stack = array_new();
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left));
@@ -841,12 +843,7 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
     }
     else if (ts_subtree_child_count(left) < ts_subtree_child_count(right)) result = -1;
     else if (ts_subtree_child_count(right) < ts_subtree_child_count(left)) result = 1;
-    else {
-      for (uint32_t i = ts_subtree_child_count(left); i > 0; i--) {
-        array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(ts_subtree_children(left)[i - 1]));
-        array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(ts_subtree_children(right)[i - 1]));
-      }
-    }
+    else ts_subtree__push_pairs(pool, ts_subtree_children(left), ts_subtree_children(right), ts_subtree_child_count(left));
   }
 
   array_clear(&pool->tree_stack);
@@ -881,11 +878,16 @@ static int ts_subtree__compare_repetitions(
   ts_subtree__append_repetition_items(right, right_items, stack);
   if (left_items->size < right_items->size) return -1;
   if (right_items->size < left_items->size) return 1;
-  for (uint32_t i = left_items->size; i > 0; i--) {
-    array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(*array_get(left_items, i - 1)));
-    array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(*array_get(right_items, i - 1)));
-  }
+  ts_subtree__push_pairs(pool, left_items->contents, right_items->contents, left_items->size);
   return 0;
+}
+
+// Queues `count` pairs of subtrees on the pool's stack, so that the first pair is compared first.
+static void ts_subtree__push_pairs(SubtreePool *pool, const Subtree *left, const Subtree *right, uint32_t count) {
+  for (uint32_t i = count; i > 0; i--) {
+    array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left[i - 1]));
+    array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right[i - 1]));
+  }
 }
 
 // Appends the items of the repetition `tree` to `items`: its children, with each child of the same
