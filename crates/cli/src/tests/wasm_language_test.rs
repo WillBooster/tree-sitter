@@ -218,6 +218,22 @@ fn test_load_wasm_python_language() {
 }
 
 #[test]
+fn test_wasm_scanner_logging_does_not_trap() {
+    allocations::record(|| {
+        let mut parser = Parser::new();
+        parser
+            .set_wasm_store(WasmStore::new(&ENGINE).unwrap())
+            .unwrap();
+        parser
+            .set_language(&get_test_fixture_language_wasm("external_tokens"))
+            .unwrap();
+        // The scanner calls `lexer->log` on a percent string.
+        let tree = parser.parse("x + %(sup (external) scanner?)").unwrap();
+        assert!(!tree.root_node().has_error());
+    });
+}
+
+#[test]
 fn test_load_fixture_language_wasm() {
     allocations::record(|| {
         let store = WasmStore::new(&ENGINE).unwrap();

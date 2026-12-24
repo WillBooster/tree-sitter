@@ -976,6 +976,13 @@ TSWasmStore *wb_ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error)
       callback__lexer_eof,
       wasm_functype_new_1_1(wasm_valtype_new_i32(), wasm_valtype_new_i32())
     },
+    {
+      // A variadic call passes the lexer, the format string, and a pointer to the arguments. The
+      // message is dropped: the Wasm stdlib has no formatter for it.
+      &lexer.log,
+      callback__noop,
+      wasm_functype_new_3_0(wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32())
+    },
   };
 
   // Define builtin functions that can be imported by scanners.
