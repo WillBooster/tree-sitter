@@ -3491,6 +3491,22 @@ fn fastest_thread_time_per_run(window: Duration, mut run: impl FnMut()) -> Durat
 }
 
 #[test]
+fn test_closing_blocks_before_trailing_whitespace_stays_linear() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("scanner_state_at_block_end"))
+        .unwrap();
+    let mut parse = |depth: usize| {
+        let source = format!("{}a();{}", "{".repeat(depth), "\n".repeat(100 * depth));
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            assert!(parser.parse(&source).unwrap().root_node().has_error());
+        })
+    };
+    let (short, long) = (parse(400), parse(1600));
+    assert!(long < short * 8, "short={short:?}, long={long:?}");
+}
+
+#[test]
 fn test_recovery_before_malformed_nonterminal_extra() {
     let mut parser = Parser::new();
     parser
@@ -5150,7 +5166,7 @@ fn cancel_parse(parser: &mut Parser) -> Option<Tree> {
 #[test]
 fn test_parsing_cancellation_limits_acceptance_allocation() {
     let language = get_language("typescript/typescript");
-    let source = "a<b<".repeat(1000);
+    let source = format!("{}]", "a<b<".repeat(1000));
     let ((), complete_bytes) = allocations::record_allocated_bytes(|| {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
@@ -5179,9 +5195,36 @@ fn test_parsing_cancellation_limits_acceptance_allocation() {
 }
 
 #[test]
+fn test_resumed_parse_recovers_like_an_uninterrupted_one() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("javascript")).unwrap();
+    // The progress callback runs after a fixed number of operations, so the number of statements shifts the cancellations.
+    for statement_count in 0..100 {
+        let source = format!(
+            "{}class A {{\n  b() {{\n    c(1",
+            "a;\n".repeat(statement_count)
+        );
+        let expected = parser.parse(&source).unwrap().root_node().to_sexp();
+        let mut read = |offset, _| source.as_bytes().get(offset..).unwrap_or_default();
+        let resumed = (0..source.len() * 100).find_map(|_| {
+            let mut cancel = |_: &ParseState| ControlFlow::Break(());
+            parser.parse_with_options(
+                &mut read,
+                Some(ParseOptions::new().progress_callback(&mut cancel)),
+            )
+        });
+        assert_eq!(
+            resumed.unwrap().root_node().to_sexp(),
+            expected,
+            "{statement_count} statements"
+        );
+    }
+}
+
+#[test]
 fn test_parsing_cancellation_resumes_acceptance() {
     let language = get_language("typescript/typescript");
-    let source = "a<b<".repeat(1000);
+    let source = format!("{}]", "a<b<".repeat(1000));
     allocations::record(|| {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
@@ -5906,7 +5949,13 @@ fn test_parsing_utf16_code_with_errors_at_the_end_of_an_included_range() {
         }])
         .unwrap();
     let tree = parser.parse_utf16_le(&utf16_source_code).unwrap();
-    assert_eq!(tree.root_node().to_sexp(), "(program (ERROR (identifier)))");
+    assert_eq!(
+        tree.root_node().to_sexp(),
+        concat!(
+            "(program (expression_statement (member_expression ",
+            "object: (identifier) property: (MISSING property_identifier))))"
+        )
+    );
 }
 
 #[test]
@@ -8037,8 +8086,14 @@ fn test_parsing_truncated_indentation_blocks() {
         .unwrap();
     for (source, expected) in [
         ("\ndo a", "(ERROR (identifier))"),
-        ("\ndo a\n  ", "(ERROR (block (identifier)))"),
-        ("\ndo a\n   ", "(ERROR (block (identifier)))"),
+        (
+            "\ndo a\n  ",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)))",
+        ),
+        (
+            "\ndo a\n   ",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)))",
+        ),
         ("\ndo a\n   e", "(ERROR (identifier) (identifier))"),
     ] {
         let tree = parser.parse(source).unwrap();

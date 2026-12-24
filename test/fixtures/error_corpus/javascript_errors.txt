@@ -86,7 +86,7 @@ if ({a: 'b'} {c: 'd'}) {
         (function_expression (formal_parameters (identifier)) (statement_block (expression_statement (identifier))))))))
 
 ===================================================
-Extra tokens at the end of the file
+Missing value at the end of the file
 ===================================================
 
 // skip the equals sign
@@ -95,7 +95,10 @@ a.b =
 
 (program
   (comment)
-  (ERROR (member_expression (identifier) (property_identifier))))
+  (expression_statement
+    (assignment_expression
+      (member_expression (identifier) (property_identifier))
+      (MISSING identifier))))
 
 ===================================================
 Errors after a sequence of function declarations
@@ -133,7 +136,10 @@ var x = !!!
   (function_declaration (identifier) (formal_parameters) (statement_block))
   (function_declaration (identifier) (formal_parameters) (statement_block))
   (function_declaration (identifier) (formal_parameters) (statement_block))
-  (ERROR (identifier)))
+  (variable_declaration
+    (variable_declarator
+      (identifier)
+      (unary_expression (unary_expression (unary_expression (MISSING identifier)))))))
 
 =========================================================
 Errors inside of a template string substitution
@@ -208,7 +214,7 @@ y.
       (arguments (ternary_expression (identifier) (identifier) (identifier))))
     (ERROR))
   (comment)
-  (ERROR (identifier)))
+  (expression_statement (member_expression (identifier) (MISSING property_identifier))))
 
 ==============================
 Unclosed block at end of input
@@ -242,3 +248,105 @@ function f() {
           (expression_statement (call_expression (identifier) (arguments)))
           (MISSING "}")))
       (MISSING "}"))))
+
+===============================================
+Unclosed call before an automatic semicolon
+===============================================
+
+foo(1, "x"
+
+---
+
+(program
+  (expression_statement
+    (call_expression
+      (identifier)
+      (arguments (number) (string (string_fragment)) (MISSING ")")))))
+
+===============================================
+Unclosed array before an automatic semicolon in an unclosed block
+===============================================
+
+if (a) {
+  b = [1, 2
+
+---
+
+(program
+  (if_statement
+    (parenthesized_expression (identifier))
+    (statement_block
+      (expression_statement
+        (assignment_expression
+          (identifier)
+          (array (number) (number) (MISSING "]"))))
+      (MISSING "}"))))
+
+===============================================
+Loop without a body in an unclosed block
+===============================================
+
+function f() { for (;;)
+
+---
+
+(program
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (statement_block
+      (for_statement
+        (empty_statement)
+        (empty_statement)
+        (empty_statement (MISSING ";")))
+      (MISSING "}"))))
+
+===============================================
+Comment after an unfinished ternary
+===============================================
+
+a ? // c
+
+---
+
+(program
+  (ERROR (identifier))
+  (comment))
+
+===============================================
+Unclosed call that could start a method
+===============================================
+
+{ b(x
+
+---
+
+(program
+  (statement_block
+    (expression_statement
+      (call_expression
+        (identifier)
+        (arguments (identifier) (MISSING ")"))))
+    (MISSING "}")))
+
+===============================================
+Unclosed call in an unclosed method after a declaration
+===============================================
+
+let a;
+class A {
+  b() {
+    c(1
+
+---
+
+(program
+  (lexical_declaration (variable_declarator (identifier)))
+  (ERROR
+    (identifier)
+    (property_identifier)
+    (formal_parameters)
+    (expression_statement
+      (call_expression
+        (identifier)
+        (arguments (number) (MISSING ")"))))))

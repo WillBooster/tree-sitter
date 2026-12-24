@@ -112,3 +112,61 @@ b
     body: (block))
   (expression_statement
     (identifier)))
+
+===========================================
+Unclosed call before the end of a line
+===========================================
+
+f(a, b=c
+
+---
+
+(module
+  (expression_statement
+    (call
+      (identifier)
+      (argument_list
+        (identifier)
+        (keyword_argument (identifier) (identifier))
+        (MISSING ")")))))
+
+===========================================
+Unclosed list comprehension before the end of a line
+===========================================
+
+a = [x for x in y
+
+---
+
+(module
+  (expression_statement
+    (assignment
+      (identifier)
+      (list_comprehension
+        (identifier)
+        (for_in_clause (identifier) (identifier))
+        (MISSING "]")))))
+
+===========================================
+Unclosed call in nested blocks before a trailing newline
+===========================================
+
+class A:
+    def f(self):
+        return g(a
+
+
+---
+
+(module
+  (class_definition
+    (identifier)
+    (block
+      (function_definition
+        (identifier)
+        (parameters (identifier))
+        (block
+          (return_statement
+            (call
+              (identifier)
+              (argument_list (identifier) (MISSING ")")))))))))
