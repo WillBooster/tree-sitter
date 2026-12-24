@@ -3316,10 +3316,13 @@ reduced:
   }
 }
 
-// Pausing before the reductions differs from pausing after them only if the version is resumed, which requires that every
-// version at least as good as this one fails.
+// Pausing before the reductions differs from pausing after them only if the version is resumed. Outside of an unconfirmed
+// recovery, that requires that every version at least as good as this one fails.
 static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead, unsigned *operations) {
-  if (self->performed_guard_repair || wb_ts_stack_extra_context(self->stack, version)) return false;
+  if (
+    self->performed_guard_repair || wb_ts_stack_extra_context(self->stack, version) ||
+    wb_ts_stack_unconfirmed_recovery(self->stack, version)
+  ) return false;
   unsigned cost = wb_ts_stack_error_cost(self->stack, version);
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
   bool has_rival = false;
@@ -3341,9 +3344,7 @@ static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Sub
   DryRun run = {
     .lookahead = ts_subtree_symbol(lookahead),
     .remaining_steps = (unsigned)max_steps,
-    // The guard does not apply while a recovery is unconfirmed.
-    .guarded_token = self->tree_pool.role_store && !wb_ts_stack_unconfirmed_recovery(self->stack, version)
-      ? lookahead : NULL_SUBTREE,
+    .guarded_token = self->tree_pool.role_store ? lookahead : NULL_SUBTREE,
     .version = version,
   };
   const StackNode *node = wb_ts_stack_head_node(self->stack, version);
