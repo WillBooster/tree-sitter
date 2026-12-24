@@ -84,7 +84,8 @@ static const unsigned MAX_REPEATED_REDUCTION_COUNT = 256;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
-#define DRY_RUN_MEMO_SIZE 64
+#define DRY_RUN_MEMO_SIZE 1024
+static const unsigned DRY_RUN_MEMO_LIMIT = DRY_RUN_MEMO_SIZE * 3 / 4;
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -177,6 +178,20 @@ typedef struct {
   TSSymbol symbol;
 } DryRunStep;
 
+typedef struct {
+  const StackNode *node;
+  uint32_t generation;
+  TSStateId state;
+} DryRunState;
+
+// The states that reject a dry run's lookahead. An entry of an earlier generation is an empty slot. No entry is
+// evicted, because evictions depend on the hash of a node's address, and through the step budget the tree would too.
+typedef struct {
+  DryRunState entries[DRY_RUN_MEMO_SIZE];
+  uint32_t generation;
+  uint32_t size;
+} DryRunMemo;
+
 struct TSParser {
   Lexer lexer;
   Stack *stack;
@@ -221,6 +236,7 @@ struct TSParser {
   uint32_t reduction_debt;
   TableCache table_cache;
   NameRolesWorkspace *name_roles;
+  DryRunMemo dry_run_memo;
 };
 
 typedef struct {
@@ -2644,16 +2660,11 @@ static bool ts_parser__insert_missing_token(
 static bool ts_parser__missing_token_completes_recovery(TSParser *self, StackVersion version, StackVersion first_candidate);
 
 typedef struct {
-  const StackNode *node;
-  TSStateId state;
-} DryRunState;
-
-typedef struct {
   TSSymbol lookahead;
   unsigned remaining_steps;
-  DryRunState rejected[DRY_RUN_MEMO_SIZE];
 } DryRun;
 
+static void ts_dry_run_memo_clear(DryRunMemo *self);
 static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
 
@@ -2795,6 +2806,7 @@ static bool ts_parser__insert_missing_token(
   TSStateId state = wb_ts_stack_state(self->stack, version);
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
   DryRun dry_run = {.lookahead = ts_subtree_symbol(lookahead), .remaining_steps = MAX_DRY_RUN_STEPS};
+  ts_dry_run_memo_clear(&self->dry_run_memo);
   uint32_t cursor = 1;
   do {
     MissingToken token = require_reduction
@@ -2890,14 +2902,21 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
     }
   }
   // States visited by an unfinished search are not rejected, and inserting the token can recycle their nodes.
-  if (consumed) memset(run->rejected, 0, sizeof(run->rejected));
+  if (consumed) ts_dry_run_memo_clear(&self->dry_run_memo);
   return consumed;
 }
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
-  DryRunState *rejected = &run->rejected[(((uintptr_t)node >> 4) ^ state) % DRY_RUN_MEMO_SIZE];
-  if (rejected->node == node && rejected->state == state) return false;
-  *rejected = (DryRunState) {node, state};
+  DryRunMemo *memo = &self->dry_run_memo;
+  uint32_t slot = ((uint32_t)((uintptr_t)node >> 4) ^ state) * 0x9E3779B1u >> 16;
+  DryRunState *rejected;
+  while ((rejected = &memo->entries[slot++ % DRY_RUN_MEMO_SIZE])->generation == memo->generation) {
+    if (rejected->node == node && rejected->state == state) return false;
+  }
+  if (memo->size < DRY_RUN_MEMO_LIMIT) {
+    *rejected = (DryRunState) {node, memo->generation, state};
+    memo->size++;
+  }
 
   TableEntry entry;
   ts_table_cache_entry(self->table_cache, self->language, state, run->lookahead, &entry);
@@ -2919,6 +2938,13 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
     }
   }
   return false;
+}
+
+static void ts_dry_run_memo_clear(DryRunMemo *self) {
+  self->size = 0;
+  if (++self->generation) return;
+  memset(self->entries, 0, sizeof(self->entries));
+  self->generation = 1;
 }
 
 static unsigned ts_parser__repeated_reduction_limit(
