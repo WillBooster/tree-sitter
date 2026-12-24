@@ -114,7 +114,7 @@ pub(super) fn minimize_parse_table(
         keyword_constraints,
         simple_aliases,
         str_pool,
-        end_conflicts_with_nul: lexical_grammar.has_standalone_nul_token(),
+        end_sensitive_tokens: end_sensitive_tokens(lexical_grammar),
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -122,6 +122,19 @@ pub(super) fn minimize_parse_table(
     minimizer.remove_unit_reductions(name_roles);
     minimizer.remove_unused_states();
     minimizer.reorder_states_by_descending_size();
+}
+
+fn end_sensitive_tokens(lexical_grammar: &LexicalGrammar) -> TokenSet {
+    let nfa = &lexical_grammar.nfa;
+    let mut tokens = TokenSet::new();
+    for (index, variable) in lexical_grammar.variables.iter().enumerate() {
+        if nfa.can_match_empty(variable.start_state)
+            || nfa.can_start_with_standalone_nul(variable.start_state)
+        {
+            tokens.insert(Symbol::terminal(index));
+        }
+    }
+    tokens
 }
 
 /// Word-aligned bitsets precomputed for `token_conflicts`, all indexed by terminal
@@ -912,6 +925,7 @@ enum Conflict {
     SplitSuccessors(ParseStateId, ParseStateId),
     UnequalActions,
     EndOfNonTerminalExtra,
+    EndSensitiveToken,
     ExternalToken,
     InternalExternalToken,
     KeywordLexMode,
@@ -927,10 +941,11 @@ struct Minimizer<'a> {
     keyword_constraints: &'a KeywordMergeConstraints<'a>,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
-    /// Whether `End` can conflict with a token. Only a token starting with exactly `'\0'` can be
-    /// lexed at the end of input, and only in a lex state without `End` (see
-    /// `add_standalone_nul_eof`), so without such a token `End` joins any state.
-    end_conflicts_with_nul: bool,
+    /// The tokens that lex differently at the end of input once `End` shares their state: a token
+    /// that can match the empty string completes there instead of `End`, and one starting with
+    /// exactly `'\0'` matches the end of input only in a lex state without `End` (see
+    /// `add_standalone_nul_eof`). `End` conflicts with these and with no other token.
+    end_sensitive_tokens: TokenSet,
 }
 
 impl Minimizer<'_> {
@@ -1452,9 +1467,21 @@ impl Minimizer<'_> {
                 return (!self.syntax_grammar.external_tokens[symbol.index as usize].is_mergeable)
                     .then_some(Conflict::ExternalToken);
             }
-            SymbolType::End if !self.end_conflicts_with_nul => return None,
-            SymbolType::End => (0, false),
-            SymbolType::Terminal => (symbol.index as usize, true),
+            SymbolType::End => {
+                return right_state
+                    .terminal_entries
+                    .keys()
+                    .any(|&token| self.end_sensitive_tokens.contains(token))
+                    .then_some(Conflict::EndSensitiveToken);
+            }
+            SymbolType::Terminal => {
+                if self.end_sensitive_tokens.contains(symbol)
+                    && right_state.terminal_entries.contains_key(Symbol::end())
+                {
+                    return Some(Conflict::EndSensitiveToken);
+                }
+                (symbol.index as usize, true)
+            }
             SymbolType::NonTerminal => unreachable!(),
         };
 
@@ -1562,6 +1589,10 @@ impl Minimizer<'_> {
             Conflict::EndOfNonTerminalExtra => {
                 debug!("split states {id1} {id2} - end of non-terminal extra");
             }
+            Conflict::EndSensitiveToken => debug!(
+                "split states {id1} {id2} - {} and a token that lexes differently at <EOF>",
+                self.symbol_name(token.symbol(self.indexer))
+            ),
             Conflict::ExternalToken => debug!(
                 "split states {id1} {id2} - external token {}",
                 self.symbol_name(token.symbol(self.indexer)),

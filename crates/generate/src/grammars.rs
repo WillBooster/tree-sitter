@@ -7,7 +7,7 @@ use crate::{
 };
 
 use super::{
-    nfa::{Nfa, NfaState},
+    nfa::Nfa,
     rules::{Symbol, TokenSet},
 };
 
@@ -391,13 +391,6 @@ impl VariableType {
 }
 
 impl LexicalGrammar {
-    /// Whether a token has a transition on exactly `'\0'`.
-    pub fn has_standalone_nul_token(&self) -> bool {
-        self.nfa.states.iter().any(|state| {
-            matches!(state, NfaState::Advance { chars, is_sep: false, .. } if chars.chars().eq(['\0']))
-        })
-    }
-
     pub fn variable_indices_for_nfa_states<'a>(
         &'a self,
         state_ids: &'a [u32],

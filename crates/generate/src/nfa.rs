@@ -30,6 +30,12 @@ pub enum NfaState {
     },
 }
 
+impl NfaState {
+    pub(crate) fn is_standalone_nul_advance(&self) -> bool {
+        matches!(self, Self::Advance { chars, is_sep: false, .. } if chars.chars().eq(['\0']))
+    }
+}
+
 #[derive(PartialEq, Eq, Default)]
 pub struct Nfa {
     pub states: Vec<NfaState>,
@@ -454,6 +460,25 @@ impl fmt::Debug for CharacterSet {
 }
 
 impl Nfa {
+    /// Whether the token starting at `start_state` can begin with a transition on exactly `'\0'`,
+    /// which the lexer also takes at the end of input (see `add_standalone_nul_eof`).
+    pub(crate) fn can_start_with_standalone_nul(&self, start_state: u32) -> bool {
+        let mut pending = vec![start_state];
+        let mut visited = FxHashSet::default();
+        while let Some(state_id) = pending.pop() {
+            let state = &self.states[state_id as usize];
+            if state.is_standalone_nul_advance() {
+                return true;
+            }
+            if let NfaState::Split(left, right) = *state
+                && visited.insert(state_id)
+            {
+                pending.extend([left, right]);
+            }
+        }
+        false
+    }
+
     pub(crate) fn can_match_empty(&self, start_state: u32) -> bool {
         if matches!(self.states[start_state as usize], NfaState::Advance { .. }) {
             return false;

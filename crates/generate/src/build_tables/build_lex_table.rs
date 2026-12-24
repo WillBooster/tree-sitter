@@ -940,10 +940,7 @@ impl<'a> LexTableBuilder<'a> {
             .copied()
             .filter(|&(id, tag)| {
                 tag.is_none()
-                    && matches!(
-                        &self.lexical_grammar.nfa.states[id as usize],
-                        NfaState::Advance { chars, is_sep: false, .. } if chars.chars().eq(['\0'])
-                    )
+                    && self.lexical_grammar.nfa.states[id as usize].is_standalone_nul_advance()
             })
             .collect::<Vec<_>>();
         let Some(mut advance) = self.advance_start_tags(&unstarted, transition, completion) else {
