@@ -125,8 +125,7 @@ f(a, [1, 2
   (expression_statement
     (call
       function: (identifier)
-      arguments: (argument_list (identifier) (list (integer) (integer) (MISSING "]")) (MISSING ")"))))
-  (MISSING _newline))
+      arguments: (argument_list (identifier) (list (integer) (integer) (MISSING "]")) (MISSING ")")))))
 
 =============================================
 Unclosed list with one name at end of input
@@ -138,5 +137,36 @@ x = [a
 
 (module
   (expression_statement
-    (assignment (identifier) (list (identifier) (MISSING "]"))))
-  (MISSING _newline))
+    (assignment (identifier) (list (identifier) (MISSING "]")))))
+
+=============================================
+Unclosed list inside a block at end of input
+=============================================
+
+def f():
+    x = [a
+
+---
+
+(module
+  (function_definition
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (assignment (identifier) (list (identifier) (MISSING "]")))))))
+
+=============================================
+Unclosed format specifier at end of input
+=============================================
+
+f"{x:2
+
+---
+
+(module
+  (expression_statement
+    (string
+      (string_start)
+      (interpolation (identifier) (format_specifier) (MISSING "}"))
+      (MISSING string_end))))

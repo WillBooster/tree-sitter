@@ -209,8 +209,7 @@ y.
     (ERROR))
   (comment)
   (expression_statement
-    (member_expression (identifier) (MISSING property_identifier))
-    (MISSING ";")))
+    (member_expression (identifier) (MISSING property_identifier))))
 
 ==============================
 Unclosed block at end of input
@@ -257,8 +256,7 @@ f(a, [1, 2
   (expression_statement
     (call_expression
       (identifier)
-      (arguments (identifier) (array (number) (number) (MISSING "]")) (MISSING ")")))
-    (MISSING ";")))
+      (arguments (identifier) (array (number) (number) (MISSING "]")) (MISSING ")")))))
 
 =============================================
 Unclosed parentheses with many interpretations at end of input
@@ -274,8 +272,7 @@ x = ((a
       (identifier)
       (parenthesized_expression
         (parenthesized_expression (identifier) (MISSING ")"))
-        (MISSING ")")))
-    (MISSING ";")))
+        (MISSING ")")))))
 
 =============================================
 Unclosed parenthesis around an arrow function at end of input
@@ -289,8 +286,7 @@ Unclosed parenthesis around an arrow function at end of input
   (expression_statement
     (parenthesized_expression
       (arrow_function (formal_parameters (identifier)) (identifier))
-      (MISSING ")"))
-    (MISSING ";")))
+      (MISSING ")"))))
 
 =============================================
 Unclosed regex inside a block at end of input
@@ -305,5 +301,44 @@ function f(){ /abc
     (identifier)
     (formal_parameters)
     (statement_block
-      (expression_statement (regex (regex_pattern) (MISSING "/")) (MISSING ";"))
+      (expression_statement (regex (regex_pattern) (MISSING "/")))
       (MISSING "}"))))
+
+=============================================
+Unclosed assignment inside an arrow function at end of input
+=============================================
+
+f(() => { x = b[1
+
+---
+
+(program
+  (expression_statement
+    (call_expression
+      (identifier)
+      (arguments
+        (arrow_function
+          (formal_parameters)
+          (statement_block
+            (expression_statement
+              (assignment_expression
+                (identifier)
+                (subscript_expression (identifier) (number) (MISSING "]"))))
+            (MISSING "}")))
+        (MISSING ")")))))
+
+=============================================
+Unclosed arrow function in a declaration at end of input
+=============================================
+
+const f = () => { return h;
+
+---
+
+(program
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (arrow_function
+        (formal_parameters)
+        (statement_block (return_statement (identifier)) (MISSING "}"))))))

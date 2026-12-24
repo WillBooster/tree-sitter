@@ -5932,7 +5932,7 @@ fn test_parsing_utf16_code_with_errors_at_the_end_of_an_included_range() {
     let tree = parser.parse_utf16_le(&utf16_source_code).unwrap();
     assert_eq!(
         tree.root_node().to_sexp(),
-        "(program (expression_statement (member_expression object: (identifier) property: (MISSING property_identifier)) (MISSING \";\")))"
+        "(program (expression_statement (member_expression object: (identifier) property: (MISSING property_identifier))))"
     );
 }
 
@@ -8069,11 +8069,11 @@ fn test_parsing_truncated_indentation_blocks() {
         ),
         (
             "\ndo a\n  ",
-            "(block (do_expression (block (identifier)) (MISSING _dedent)) (MISSING _newline))",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)))",
         ),
         (
             "\ndo a\n   ",
-            "(block (do_expression (block (identifier)) (MISSING _dedent)) (MISSING _newline))",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)))",
         ),
         (
             "\ndo a\n   e",

@@ -35,3 +35,38 @@ fn f() { x = b[1
         (identifier)
         (index_expression (identifier) (integer_literal) (MISSING "]")))
       (MISSING "}"))))
+
+=============================================
+Unclosed match arms in nested loops at end of input
+=============================================
+
+fn f() { loop { loop { loop { match t { B => { x
+
+---
+
+(source_file
+  (function_item
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (loop_expression
+          (block
+            (expression_statement
+              (loop_expression
+                (block
+                  (expression_statement
+                    (loop_expression
+                      (block
+                        (expression_statement
+                          (match_expression
+                            (identifier)
+                            (match_block
+                              (match_arm
+                                (match_pattern (identifier))
+                                (block (identifier) (MISSING "}")))
+                              (MISSING "}"))))
+                        (MISSING "}"))))
+                  (MISSING "}"))))
+            (MISSING "}"))))
+      (MISSING "}"))))
