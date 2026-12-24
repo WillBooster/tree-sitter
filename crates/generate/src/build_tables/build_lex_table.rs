@@ -102,6 +102,7 @@ pub fn build_lex_table(
         .chain(immediate_keywords.iter())
         .filter(|&keyword| seen_keywords.insert(keyword))
         .collect();
+    let empty_tokens = EmptyTokens::new(lexical_grammar);
     let indexer = SymbolIndexer::new(syntax_grammar, lexical_grammar);
     let mut entries_by_symbol = vec![None; indexer.token_count() as usize];
     let mut extra_end_states = Vec::new();
@@ -314,6 +315,7 @@ pub fn build_lex_table(
                         && merge_token_set(
                             &mut entry.tokens,
                             &tokens,
+                            &empty_tokens,
                             token_conflict_map,
                             coincident_token_index,
                         )))
@@ -654,23 +656,15 @@ impl<'a> LexTableBuilder<'a> {
                 self.word_guards.push(guard);
                 self.word_guards.len() - 1
             });
-        let accepts_separators = tokens.iter().any(|token| {
-            token.is_terminal()
-                && !self.lexical_grammar.variables[token.index as usize].is_immediate
-        });
         let mut prefer_eof_to_nul = false;
         let mut nfa_states: Vec<u32> = tokens
             .iter()
-            .filter_map(|token| {
+            .map(|token| {
                 if token.is_terminal() {
-                    Some(self.lexical_grammar.variables[token.index as usize].start_state)
+                    self.lexical_grammar.variables[token.index as usize].start_state
                 } else {
                     prefer_eof_to_nul = true;
-                    if accepts_separators {
-                        self.lexical_grammar.eof_states.clone().last()
-                    } else {
-                        self.lexical_grammar.eof_states.clone().next()
-                    }
+                    self.lexical_grammar.eof_states.end - 1
                 }
             })
             .collect();
@@ -1167,12 +1161,89 @@ fn check_token_conflicts(
     false
 }
 
+/// The tokens that can match the empty string, which decide whether two token sets can share a
+/// lex state beyond what their pairwise token conflicts show.
+struct EmptyTokens<'a> {
+    lexical_grammar: &'a LexicalGrammar,
+    tokens: TokenSet,
+    separators_exist: bool,
+}
+
+impl<'a> EmptyTokens<'a> {
+    fn new(lexical_grammar: &'a LexicalGrammar) -> Self {
+        let tokens = lexical_grammar
+            .variables
+            .iter()
+            .enumerate()
+            .filter(|(_, variable)| lexical_grammar.nfa.can_match_empty(variable.start_state))
+            .map(|(i, _)| Symbol::terminal(i))
+            .collect();
+        let nfa = &lexical_grammar.nfa;
+        let eof_start = lexical_grammar.eof_states.end - 1;
+        let mut pending = vec![eof_start];
+        let mut visited = FxHashSet::default();
+        let mut separators_exist = false;
+        while let Some(id) = pending.pop() {
+            match nfa.states[id as usize] {
+                NfaState::Advance { is_sep: true, .. } => {
+                    separators_exist = true;
+                    break;
+                }
+                NfaState::Split(left, right) if visited.insert(id) => pending.extend([left, right]),
+                _ => {}
+            }
+        }
+        Self {
+            lexical_grammar,
+            tokens,
+            separators_exist,
+        }
+    }
+
+    /// Whether `a` and `b` sharing a lex state would change what the lexer returns for one of them.
+    /// The lexer accepts a token that can match the empty string before reading a character, so:
+    /// - when only one set has such a token, the lexer can stop before skipping separators or
+    ///   lexing the other set's tokens;
+    /// - when only one set has `End`, the lexer returns `End` instead of such a token at the end
+    ///   of input;
+    /// - when only one set has separators, the lexer prefers such a token over the other tokens of
+    ///   the same precedence.
+    fn prevent_merge(&self, a: &TokenSet, b: &TokenSet) -> bool {
+        let mut has_empty = false;
+        for empty in self.tokens.iter() {
+            let in_a = a.contains(empty);
+            if in_a != b.contains(empty) {
+                return true;
+            }
+            has_empty |= in_a;
+        }
+        has_empty
+            && (a.contains(Symbol::end()) != b.contains(Symbol::end())
+                || self.has_separators(a) != self.has_separators(b))
+    }
+
+    /// Whether the lexer can skip separators before a token in `set`: separators precede every
+    /// token that isn't immediate, and the end of input.
+    fn has_separators(&self, set: &TokenSet) -> bool {
+        self.separators_exist
+            && (set.contains(Symbol::end())
+                || set.terminals().any(|token| {
+                    !self.lexical_grammar.variables[token.index as usize].is_immediate
+                }))
+    }
+}
+
 fn merge_token_set(
     tokens: &mut TokenSet,
     other: &TokenSet,
+    empty_tokens: &EmptyTokens,
     token_conflict_map: &TokenConflictMap,
     coincident_token_index: &CoincidentTokenIndex,
 ) -> bool {
+    if empty_tokens.prevent_merge(tokens, other) {
+        return false;
+    }
+
     if tokens
         .terminals()
         .filter(|terminal| !other.contains_terminal(terminal.index as usize))
