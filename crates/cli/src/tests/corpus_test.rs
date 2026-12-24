@@ -361,7 +361,9 @@ fn test_feature_corpus_files() {
                     failure_count += 1;
                     continue;
                 }
-                FeatureGrammar::Generated => unreachable!("only grammars expecting an error stop at generation"),
+                FeatureGrammar::Generated => {
+                    unreachable!("only grammars expecting an error stop at generation")
+                }
                 FeatureGrammar::Built(language) => language,
             };
 
