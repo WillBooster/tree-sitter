@@ -9516,6 +9516,48 @@ fn test_utf8_unicode_fast_path_across_chunks_and_line_separators() {
 }
 
 #[test]
+fn test_repeated_errors_in_nested_constructs_take_linear_time() {
+    for (language, unit) in [("go", "func f() "), ("python", "max_length=100)")] {
+        assert_recovery_is_linear(language, unit, 450);
+    }
+}
+
+#[test]
+fn test_repair_of_long_construct_after_earlier_error() {
+    let table_start = "int ) ;\nint v = 1;\n";
+    let source = format!(
+        "{table_start}int t[] = {{(0{}}};\nint z = 1;\n",
+        ",0".repeat(300)
+    );
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("c")).unwrap();
+    let tree = parser.parse(&source).unwrap();
+    let table = tree
+        .root_node()
+        .named_descendant_for_byte_range(table_start.len(), source.rfind("\nint z").unwrap())
+        .unwrap();
+    assert_eq!(table.kind(), "declaration");
+}
+
+fn assert_recovery_is_linear(language: &str, unit: &str, count: usize) {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language(language)).unwrap();
+    let mut measure = |source: String| {
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            let tree = parser.parse(&source).unwrap();
+            assert!(tree.root_node().has_error());
+            assert_eq!(tree.root_node().end_byte(), source.len());
+        })
+    };
+    let small = measure(unit.repeat(count));
+    let large = measure(unit.repeat(count * 4));
+    assert!(
+        large < small * 9,
+        "{language} ({unit:?}): small={small:?}, large={large:?}"
+    );
+}
+
+#[test]
 fn test_unterminated_tainted_delimited_tokens_linear_recovery() {
     let measure_fastest = |parser: &mut Parser, input: &[u8]| {
         fastest_thread_time_per_run(Duration::from_millis(50), || {

@@ -108,11 +108,13 @@ enum {
 typedef struct {
   Subtree subtree;
   TSStateId parse_state;
+  // Saturating number of stack nodes between the previous error and the one that this token was paused at.
+  uint16_t node_count_since_error;
   uint8_t cache_kind;
-  bool is_keyword;
-  bool is_keyword_exact;
-  bool has_external_scanner_state_change;
-  bool rejected_guard;
+  bool is_keyword : 1;
+  bool is_keyword_exact : 1;
+  bool has_external_scanner_state_change : 1;
+  bool rejected_guard : 1;
 } LookaheadToken;
 
 #define NULL_LOOKAHEAD ((LookaheadToken) {.subtree = {.bits = 0}})
