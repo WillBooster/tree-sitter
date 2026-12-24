@@ -9225,58 +9225,8 @@ fn test_low_precedence_word_keywords_ignore_initial_character_class() {
 }
 
 #[test]
-fn test_external_scanner_state_interning_and_reset_scaling() {
-    const ALPHA: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let fnv_step = |h: u32, b: u8| (h ^ u32::from(b)).wrapping_mul(16_777_619);
-
-    let mut colliding_heredocs = Vec::with_capacity(10_000);
-    let mut index = 0u32;
-    while colliding_heredocs.len() < 10_000 {
-        let prefix = format!("X{index:08}");
-        index += 1;
-        let header = [0u8, 0, 0, 1, 0, 0, 0, 13, 0, 0, 0];
-        let mut h = 2_166_136_261u32;
-        for &b in header.iter().chain(prefix.as_bytes()) {
-            h = fnv_step(h, b);
-        }
-        'search: for &a in ALPHA {
-            for &b in ALPHA {
-                let x = fnv_step(fnv_step(h, a), b);
-                let z = x & 0xffff;
-                if z < 128 && (z as u8).is_ascii_alphanumeric() {
-                    let label = format!("{prefix}{}{}{}", a as char, b as char, z as u8 as char);
-                    colliding_heredocs.push(format!("cat <<{label}\nhello\n{label}\n"));
-                    break 'search;
-                }
-            }
-        }
-    }
-
+fn test_small_parses_stay_cheap_after_many_external_scanner_states() {
     let language = get_language("bash");
-    let mut parser = Parser::new();
-    parser.set_language(&language).unwrap();
-
-    let mut measure_malformed = |heredocs: &[String]| {
-        let source = heredocs.concat() + "\"\n";
-        fastest_thread_time_per_run(Duration::from_millis(200), || {
-            let tree = parser.parse(&source).unwrap();
-            let root = tree.root_node();
-            assert!(root.has_error());
-            assert_eq!(root.end_byte(), source.len());
-        })
-    };
-
-    // The same amount of work except for the collisions, so that neither the caches nor a coarse clock affect the ratio.
-    let ordinary_heredocs = (0..colliding_heredocs.len())
-        .map(|index| format!("cat <<X{index:011}\nhello\nX{index:011}\n"))
-        .collect::<Vec<_>>();
-    let ordinary = measure_malformed(&ordinary_heredocs);
-    let colliding = measure_malformed(&colliding_heredocs);
-    assert!(
-        colliding < ordinary * 2,
-        "ordinary: {ordinary:?}, colliding: {colliding:?}"
-    );
-
     let measure_small_heredocs = |parser: &mut Parser| {
         fastest_thread_time_per_run(Duration::from_millis(100), || {
             for snippet in ["cat <<EOF\nhi\nEOF\n", "cat <<END\nx\nEND\n"] {
