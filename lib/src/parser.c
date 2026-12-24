@@ -210,6 +210,8 @@ struct TSParser {
   StackBudgetChoices budget_choices;
   Array(DryRunStep) dry_run_steps;
   uint32_t end_scan_bytes;
+  // Where the last missing token was inserted. UINT32_MAX if there is none.
+  uint32_t missing_token_byte;
   TokenCache token_cache;
   struct {
     uint32_t byte;
@@ -2806,8 +2808,10 @@ static bool ts_parser__try_insert_missing_token(
   // nested constructs are closed one missing token at a time.
   Length position = wb_ts_stack_position(self->stack, version);
   MissingTokenFollower follower = at_end ? FollowedByAnyTokenAfterClosing : FollowedByLookahead;
-  // The last pass is for an unfinished construct that needs one of the tokens that the first pass skips.
-  for (unsigned pass = 0; pass < (at_end ? 3 : 2); pass++) {
+  // The last pass is for an unfinished construct that needs one of the tokens that the first pass skips, such as the
+  // body of `if (a)`. After another missing token, it would add useless statements instead of closing constructs.
+  unsigned pass_count = at_end && self->missing_token_byte != position.bytes ? 3 : 2;
+  for (unsigned pass = 0; pass < pass_count; pass++) {
     if (pass == 2) follower = FollowedByAnyToken;
     for (StackVersion v = version; v < version_count;) {
       if (ts_parser__insert_missing_token(self, v, lookahead, position, pass != 1, follower)) return true;
@@ -2896,6 +2900,7 @@ static bool ts_parser__insert_missing_token(
         SYM_NAME(token.symbol),
         wb_ts_stack_state(self->stack, version_with_missing_tree)
       );
+      self->missing_token_byte = position.bytes;
       return true;
     }
     // The missing token did not help. Discard every version derived from it, including versions
@@ -4002,6 +4007,7 @@ TSTree *wb_ts_parser_parse(
   wb_ts_lexer_set_input(&self->lexer, input);
   self->extra_eof.valid = false;
   self->end_scan_bytes = 0;
+  self->missing_token_byte = UINT32_MAX;
   self->operation_count = 0;
 
   if (ts_parser_has_outstanding_parse(self)) {

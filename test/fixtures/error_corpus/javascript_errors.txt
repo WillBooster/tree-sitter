@@ -328,3 +328,25 @@ Unclosed call that could start a method
         (identifier)
         (arguments (identifier) (MISSING ")"))))
     (MISSING "}")))
+
+===============================================
+Unclosed call in an unclosed method after a declaration
+===============================================
+
+let a;
+class A {
+  b() {
+    c(1
+
+---
+
+(program
+  (lexical_declaration (variable_declarator (identifier)))
+  (ERROR
+    (identifier)
+    (property_identifier)
+    (formal_parameters)
+    (expression_statement
+      (call_expression
+        (identifier)
+        (arguments (number) (MISSING ")"))))))
