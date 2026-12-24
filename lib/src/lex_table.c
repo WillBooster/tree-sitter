@@ -192,7 +192,7 @@ TS_FORCE_INLINE bool ts_lex_utf8_ascii_fast(
     TSLexStateMeta sm = ts_lex_state_meta_as(v, state, wide_base);
     uint16_t act = ts_lex_ascii_next(v, sm, cur.ptr, ptr_limit);
     if ((sm.acc | act) >= TS_LEX_EXTENDED_FLAG) break;
-    Length pos = {start.bytes + (uint32_t)(cur.ptr - ptr_start), {cur.row, cur.col}};
+    Length pos = {.bytes = start.bytes + (uint32_t)(cur.ptr - ptr_start), .extent = {cur.row, cur.col}};
     if (sm.acc != 0) {
       ts_lex_record_simple_accept(self, sm.acc, pos, tag0);
       *result = true;
@@ -223,7 +223,7 @@ TS_FORCE_INLINE void ts_lex_end_ascii_run(
   bool marked_end
 ) {
   uint32_t byte_delta = (uint32_t)(cur.ptr - ptr_start);
-  Length pos = {start.bytes + byte_delta, {cur.row, cur.col}};
+  Length pos = {.bytes = start.bytes + byte_delta, .extent = {cur.row, cur.col}};
   if (TS_UNLIKELY(self->track_columns)) wb_ts_lexer_advance_ascii_columns(self, start, pos, marked_end);
   ts_lex_commit_ascii_cursor(self, pos, cur.ptr, byte_delta);
 }
@@ -270,7 +270,7 @@ TS_FORCE_INLINE uint16_t ts_lex_finish_fast_step(
   LexFastPos cur
 ) {
   if (act & TS_LEX_SIMPLE_SKIP_FLAG) {
-    self->token_start_position = (Length){start_bytes + (uint32_t)(cur.ptr - ptr_start), {cur.row, cur.col}};
+    self->token_start_position = (Length){.bytes = start_bytes + (uint32_t)(cur.ptr - ptr_start), .extent = {cur.row, cur.col}};
   }
   return (act & TS_LEX_SIMPLE_STATE_MASK) - 1u;
 }
@@ -441,7 +441,7 @@ static TS_NOINLINE bool ts_lex_unicode_fast(
   for (;;) {
     TSLexStateMeta sm = ts_lex_state_meta(v, state);
     uint16_t act = ts_lex_fast_next(v, sm, cur.ptr, ptr_limit, utf16);
-    Length pos = {start_bytes + (uint32_t)(cur.ptr - ptr_start), {cur.row, cur.col}};
+    Length pos = {.bytes = start_bytes + (uint32_t)(cur.ptr - ptr_start), .extent = {cur.row, cur.col}};
     if (!ts_lex_step_simple_meta(self, sm.acc, act, pos, tags, &flags)) break;
     cur = ts_lex_step_one(cur, utf16, &u_run.extra_bytes);
     if ((uint16_t)(act & ~TS_LEX_SIMPLE_SKIP_FLAG) == (uint16_t)(state + 1u)) {
@@ -452,7 +452,7 @@ static TS_NOINLINE bool ts_lex_unicode_fast(
   uint32_t byte_delta = (uint32_t)(cur.ptr - ptr_start);
   if (flags != 0 || byte_delta != 0) *state_ptr = state;
   if (byte_delta != 0) {
-    Length pos = {start_bytes + byte_delta, {cur.row, cur.col}};
+    Length pos = {.bytes = start_bytes + byte_delta, .extent = {cur.row, cur.col}};
     uint32_t advanced = (byte_delta - u_run.extra_bytes) >> (utf16 ? 1u : 0u);
     ts_lex_commit_cursor(self, pos, cur.ptr, ptr_limit, advanced);
   }
@@ -533,7 +533,7 @@ TS_FORCE_INLINE void ts_lex_record_simple_accept(
   const TSLexerCheckpoint *tags
 ) {
   if (acc & TS_LEX_SIMPLE_ACCEPT_TAG0_FLAG) {
-    Length start = {tags[0]._opaque[0], {tags[0]._opaque[1], tags[0]._opaque[2]}};
+    Length start = {.bytes = tags[0]._opaque[0], .extent = {tags[0]._opaque[1], tags[0]._opaque[2]}};
     self->token_start_position = start;
     self->marked_start_position = start;
   }

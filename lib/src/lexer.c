@@ -439,7 +439,7 @@ static bool ts_lexer__same_line_origin(Length first, Length second) {
 }
 
 static void ts_lexer__set_range_start(Lexer *self, const TSRange *range) {
-  Length position = {range->start_byte, range->start_point};
+  Length position = {.bytes = range->start_byte, .extent = range->start_point};
   if (position.extent.row != self->current_position.extent.row) {
     ts_lexer__set_column_data(self, 0);
     self->display_column_data.value = 0;
@@ -653,12 +653,12 @@ static void ts_lexer__get_checkpoint(const TSLexer *_self, TSLexerCheckpoint *ch
 
 static void ts_lexer__mark_start(TSLexer *_self, const TSLexerCheckpoint *checkpoint) {
   ((Lexer *)_self)->token_start_position = ((Lexer *)_self)->marked_start_position =
-    (Length) {checkpoint->_opaque[0], {checkpoint->_opaque[1], checkpoint->_opaque[2]}};
+    (Length) {.bytes = checkpoint->_opaque[0], .extent = {checkpoint->_opaque[1], checkpoint->_opaque[2]}};
 }
 
 static void ts_lexer__mark_end_at(TSLexer *_self, const TSLexerCheckpoint *checkpoint) {
   ((Lexer *)_self)->token_end_position =
-    (Length) {checkpoint->_opaque[0], {checkpoint->_opaque[1], checkpoint->_opaque[2]}};
+    (Length) {.bytes = checkpoint->_opaque[0], .extent = {checkpoint->_opaque[1], checkpoint->_opaque[2]}};
   if (((Lexer *)_self)->track_columns) ts_lexer__checkpoint_columns((Lexer *)_self);
 }
 
@@ -692,7 +692,7 @@ Length wb_ts_lexer_current_end(const Lexer *self) {
       if (previous && self->token_start_position.bytes >= previous->end_byte) previous = NULL;
     }
   }
-  return previous ? (Length) {previous->end_byte, previous->end_point} : self->current_position;
+  return previous ? (Length) {.bytes = previous->end_byte, .extent = previous->end_point} : self->current_position;
 }
 
 static void ts_lexer__mark_end(TSLexer *_self) {
@@ -732,7 +732,7 @@ static bool ts_lexer__restore_query_checkpoint(Lexer *self, bool display) {
 
 static void ts_lexer__replay_columns(Lexer *self, bool display) {
   uint32_t goal_byte = self->current_position.bytes;
-  Length start = {goal_byte - self->current_position.extent.column, {self->current_position.extent.row, 0}};
+  Length start = {.bytes = goal_byte - self->current_position.extent.column, .extent = {self->current_position.extent.row, 0}};
   if (!ts_lexer__restore_query_checkpoint(self, display)) {
     ts_lexer_goto(self, start);
     ts_lexer__set_column_data(self, 0);

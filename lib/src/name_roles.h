@@ -435,7 +435,7 @@ static uint32_t name_role_leaf_spelling(TSParser *self, Subtree child, TSSymbol 
 }
 
 static uint32_t name_role_identifier(TSParser *self, TSNode node, bool create) {
-  Length start = {wb_ts_node_start_byte(node), wb_ts_node_start_point(node)};
+  Length start = {.bytes = wb_ts_node_start_byte(node), .extent = wb_ts_node_start_point(node)};
   return name_role_leaf_spelling(self, *(const Subtree *)node.id, (TSSymbol)node.context[3], start, create);
 }
 
@@ -600,7 +600,7 @@ static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope
   if (!scope->captures) return;
   Subtree parent = *(const Subtree *)node.id;
   const Subtree *children = ts_subtree_children(parent);
-  Length position = {wb_ts_node_start_byte(node), wb_ts_node_start_point(node)};
+  Length position = {.bytes = wb_ts_node_start_byte(node), .extent = wb_ts_node_start_point(node)};
   for (uint32_t i = 0; i < ts_subtree_child_count(parent); i++) {
     Subtree child = children[i];
     if (i) position = length_add(position, ts_subtree_padding(child));
