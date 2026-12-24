@@ -370,3 +370,15 @@ f(a => b => c => d => e => f => g
                     (identifier)
                     (identifier)))))))
         (MISSING ")")))))
+
+=============================================
+Optional chain without a property at end of input
+=============================================
+
+a?.
+
+---
+
+(program
+  (expression_statement
+    (member_expression (identifier) (optional_chain) (MISSING property_identifier))))
