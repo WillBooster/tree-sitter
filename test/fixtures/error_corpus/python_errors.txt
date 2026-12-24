@@ -112,3 +112,18 @@ b
     body: (block))
   (expression_statement
     (identifier)))
+
+=============================================
+Unclosed list and call at end of input
+=============================================
+
+f(a, [1, 2
+
+---
+
+(module
+  (expression_statement
+    (call
+      function: (identifier)
+      arguments: (argument_list (identifier) (list (integer) (integer) (MISSING "]")) (MISSING ")"))))
+  (MISSING _newline))

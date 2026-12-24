@@ -242,3 +242,18 @@ function f() {
           (expression_statement (call_expression (identifier) (arguments)))
           (MISSING "}")))
       (MISSING "}"))))
+
+=============================================
+Unclosed array and call at end of input
+=============================================
+
+f(a, [1, 2
+
+---
+
+(program
+  (expression_statement
+    (call_expression
+      (identifier)
+      (arguments (identifier) (array (number) (number) (MISSING "]")) (MISSING ")")))
+    (MISSING ";")))

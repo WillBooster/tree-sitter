@@ -69,6 +69,10 @@ static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
 // Bounds the constructs closed at the end of the input, because a token that only ends a statement (`:` in Visual Basic)
 // can be inserted forever.
 static const unsigned MAX_CLOSED_CONSTRUCT_COUNT = 64;
+// Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
+// inserted for real.
+static const unsigned MAX_DRY_RUN_STEPS = 512;
+#define DRY_RUN_MEMO_SIZE 64
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -155,6 +159,12 @@ typedef struct {
   Array(TSNode) spine_nodes;
 } NameRolesWorkspace;
 
+typedef struct {
+  const StackNode *node;
+  uint32_t pop_count;
+  TSSymbol symbol;
+} DryRunStep;
+
 struct TSParser {
   Lexer lexer;
   Stack *stack;
@@ -168,6 +178,7 @@ struct TSParser {
   SubtreeArray trailing_extras2;
   SubtreeArray scratch_trees;
   StackBudgetChoices budget_choices;
+  Array(DryRunStep) dry_run_steps;
   TokenCache token_cache;
   struct {
     uint32_t byte;
@@ -2590,11 +2601,21 @@ typedef struct {
   TSStateId state;
 } MissingToken;
 
+typedef enum {
+  // The token after the missing one can follow it.
+  MissingTokenBeforeLookahead,
+  // The token ends a construct that begins with another token, such as `}`.
+  MissingTokenCloser,
+  // The token ends another construct, such as `;`, and a closer can follow it.
+  MissingTokenTerminator,
+} MissingTokenRole;
+
 static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadIterator *iter, uint32_t *cursor);
 static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter);
-static bool ts_parser__token_completes_construct(TSParser *self, TSStateId state);
-static bool ts_parser__close_open_constructs(TSParser *self, StackVersion version, Subtree lookahead, Length position);
-static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtree lookahead, Length position, bool complete);
+static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, TSStateId state, bool begins_with_token);
+static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, uint32_t child_count);
+static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first, Subtree lookahead, Length position);
+static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtree lookahead, Length position, MissingTokenRole role);
 
 static unsigned ts_parser__insertion_chain_limit(TSParser *self, StackVersion version);
 
@@ -2605,10 +2626,24 @@ static bool ts_parser__insert_missing_token(
   Length position,
   bool require_reduction,
   bool any_lookahead,
-  bool closing
+  MissingTokenRole role
 );
 
 static bool ts_parser__missing_token_completes_recovery(TSParser *self, StackVersion version, StackVersion first_candidate);
+
+typedef struct {
+  const StackNode *node;
+  TSStateId state;
+} DryRunState;
+
+typedef struct {
+  TSSymbol lookahead;
+  unsigned remaining_steps;
+  DryRunState rejected[DRY_RUN_MEMO_SIZE];
+} DryRun;
+
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
 
 static bool ts_parser__insert_missing_token_completing_input(
   TSParser *self,
@@ -2687,14 +2722,15 @@ static bool ts_parser__insert_missing_token_completing_input(
   Length position
 ) {
   for (StackVersion v = version; v < version_count;) {
-    if (ts_parser__insert_missing_token(self, v, lookahead, position, true, false, false)) return true;
+    if (ts_parser__insert_missing_token(self, v, lookahead, position, true, false, MissingTokenBeforeLookahead)) return true;
     v = (v == version) ? previous_version_count : v + 1;
   }
+  StackVersion first = version_count;
   for (StackVersion v = version; v < version_count;) {
-    if (ts_parser__close_open_constructs(self, v, lookahead, position)) return true;
+    wb_ts_stack_copy_version(self->stack, v);
     v = (v == version) ? previous_version_count : v + 1;
   }
-  return false;
+  return ts_parser__close_open_constructs(self, first, lookahead, position);
 }
 
 static bool ts_parser__try_insert_missing_token(
@@ -2710,7 +2746,7 @@ static bool ts_parser__try_insert_missing_token(
   bool any_lookahead = ts_subtree_symbol(lookahead) == ts_builtin_sym_end;
   for (unsigned pass = 0; pass < 2; pass++) {
     for (StackVersion v = version; v < version_count;) {
-      if (ts_parser__insert_missing_token(self, v, lookahead, position, pass == 0, any_lookahead, false)) {
+      if (ts_parser__insert_missing_token(self, v, lookahead, position, pass == 0, any_lookahead, MissingTokenBeforeLookahead)) {
         return true;
       }
       v = (v == version) ? previous_version_count : v + 1;
@@ -2739,10 +2775,11 @@ static bool ts_parser__insert_missing_token(
   Length position,
   bool require_reduction,
   bool any_lookahead,
-  bool closing
+  MissingTokenRole role
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, version);
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
+  DryRun dry_run = {.lookahead = ts_subtree_symbol(lookahead), .remaining_steps = MAX_DRY_RUN_STEPS};
   uint32_t cursor = 1;
   do {
     MissingToken token = require_reduction
@@ -2751,9 +2788,15 @@ static bool ts_parser__insert_missing_token(
     if (!token.state) return false;
     TableEntry entry;
     ts_table_cache_entry(self->table_cache, self->language, token.state, ts_subtree_symbol(lookahead), &entry);
-    if (closing
-      ? entry.action_count || !ts_parser__token_completes_construct(self, token.state)
+    if (role != MissingTokenBeforeLookahead
+      ? entry.action_count || !ts_parser__token_ends_construct(
+          self, wb_ts_stack_head_node(self->stack, version), token.state, role == MissingTokenCloser
+        )
       : !entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
+
+    if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
+      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
+    )) continue;
 
     // In case the parser is currently outside of any included range, the lexer will
     // snap to the beginning of the next included range. The missing token's padding
@@ -2775,7 +2818,8 @@ static bool ts_parser__insert_missing_token(
     if (ts_parser__do_all_potential_reductions(
       self, version_with_missing_tree,
       ts_subtree_symbol(lookahead), any_lookahead, ts_parser__insertion_chain_limit(self, version)
-    )) {
+    ) && (role != MissingTokenTerminator ||
+          ts_parser__close_construct(self, version_with_missing_tree, lookahead, position, MissingTokenCloser))) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
         SYM_NAME(token.symbol),
@@ -2790,6 +2834,62 @@ static bool ts_parser__insert_missing_token(
       wb_ts_stack_remove_version(self->stack, version_with_missing_tree);
     }
   } while (require_reduction);
+  return false;
+}
+
+// Follows the reductions for the lookahead in the parse table only, as if a token leading to `state` were on top of
+// `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
+// A true one is not: it ignores name-role guards and version limits, and it stands for an exhausted budget.
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
+  if (!run->remaining_steps) return true;
+  array_clear(&self->dry_run_steps);
+  bool consumed = ts_parser__dry_run_state(self, run, node, state);
+  while (!consumed && self->dry_run_steps.size > 0) {
+    DryRunStep step = array_pop(&self->dry_run_steps);
+    if (run->remaining_steps-- == 1) {
+      consumed = true;
+    } else if (step.pop_count == 0) {
+      TSStateId base_state = wb_ts_stack_node_state(step.node);
+      state = ts_table_cache_next_state(self->table_cache, self->language, base_state, step.symbol);
+      consumed = ts_parser__dry_run_state(self, run, step.node, state);
+    } else {
+      Subtree subtree;
+      const StackNode *predecessor;
+      for (unsigned i = 0; (predecessor = wb_ts_stack_node_predecessor(step.node, i, &subtree)); i++) {
+        bool is_extra = subtree.ptr && ts_subtree_extra(subtree);
+        array_push(&self->dry_run_steps, ((DryRunStep) {predecessor, step.pop_count - !is_extra, step.symbol}));
+      }
+    }
+  }
+  // States visited by an unfinished search are not rejected, and inserting the token can recycle their nodes.
+  if (consumed) memset(run->rejected, 0, sizeof(run->rejected));
+  return consumed;
+}
+
+static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
+  DryRunState *rejected = &run->rejected[(((uintptr_t)node >> 4) ^ state) % DRY_RUN_MEMO_SIZE];
+  if (rejected->node == node && rejected->state == state) return false;
+  *rejected = (DryRunState) {node, state};
+
+  TableEntry entry;
+  ts_table_cache_entry(self->table_cache, self->language, state, run->lookahead, &entry);
+  for (unsigned i = 0; i < entry.action_count; i++) {
+    uint32_t packed = entry.actions[i];
+    switch (packed & TS_PARSE_ACTION_TYPE_MASK) {
+      case TSParseActionTypeReduce: {
+        ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+        if (action.child_count > 0) {
+          array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - 1, action.symbol}));
+        }
+        break;
+      }
+      case TSParseActionTypeShift:
+        if (!(packed & TS_PARSE_ACTION_EXTRA)) return true;
+        break;
+      default:
+        return true;
+    }
+  }
   return false;
 }
 
@@ -2826,20 +2926,21 @@ static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter) {
 
 // Inserts the closers of nested constructs that the end of the input leaves open. One closer cannot be judged by whether
 // the end can follow it, so none is kept unless the last one completes the input.
-static bool ts_parser__close_open_constructs(TSParser *self, StackVersion version, Subtree lookahead, Length position) {
-  StackVersion first = wb_ts_stack_copy_version(self->stack, version);
+static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first, Subtree lookahead, Length position) {
   for (unsigned i = 0; i < MAX_CLOSED_CONSTRUCT_COUNT; i++) {
-    if (!ts_parser__close_construct(self, first, lookahead, position, false)) break;
-    if (ts_parser__close_construct(self, first, lookahead, position, true)) return true;
+    if (!ts_parser__close_construct(self, first, lookahead, position, MissingTokenCloser) &&
+        !ts_parser__close_construct(self, first, lookahead, position, MissingTokenTerminator)) break;
+    if (ts_parser__close_construct(self, first, lookahead, position, MissingTokenBeforeLookahead)) return true;
   }
   while (wb_ts_stack_version_count(self->stack) > first) wb_ts_stack_remove_version(self->stack, first);
   return false;
 }
 
-static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtree lookahead, Length position, bool complete) {
+static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtree lookahead, Length position, MissingTokenRole role) {
+  bool any_lookahead = role != MissingTokenBeforeLookahead;
   uint32_t count = wb_ts_stack_version_count(self->stack);
   for (StackVersion v = count; v-- > first;) {
-    if (!ts_parser__insert_missing_token(self, v, lookahead, position, true, !complete, !complete)) continue;
+    if (!ts_parser__insert_missing_token(self, v, lookahead, position, true, any_lookahead, role)) continue;
     for (; count > first; count--) wb_ts_stack_remove_version(self->stack, first);
     return true;
   }
@@ -2847,19 +2948,35 @@ static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtr
 }
 
 // Whether the token leading to `state` can only be the last one of a construct, apart from optional tokens after it.
-static bool ts_parser__token_completes_construct(TSParser *self, TSStateId state) {
+static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, TSStateId state, bool begins_with_token) {
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
-  bool found = false;
+  uint32_t closed_child_count = 0;
   while (ts_lookahead_iterator__next(&iter)) {
     if (iter.symbol >= self->language->token_count) continue;
     for (unsigned i = 0; i < iter.action_count; i++) {
       uint32_t packed = iter.actions[i];
       if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
-      if (ts_language_reduce_action(self->language, self->table_cache.layout, packed).child_count < 2) return false;
-      found = true;
+      uint32_t child_count = ts_language_reduce_action(self->language, self->table_cache.layout, packed).child_count;
+      if (child_count == closed_child_count) continue;
+      if (child_count < 2) return false;
+      if (begins_with_token && !ts_parser__begins_with_token(self, node, child_count - 1)) return false;
+      closed_child_count = child_count;
     }
   }
-  return found;
+  return closed_child_count > 0;
+}
+
+static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, uint32_t child_count) {
+  Subtree subtree;
+  const StackNode *predecessor;
+  for (unsigned i = 0; (predecessor = wb_ts_stack_node_predecessor(node, i, &subtree)); i++) {
+    if (!subtree.ptr) continue;
+    uint32_t remaining = child_count - !ts_subtree_extra(subtree);
+    if (remaining
+      ? ts_parser__begins_with_token(self, predecessor, remaining)
+      : ts_subtree_symbol(subtree) < self->language->token_count) return true;
+  }
+  return false;
 }
 
 static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {
@@ -3566,6 +3683,7 @@ void wb_ts_parser_delete(TSParser *self) {
   array_delete(&self->trailing_extras2);
   array_delete(&self->scratch_trees);
   array_delete(&self->budget_choices);
+  array_delete(&self->dry_run_steps);
   ts_free(self->table_cache.slots);
   ts_free(self);
 }
