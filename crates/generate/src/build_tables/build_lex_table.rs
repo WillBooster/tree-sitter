@@ -1178,21 +1178,8 @@ impl<'a> EmptyTokens<'a> {
             .filter(|(_, variable)| lexical_grammar.nfa.can_match_empty(variable.start_state))
             .map(|(i, _)| Symbol::terminal(i))
             .collect();
-        let nfa = &lexical_grammar.nfa;
-        let eof_start = lexical_grammar.eof_states.end - 1;
-        let mut pending = vec![eof_start];
-        let mut visited = FxHashSet::default();
-        let mut separators_exist = false;
-        while let Some(id) = pending.pop() {
-            match nfa.states[id as usize] {
-                NfaState::Advance { is_sep: true, .. } => {
-                    separators_exist = true;
-                    break;
-                }
-                NfaState::Split(left, right) if visited.insert(id) => pending.extend([left, right]),
-                _ => {}
-            }
-        }
+        // `eof_states` holds `AcceptEof` followed by the separator states, if any.
+        let separators_exist = lexical_grammar.eof_states.len() > 1;
         Self {
             lexical_grammar,
             tokens,
