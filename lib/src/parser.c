@@ -1693,7 +1693,8 @@ static bool ts_parser__select_tree(TSParser *self, Subtree left, Subtree right) 
     return prefer_right;
   }
 
-  if (ts_subtree_error_cost(left) > 0) return true;
+  // Completing the input tries the preferred reading first.
+  if (ts_subtree_error_cost(left) > 0) return !self->reserved_version_count;
 
   int comparison = wb_ts_subtree_compare(left, right, &self->tree_pool);
   switch (comparison) {
@@ -2884,7 +2885,8 @@ static void ts_parser__insert_closing_tokens(TSParser *self, StackVersion versio
   TSSymbol closers[MAX_ENDING_TOKEN_COUNT], terminators[MAX_ENDING_TOKEN_COUNT];
   unsigned closer_count = 0, terminator_count = 0;
   ts_parser__collect_reachable_states(self, wb_ts_stack_head_node(self->stack, version));
-  for (uint32_t i = 0; i < self->reachable_states.size; i++) {
+  // A terminator in the states reached by the fewest reductions makes a bare name a label, so these states come last.
+  for (uint32_t i = self->reachable_states.size; i-- > 0;) {
     ReachableState reachable = *array_get(&self->reachable_states, i);
     LookaheadIterator iter = ts_language_lookaheads(self->language, reachable.state);
     bool is_closer;
@@ -2898,12 +2900,13 @@ static void ts_parser__insert_closing_tokens(TSParser *self, StackVersion versio
     }
   }
   array_swap(&self->reachable_states, &self->previous_reachable_states);
+  // Of two readings with equally many tokens, the earlier one wins. Ending a statement before the block around it makes
+  // that a function body in C++, not an initializer.
+  for (unsigned i = 0; i < terminator_count; i++) {
+    ts_parser__insert_closing_token(self, version, first_result, terminators[i], true);
+  }
   for (unsigned i = 0; i < closer_count; i++) {
     ts_parser__insert_closing_token(self, version, first_result, closers[i], false);
-  }
-  // The states reached by the most reductions come last. A terminator after a bare name makes it a label.
-  for (unsigned i = terminator_count; i-- > 0;) {
-    ts_parser__insert_closing_token(self, version, first_result, terminators[i], true);
   }
 }
 
