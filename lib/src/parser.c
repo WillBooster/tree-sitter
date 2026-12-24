@@ -66,8 +66,7 @@ static const unsigned MAX_SUMMARY_DEPTH = 16;
 // parse table's reductions never reach one. A chain that does reach one grows with the nesting depth of the input (about
 // four reductions per level of nested Kotlin if-expressions), so the bound must stay far above realistic nesting.
 static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
-// Bounds the constructs closed at the end of the input, because a token that only ends a statement (`:` in Visual Basic)
-// can be inserted forever.
+// Bounds the nested constructs closed at the end of the input, because closing each one tries every token.
 static const unsigned MAX_CLOSED_CONSTRUCT_COUNT = 64;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
 // inserted for real.
@@ -2793,6 +2792,10 @@ static bool ts_parser__insert_missing_token(
           self, wb_ts_stack_head_node(self->stack, version), token.state, role == MissingTokenCloser
         )
       : !entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
+
+    if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
+      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
+    )) continue;
 
     if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
       self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
