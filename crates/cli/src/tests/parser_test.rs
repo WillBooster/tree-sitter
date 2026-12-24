@@ -9497,6 +9497,69 @@ fn test_repeated_errors_in_nested_constructs_take_linear_time() {
 }
 
 #[test]
+fn test_closing_ambiguous_nested_construct_in_vain_stays_cheap() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("ambiguous_prefix_chain"))
+        .unwrap();
+    let mut parse = |source: String, has_suffix: bool| {
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            let tree = parser.parse(&source).unwrap();
+            let root = tree.root_node();
+            assert!(!root.has_error());
+            assert_eq!(root.named_child(2).is_some(), has_suffix);
+        })
+    };
+    let chain = |count: usize| format!("{}* c", "* a b ".repeat(count));
+    parse(format!("# s {} s;", chain(100)), true);
+    let nested = parse(format!("{};", chain(1000)), false);
+    let flat = parse(format!("* {}c;", "a ".repeat(3000)), false);
+    assert!(nested < flat * 16, "nested={nested:?}, flat={flat:?}");
+}
+
+#[test]
+fn test_closing_nested_construct_of_any_depth_keeps_valid_parse() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("long_chain_before_group_end"))
+        .unwrap();
+    for depth in 0..100 {
+        let source = format!("( {}a x ;", "- ".repeat(depth));
+        let tree = parser.parse(&source).unwrap();
+        assert!(!tree.root_node().has_error(), "depth={depth}");
+    }
+}
+
+#[test]
+fn test_unclosed_long_chain_after_earlier_error_keeps_next_function() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("c")).unwrap();
+    for chain in [
+        format!("{}c ) ) x", "a = ".repeat(18)),
+        format!("{}c : 1", "* ".repeat(33)),
+    ] {
+        let source = format!("int a[ = 3;\n{chain}\nint tail(void) {{ return 0; }}\n");
+        let sexp = parser.parse(&source).unwrap().root_node().to_sexp();
+        assert!(sexp.contains("(function_definition"), "{chain}: {sexp}");
+    }
+}
+
+#[test]
+fn test_resuming_paused_long_chain_reduces_it_first() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("python")).unwrap();
+    let chain = format!("{}c :", "- ".repeat(17));
+    let source = format!("f(;\n{chain} 1\ndef tail():\n  return 0\n");
+    let tree = parser.parse(&source).unwrap();
+    let root = tree.root_node();
+    let chain_start = root.descendant_for_byte_range(4, 5).unwrap();
+    let error = root.child_with_descendant(chain_start).unwrap();
+    assert!(error.is_error());
+    assert_eq!(error.byte_range(), 4..4 + chain.len());
+    assert!(root.to_sexp().contains("(function_definition"));
+}
+
+#[test]
 fn test_recovery_does_not_repeat_zero_width_constructs() {
     // At the start of the second line, the scanner returns `<<` where a statement begins, but a word
     // there after a missing word. Inserting a missing word and then a missing newline returns to the
