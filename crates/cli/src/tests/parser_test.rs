@@ -8060,10 +8060,22 @@ fn test_parsing_truncated_indentation_blocks() {
         .set_language(&get_test_fixture_language("uses_current_column"))
         .unwrap();
     for (source, expected) in [
-        ("\ndo a", "(ERROR (identifier))"),
-        ("\ndo a\n  ", "(ERROR (block (identifier)))"),
-        ("\ndo a\n   ", "(ERROR (block (identifier)))"),
-        ("\ndo a\n   e", "(ERROR (identifier) (identifier))"),
+        (
+            "\ndo a",
+            "(block (do_expression (block (identifier) (MISSING _newline)) (MISSING _dedent)) (MISSING _newline))",
+        ),
+        (
+            "\ndo a\n  ",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)) (MISSING _newline))",
+        ),
+        (
+            "\ndo a\n   ",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)) (MISSING _newline))",
+        ),
+        (
+            "\ndo a\n   e",
+            "(block (do_expression (block (identifier) (identifier) (MISSING _newline)) (MISSING _dedent)) (MISSING _newline))",
+        ),
     ] {
         let tree = parser.parse(source).unwrap();
         assert_eq!(tree.root_node().to_sexp(), expected, "{source:?}");
