@@ -84,7 +84,7 @@ static const unsigned MAX_REPEATED_REDUCTION_COUNT = 256;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
-#define DRY_RUN_MEMO_SIZE 64
+#define DRY_RUN_MEMO_SIZE 128
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
