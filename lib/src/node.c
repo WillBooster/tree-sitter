@@ -25,7 +25,7 @@ static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant, b
 static TSNode ts_node__first_child_without_fields(TSNode self);
 static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode descendant);
 static TSNode ts_node__child_with_descendant_checked(TSNode self, TSNode descendant);
-static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range);
+static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range, bool enter_visible);
 
 // TSNode - constructors
 
@@ -288,7 +288,7 @@ static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) 
   ) return result;
 
   // The ranges of a node under an offset root are shifted against the tree's, so they can lead to another parent.
-  parent = ts_node__find_descendant(wb_ts_tree_root_node(self.tree), self, false).parent;
+  parent = ts_node__find_descendant(wb_ts_tree_root_node(self.tree), self, false, true).parent;
   if (!wb_ts_node_is_null(parent)) ts_node__find_child_after(parent, self, false, include_anonymous, &result);
   return result;
 }
@@ -339,7 +339,7 @@ static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant, b
     // An empty node can also touch the range of a sibling that does not contain it.
     if (start_byte != end_byte) return true;
   }
-  return !wb_ts_node_is_null(ts_node__find_descendant(self, descendant, check_range).parent);
+  return !wb_ts_node_is_null(ts_node__find_descendant(self, descendant, check_range, false).parent);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- retains pending sibling iterators while descending hidden children
@@ -622,10 +622,10 @@ TSNode wb_ts_node_parent(TSNode self) {
   TSNode node = wb_ts_tree_root_node(self.tree);
   if (node.id == self.id) return ts_node__null();
   if (wb_ts_node_start_byte(self) == wb_ts_node_end_byte(self)) {
-    TSNode parent = ts_node__find_descendant(node, self, true).parent;
+    TSNode parent = ts_node__find_descendant(node, self, true, true).parent;
     if (wb_ts_node_is_null(parent)) {
       // Offset-root nodes can lie outside their ancestors' unshifted ranges.
-      parent = ts_node__find_descendant(node, self, false).parent;
+      parent = ts_node__find_descendant(node, self, false, true).parent;
     }
     return parent;
   }
@@ -681,12 +681,12 @@ static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode desce
 }
 
 static TSNode ts_node__child_with_descendant_checked(TSNode self, TSNode descendant) {
-  return ts_node__find_descendant(self, descendant, true).child;
+  return ts_node__find_descendant(self, descendant, true, true).child;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- tracks visible ancestry along each pending descendant search path
 // code-gauge-allow functionNcss -- owns the iterative traversal stack until the search ends
-static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range) {
+static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range, bool enter_visible) {
   typedef struct {
     NodeChildIterator iterator;
     TSNode parent;
@@ -715,7 +715,7 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
       result = (NodeAncestry) {entry->parent, first_child};
       break;
     }
-    if (ts_subtree_child_count(ts_node__subtree(node))) {
+    if ((enter_visible || !visible) && ts_subtree_child_count(ts_node__subtree(node))) {
       Entry next = {
         ts_node_iterate_children(&node),
         visible ? node : entry->parent,
