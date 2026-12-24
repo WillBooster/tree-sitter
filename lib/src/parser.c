@@ -3761,7 +3761,7 @@ TSTree *wb_ts_parser_parse(
           wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
       if (version >= starting_version_count && ++fork_count > MAX_FORKS_PER_PASS &&
           ts_parser__has_better_version_ahead(self, version)) {
-        wb_ts_stack_halt(self->stack, version);
+        wb_ts_stack_remove_version(self->stack, version--);
         continue;
       }
       while (wb_ts_stack_is_active(self->stack, version)) {
@@ -3795,9 +3795,15 @@ TSTree *wb_ts_parser_parse(
           break;
         }
       }
-      // Left until condensation, equivalent forks would each be compared with every version created after them.
-      if (fork_count > MAX_UNMERGED_FORKS_PER_PASS && wb_ts_stack_is_active(self->stack, version) &&
-          ts_parser__merge_into_earlier_version(self, version, STACK_VERSION_NONE)) version--;
+      // Left until condensation, dead and equivalent forks would be scanned again for every version created after them.
+      if (fork_count > MAX_UNMERGED_FORKS_PER_PASS) {
+        if (wb_ts_stack_is_halted(self->stack, version)) {
+          wb_ts_stack_remove_version(self->stack, version--);
+        } else if (wb_ts_stack_is_active(self->stack, version) &&
+                   ts_parser__merge_into_earlier_version(self, version, STACK_VERSION_NONE)) {
+          version--;
+        }
+      }
     }
 
     unsigned min_error_cost = ts_parser__condense_stack(self);
