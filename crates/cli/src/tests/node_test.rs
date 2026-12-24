@@ -438,21 +438,6 @@ fn test_next_sibling_before_zero_width_node() {
 }
 
 #[test]
-fn test_next_sibling_with_root_offset() {
-    let mut parser = Parser::new();
-    parser.set_language(&get_language("python")).unwrap();
-    let tree = parser.parse("a\n\nb\n").unwrap();
-
-    for offset in [1, 3, 100] {
-        let root = tree.root_node_with_offset(offset, Point::new(0, offset));
-        let first = root.child(0).unwrap();
-        let second_id = root.child(1).unwrap().id();
-        assert_eq!(first.next_sibling().unwrap().id(), second_id);
-        assert_eq!(first.next_named_sibling().unwrap().id(), second_id);
-    }
-}
-
-#[test]
 fn test_first_child_for_offset() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
@@ -1217,38 +1202,10 @@ fn test_node_empty_range_preserves_anonymous_boundaries() {
 }
 
 #[test]
-fn test_root_node_with_offset() {
-    let mut parser = Parser::new();
-    parser.set_language(&get_language("javascript")).unwrap();
-    let tree = parser.parse("  if (a) b").unwrap();
-
-    let node = tree.root_node_with_offset(6, Point::new(2, 2));
-    assert_eq!(node.byte_range(), 8..16);
-    assert_eq!(node.start_position(), Point::new(2, 4));
-    assert_eq!(node.end_position(), Point::new(2, 12));
-
-    let child = node.child(0).unwrap().child(2).unwrap();
-    assert_eq!(child.kind(), "expression_statement");
-    assert_eq!(child.byte_range(), 15..16);
-    assert_eq!(child.start_position(), Point::new(2, 11));
-    assert_eq!(child.end_position(), Point::new(2, 12));
-
-    let mut cursor = node.walk();
-    cursor.goto_first_child();
-    cursor.goto_first_child();
-    cursor.goto_next_sibling();
-    let child = cursor.node();
-    assert_eq!(child.kind(), "parenthesized_expression");
-    assert_eq!(child.byte_range(), 11..14);
-    assert_eq!(child.start_position(), Point::new(2, 7));
-    assert_eq!(child.end_position(), Point::new(2, 10));
-}
-
-#[test]
-fn test_missing_node_parent_with_root_offset() {
+fn test_missing_node_parent() {
     let (parser_name, parser_code) = generate_parser(
         r#"{
-            "name": "offset_missing_parent",
+            "name": "missing_parent",
             "rules": {
                 "source": {"type": "SEQ", "members": [
                     {"type": "STRING", "value": "a"},
@@ -1269,17 +1226,12 @@ fn test_missing_node_parent_with_root_offset() {
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
     let tree = parser.parse("abdef").unwrap();
-    for offset in [0, 5, 100] {
-        let root = tree.root_node_with_offset(offset, Point::new(1, 2));
-        let missing = root.child(2).unwrap();
-        assert!(missing.is_missing());
-        assert_eq!(missing.byte_range(), offset + 2..offset + 2);
-        for child in [missing, root.child(3).unwrap()] {
-            let parent = child.parent().unwrap();
-            assert_eq!(parent, tree.root_node());
-            assert_eq!(parent.byte_range(), 0..5);
-        }
-    }
+    let root = tree.root_node();
+    let missing = root.child(2).unwrap();
+    assert!(missing.is_missing());
+    assert_eq!(missing.byte_range(), 2..2);
+    assert_eq!(missing.parent(), Some(root));
+    assert_eq!(root.child(3).unwrap().parent(), Some(root));
 }
 
 #[test]
@@ -1312,27 +1264,17 @@ fn test_wide_missing_node_navigation() {
     for count in [1_000, 4_000] {
         let source = format!("[{}]", "a,".repeat(count as usize));
         let tree = parser.parse(&source).unwrap();
-        for offset in [0, 100] {
-            let root = tree.root_node_with_offset(offset, Point::new(0, offset));
-            let value = root.named_child(count).unwrap();
-            let missing = value.child(0).unwrap();
-            assert!(missing.is_missing());
-            assert_eq!(
-                value.byte_range(),
-                offset + source.len() - 1..offset + source.len() - 1
-            );
-            assert_eq!(value.parent(), Some(tree.root_node()));
-            assert_eq!(
-                missing.parent(),
-                Some(tree.root_node().named_child(count).unwrap())
-            );
-            assert_eq!(root.child_with_descendant(missing), Some(value));
-            assert_eq!(value.child_with_descendant(missing), Some(missing));
-            if offset == 0 {
-                assert_eq!(value.prev_sibling().unwrap().kind(), ",");
-                assert_eq!(value.next_sibling().unwrap().kind(), "]");
-            }
-        }
+        let root = tree.root_node();
+        let value = root.named_child(count).unwrap();
+        let missing = value.child(0).unwrap();
+        assert!(missing.is_missing());
+        assert_eq!(value.byte_range(), source.len() - 1..source.len() - 1);
+        assert_eq!(value.parent(), Some(root));
+        assert_eq!(missing.parent(), Some(value));
+        assert_eq!(root.child_with_descendant(missing), Some(value));
+        assert_eq!(value.child_with_descendant(missing), Some(missing));
+        assert_eq!(value.prev_sibling().unwrap().kind(), ",");
+        assert_eq!(value.next_sibling().unwrap().kind(), "]");
     }
 }
 

@@ -20,12 +20,11 @@ typedef struct {
 } NodeAncestry;
 
 static inline bool ts_node__is_relevant(TSNode self, bool include_anonymous);
-static bool ts_node__find_child_after(TSNode, TSNode, bool, bool, TSNode *);
-static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant, bool check_range);
+static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant);
 static TSNode ts_node__first_child_without_fields(TSNode self);
 static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode descendant);
 static TSNode ts_node__child_with_descendant_checked(TSNode self, TSNode descendant);
-static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range, bool enter_visible);
+static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant);
 
 // TSNode - constructors
 
@@ -280,40 +279,18 @@ static inline TSNode ts_node__prev_sibling(TSNode self, bool include_anonymous) 
 
 static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) {
   TSNode parent = wb_ts_node_parent(self);
-  TSNode result = ts_node__null();
-  if (
-    wb_ts_node_is_null(parent) ||
-    ts_node__find_child_after(parent, self, true, include_anonymous, &result) ||
-    ts_node__find_child_after(parent, self, false, include_anonymous, &result)
-  ) return result;
-
-  // The ranges of a node under an offset root are shifted against the tree's, so they can lead to another parent.
-  parent = ts_node__find_descendant(wb_ts_tree_root_node(self.tree), self, false, true).parent;
-  if (!wb_ts_node_is_null(parent)) ts_node__find_child_after(parent, self, false, include_anonymous, &result);
-  return result;
-}
-
-// Returns whether `child` is a child of `parent`, and if so, sets `result` to the next relevant one or to null.
-// code-gauge-allow functionCognitiveComplexity -- descends to the child through hidden siblings while tracking the candidate after it
-static bool ts_node__find_child_after(
-  TSNode parent,
-  TSNode child,
-  bool check_range,
-  bool include_anonymous,
-  TSNode *result
-) {
   TSNode later_node = ts_node__null();
-  bool found_child = false;
-  while (!found_child) {
-    if (wb_ts_node_is_null(parent)) return false;
+  bool found_self = false;
+  while (!found_self) {
+    if (wb_ts_node_is_null(parent)) return ts_node__null();
     TSNode hidden_ancestor = ts_node__null();
     TSNode node;
     NodeChildIterator iterator = ts_node_iterate_children(&parent);
     while (ts_node_child_iterator_next(&iterator, &node)) {
-      if (node.id == child.id) {
-        found_child = true;
-      } else if (!found_child && wb_ts_node_is_null(hidden_ancestor)) {
-        if (ts_node__is_hidden_ancestor(node, child, check_range)) hidden_ancestor = node;
+      if (node.id == self.id) {
+        found_self = true;
+      } else if (!found_self && wb_ts_node_is_null(hidden_ancestor)) {
+        if (ts_node__is_hidden_ancestor(node, self)) hidden_ancestor = node;
       } else if (
         ts_node__is_relevant(node, include_anonymous) ||
         ts_node__relevant_child_count(node, include_anonymous) > 0
@@ -326,20 +303,16 @@ static bool ts_node__find_child_after(
   }
 
   bool is_hidden = !wb_ts_node_is_null(later_node) && !ts_node__is_relevant(later_node, include_anonymous);
-  *result = is_hidden ? ts_node__child(later_node, 0, include_anonymous) : later_node;
-  return true;
+  return is_hidden ? ts_node__child(later_node, 0, include_anonymous) : later_node;
 }
 
-static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant, bool check_range) {
+static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant) {
   if (ts_node__is_relevant(self, true)) return false;
   uint32_t start_byte = wb_ts_node_start_byte(descendant);
   uint32_t end_byte = wb_ts_node_end_byte(descendant);
-  if (check_range) {
-    if (wb_ts_node_start_byte(self) > start_byte || wb_ts_node_end_byte(self) < end_byte) return false;
-    // An empty node can also touch the range of a sibling that does not contain it.
-    if (start_byte != end_byte) return true;
-  }
-  return !wb_ts_node_is_null(ts_node__find_descendant(self, descendant, check_range, false).parent);
+  if (wb_ts_node_start_byte(self) > start_byte || wb_ts_node_end_byte(self) < end_byte) return false;
+  // An empty node can also touch the range of a sibling that does not contain it.
+  return start_byte != end_byte || !wb_ts_node_is_null(ts_node__find_descendant(self, descendant).parent);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- retains pending sibling iterators while descending hidden children
@@ -622,12 +595,7 @@ TSNode wb_ts_node_parent(TSNode self) {
   TSNode node = wb_ts_tree_root_node(self.tree);
   if (node.id == self.id) return ts_node__null();
   if (wb_ts_node_start_byte(self) == wb_ts_node_end_byte(self)) {
-    TSNode parent = ts_node__find_descendant(node, self, true, true).parent;
-    if (wb_ts_node_is_null(parent)) {
-      // Offset-root nodes can lie outside their ancestors' unshifted ranges.
-      parent = ts_node__find_descendant(node, self, false, true).parent;
-    }
-    return parent;
+    return ts_node__find_descendant(node, self).parent;
   }
 
   while (true) {
@@ -681,12 +649,12 @@ static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode desce
 }
 
 static TSNode ts_node__child_with_descendant_checked(TSNode self, TSNode descendant) {
-  return ts_node__find_descendant(self, descendant, true, true).child;
+  return ts_node__find_descendant(self, descendant).child;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- tracks visible ancestry along each pending descendant search path
 // code-gauge-allow functionNcss -- owns the iterative traversal stack until the search ends
-static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, bool check_range, bool enter_visible) {
+static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant) {
   typedef struct {
     NodeChildIterator iterator;
     TSNode parent;
@@ -705,9 +673,7 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
       stack.size--;
       continue;
     }
-    if (check_range && (wb_ts_node_start_byte(node) > start_byte || wb_ts_node_end_byte(node) < end_byte)) {
-      continue;
-    }
+    if (wb_ts_node_start_byte(node) > start_byte || wb_ts_node_end_byte(node) < end_byte) continue;
     bool visible = ts_node__is_relevant(node, true);
     TSNode first_child = entry->child;
     if (visible && wb_ts_node_is_null(first_child)) first_child = node;
@@ -715,7 +681,7 @@ static NodeAncestry ts_node__find_descendant(TSNode root, TSNode descendant, boo
       result = (NodeAncestry) {entry->parent, first_child};
       break;
     }
-    if ((enter_visible || !visible) && ts_subtree_child_count(ts_node__subtree(node))) {
+    if (ts_subtree_child_count(ts_node__subtree(node))) {
       Entry next = {
         ts_node_iterate_children(&node),
         visible ? node : entry->parent,

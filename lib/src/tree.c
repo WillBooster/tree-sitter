@@ -70,15 +70,6 @@ TSNode wb_ts_tree_root_node(const TSTree *self) {
   return wb_ts_node_new(self, &self->root, ts_subtree_padding(self->root), 0);
 }
 
-TSNode wb_ts_tree_root_node_with_offset(
-  const TSTree *self,
-  uint32_t offset_bytes,
-  TSPoint offset_extent
-) {
-  Length offset = {.bytes = offset_bytes, .extent = offset_extent};
-  return wb_ts_node_new(self, &self->root, length_add(offset, ts_subtree_padding(self->root)), 0);
-}
-
 const TSLanguage *wb_ts_tree_language(const TSTree *self) {
 #ifdef __wasm__
   if (self->language_context_id != wb_ts_language_current_context_id()) {
