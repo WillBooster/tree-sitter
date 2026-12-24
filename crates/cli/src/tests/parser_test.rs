@@ -9501,6 +9501,31 @@ fn test_utf8_unicode_fast_path_across_chunks_and_line_separators() {
 }
 
 #[test]
+fn test_repairs_in_nested_expressions_take_linear_time() {
+    for (language, unit) in [("javascript", "-;\n"), ("typescript/typescript", ";\n\n-")] {
+        assert_recovery_is_linear(language, unit, 200);
+    }
+}
+
+fn assert_recovery_is_linear(language: &str, unit: &str, count: usize) {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language(language)).unwrap();
+    let mut measure = |source: String| {
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            let tree = parser.parse(&source).unwrap();
+            assert!(tree.root_node().has_error());
+            assert_eq!(tree.root_node().end_byte(), source.len());
+        })
+    };
+    let small = measure(unit.repeat(count));
+    let large = measure(unit.repeat(count * 4));
+    assert!(
+        large < small * 9,
+        "{language} ({unit:?}): small={small:?}, large={large:?}"
+    );
+}
+
+#[test]
 fn test_unterminated_tainted_delimited_tokens_linear_recovery() {
     let measure_fastest = |parser: &mut Parser, input: &[u8]| {
         fastest_thread_time_per_run(Duration::from_millis(50), || {

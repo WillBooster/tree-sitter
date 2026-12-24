@@ -66,6 +66,13 @@ static const unsigned MAX_SUMMARY_DEPTH = 16;
 // parse table's reductions never reach one. A chain that does reach one grows with the nesting depth of the input (about
 // four reductions per level of nested Kotlin if-expressions), so the bound must stay far above realistic nesting.
 static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
+// Bounds the error-containing versions created during one pass over the stack that advance in the same pass while a
+// version at least as good is already ahead of them. A chain of nested expressions with an ambiguous repair at each
+// level creates one per level, which made recovery take time cubic in the depth. On the example corpora of the
+// WillBooster grammars, 64 turned a Kotlin file into one ERROR node.
+static const unsigned MAX_FORKS_PER_PASS = 128;
+// Merging fewer forks before condensation compares their error costs gave some C++ repairs an additional ERROR node.
+static const unsigned MAX_UNMERGED_FORKS_PER_PASS = 16;
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -3673,6 +3680,19 @@ static uint32_t ts_parser__live_frontier(TSParser *self, StackVersion count, uin
   return furthest < previous ? furthest : previous;
 }
 
+static bool ts_parser__has_better_version_ahead(TSParser *self, StackVersion version) {
+  unsigned cost = wb_ts_stack_error_cost(self->stack, version);
+  if (cost == 0) return false;
+  uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
+  for (StackVersion i = 0; i < version; i++) {
+    if (wb_ts_stack_is_active(self->stack, i) &&
+        wb_ts_stack_state(self->stack, i) != ERROR_STATE &&
+        wb_ts_stack_position(self->stack, i).bytes >= position &&
+        wb_ts_stack_error_cost(self->stack, i) <= cost) return true;
+  }
+  return false;
+}
+
 TSTree *wb_ts_parser_parse(
   TSParser *self,
   TSInput input
@@ -3727,6 +3747,7 @@ TSTree *wb_ts_parser_parse(
   do {
     StackVersion starting_version_count = wb_ts_stack_version_count(self->stack);
     last_position = ts_parser__live_frontier(self, starting_version_count, last_position);
+    unsigned fork_count = 0;
     for (
       StackVersion version = 0;
       version_count = wb_ts_stack_version_count(self->stack),
@@ -3738,6 +3759,11 @@ TSTree *wb_ts_parser_parse(
       // the older versions reach condensation.
       if (version >= starting_version_count && last_position &&
           wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
+      if (version >= starting_version_count && ++fork_count > MAX_FORKS_PER_PASS &&
+          ts_parser__has_better_version_ahead(self, version)) {
+        wb_ts_stack_halt(self->stack, version);
+        continue;
+      }
       while (wb_ts_stack_is_active(self->stack, version)) {
         if (wb_ts_stack_guard_recovery_waits(self->stack, version)) break;
         LOG(
@@ -3769,6 +3795,9 @@ TSTree *wb_ts_parser_parse(
           break;
         }
       }
+      // Left until condensation, equivalent forks would each be compared with every version created after them.
+      if (fork_count > MAX_UNMERGED_FORKS_PER_PASS && wb_ts_stack_is_active(self->stack, version) &&
+          ts_parser__merge_into_earlier_version(self, version, STACK_VERSION_NONE)) version--;
     }
 
     unsigned min_error_cost = ts_parser__condense_stack(self);
