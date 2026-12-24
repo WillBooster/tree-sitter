@@ -303,10 +303,8 @@ static inline int64_t ts_tree_cursor_goto_first_child_for_byte_and_point(
           did_descend = true;
           break;
         }
-      } else if (visible) {
-        visible_child_index++;
       } else {
-        visible_child_index += visible_child_count;
+        visible_child_index += visible ? 1 : visible_child_count;
       }
     }
   } while (did_descend);
