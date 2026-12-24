@@ -28,8 +28,6 @@ _Static_assert(
   "Stack link capacity must grow from a power of two"
 );
 
-typedef struct StackNode StackNode;
-
 typedef struct {
   StackNode *node;
   Subtree subtree;
@@ -1020,6 +1018,21 @@ TSStateId wb_ts_stack_state(const Stack *self, StackVersion version) {
 
 Length wb_ts_stack_position(const Stack *self, StackVersion version) {
   return array_get(&self->heads, version)->node->position;
+}
+
+const StackNode *wb_ts_stack_head_node(const Stack *self, StackVersion version) {
+  return array_get(&self->heads, version)->node;
+}
+
+TSStateId wb_ts_stack_node_state(const StackNode *node) {
+  return node->state;
+}
+
+const StackNode *wb_ts_stack_node_predecessor(const StackNode *node, unsigned index, bool *is_extra) {
+  if (index >= stack_node_link_count(node)) return NULL;
+  const StackLink *link = &stack_node_links_const(node)[index];
+  *is_extra = link->subtree.ptr && ts_subtree_extra(link->subtree);
+  return link->node;
 }
 
 static Subtree stack__trailing_visible(Subtree tree) {
