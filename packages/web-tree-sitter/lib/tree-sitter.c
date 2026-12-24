@@ -423,14 +423,6 @@ void ts_tree_root_node_wasm(const TSTree *tree) {
   marshal_node(TRANSFER_BUFFER, wb_ts_tree_root_node(tree));
 }
 
-void ts_tree_root_node_with_offset_wasm(const TSTree *tree) {
-  const void **address = TRANSFER_BUFFER + SIZE_OF_NODE;
-  uint32_t offset = code_unit_to_byte((uint32_t)address[0]);
-  TSPoint extent = unmarshal_point(address + 1);
-  TSNode node = wb_ts_tree_root_node_with_offset(tree, offset, extent);
-  marshal_node(TRANSFER_BUFFER, node);
-}
-
 void ts_tree_included_ranges_wasm(const TSTree *tree) {
   uint32_t range_count;
   TSRange *ranges = wb_ts_tree_included_ranges(tree, &range_count);
