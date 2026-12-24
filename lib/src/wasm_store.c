@@ -978,7 +978,8 @@ TSWasmStore *wb_ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error)
     },
     {
       // A variadic call passes the lexer, the format string, and a pointer to the arguments. The
-      // message is dropped: the Wasm stdlib has no formatter for it.
+      // message is dropped: formatting it would need the stdlib to export `vsnprintf`, which only
+      // a debugging aid would use.
       &lexer.log,
       callback__noop,
       wasm_functype_new_3_0(wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32())
