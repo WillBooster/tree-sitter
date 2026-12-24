@@ -62,6 +62,9 @@ typedef struct {
 const StackNode *wb_ts_stack_head_node(const Stack *self, StackVersion version);
 TSStateId wb_ts_stack_node_state(const StackNode *node);
 
+// Does not depend on the node's address, which would make budgets spent on collisions differ between runs.
+uint32_t wb_ts_stack_node_hash(const StackNode *node);
+
 // Get the node below the given link, or NULL after the last link.
 const StackNode *wb_ts_stack_node_predecessor(const StackNode *node, unsigned index, bool *is_extra);
 

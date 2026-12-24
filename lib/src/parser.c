@@ -2872,7 +2872,7 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 }
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
-  DryRunState *rejected = &run->rejected[(((uintptr_t)node >> 4) ^ state) % DRY_RUN_MEMO_SIZE];
+  DryRunState *rejected = &run->rejected[(wb_ts_stack_node_hash(node) ^ state) % DRY_RUN_MEMO_SIZE];
   if (rejected->node == node && rejected->state == state) return false;
   *rejected = (DryRunState) {node, state};
 

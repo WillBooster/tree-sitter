@@ -1028,6 +1028,10 @@ TSStateId wb_ts_stack_node_state(const StackNode *node) {
   return node->state;
 }
 
+uint32_t wb_ts_stack_node_hash(const StackNode *node) {
+  return node->position.bytes ^ node->state;
+}
+
 const StackNode *wb_ts_stack_node_predecessor(const StackNode *node, unsigned index, bool *is_extra) {
   if (index >= stack_node_link_count(node)) return NULL;
   const StackLink *link = &stack_node_links_const(node)[index];
