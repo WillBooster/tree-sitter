@@ -3331,9 +3331,16 @@ static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Sub
   }
   if (!has_rival) return false;
 
+  uint64_t max_steps = MAX_UNWINDING_DRY_RUN_STEPS;
+  if (self->max_operations) {
+    uint64_t remaining_operations = self->max_operations - self->total_operation_count;
+    if (remaining_operations < max_steps / DRY_RUN_STEPS_PER_OPERATION) {
+      max_steps = remaining_operations * DRY_RUN_STEPS_PER_OPERATION;
+    }
+  }
   DryRun run = {
     .lookahead = ts_subtree_symbol(lookahead),
-    .remaining_steps = MAX_UNWINDING_DRY_RUN_STEPS,
+    .remaining_steps = (unsigned)max_steps,
     // The guard does not apply while a recovery is unconfirmed.
     .guarded_token = self->tree_pool.role_store && !wb_ts_stack_unconfirmed_recovery(self->stack, version)
       ? lookahead : NULL_SUBTREE,
@@ -3341,7 +3348,7 @@ static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Sub
   };
   const StackNode *node = wb_ts_stack_head_node(self->stack, version);
   bool consumed = ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node), true);
-  *operations = (MAX_UNWINDING_DRY_RUN_STEPS - run.remaining_steps) / DRY_RUN_STEPS_PER_OPERATION;
+  *operations = ((unsigned)max_steps - run.remaining_steps) / DRY_RUN_STEPS_PER_OPERATION;
   return !consumed;
 }
 
