@@ -1036,8 +1036,12 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   if (!st->skipped_error) {
     LOG("skip_unrecognized_character");
     st->skipped_error = true;
-    st->error_start_position = self->lexer.token_start_position;
-    st->error_end_position = self->lexer.token_start_position;
+    // An ignored empty token can end before the lexing start, at the end of an earlier included
+    // range; an error starting there would overlap the previous lookahead.
+    st->error_start_position = self->lexer.token_start_position.bytes < st->start_position.bytes
+      ? st->start_position
+      : self->lexer.token_start_position;
+    st->error_end_position = st->error_start_position;
     st->first_error_character = self->lexer.data.lookahead;
   }
   if (self->lexer.current_position.bytes == st->error_end_position.bytes) {
