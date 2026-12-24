@@ -71,6 +71,9 @@ static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
 // level creates one per level, which made recovery take time cubic in the depth. On the example corpora of the
 // WillBooster grammars, 64 turned a Kotlin file into one ERROR node.
 static const unsigned MAX_FORKS_PER_PASS = 128;
+// Bounds the reductions of those versions in the same way, because each of them can reduce the whole nested expression.
+// Smaller budgets gave some Kotlin files larger ERROR nodes.
+static const unsigned MAX_FORK_REDUCTIONS_PER_PASS = 1024;
 // Merging fewer forks before condensation compares their error costs gave some C++ repairs an additional ERROR node.
 static const unsigned MAX_UNMERGED_FORKS_PER_PASS = 16;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
@@ -210,6 +213,7 @@ struct TSParser {
   bool exceeded_max_operations;
   bool has_error;
   bool performed_guard_repair;
+  uint32_t fork_reduction_count;
   TableCache table_cache;
   NameRolesWorkspace *name_roles;
 };
@@ -1864,6 +1868,7 @@ typedef struct {
 
 static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
                                       ReductionContext context, const NameRoleConflict *ranking) {
+  self->fork_reduction_count++;
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
   NameRoleGuard guard;
   bool rejected_name = context == ReductionRejectedExtraName;
@@ -3846,7 +3851,9 @@ TSTree *wb_ts_parser_parse(
       // the older versions reach condensation.
       if (version >= starting_version_count && last_position &&
           wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
-      if (version >= starting_version_count && ++fork_count > MAX_FORKS_PER_PASS &&
+      if (version >= starting_version_count && ++fork_count == 1) self->fork_reduction_count = 0;
+      if ((fork_count > MAX_FORKS_PER_PASS ||
+           (fork_count > 0 && self->fork_reduction_count > MAX_FORK_REDUCTIONS_PER_PASS)) &&
           ts_parser__has_better_version_ahead(self, version)) {
         wb_ts_stack_remove_version(self->stack, version--);
         continue;
