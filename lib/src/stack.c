@@ -496,11 +496,10 @@ static bool stack_node__start_pair_merge(StackLinkMergeState *merge, const Stack
 }
 
 static StackNodePair *stack_node__pair_slot(StackLinkMergeState *merge, StackNodePair pair) {
-  uint32_t hash = (uint32_t)((uintptr_t)pair.existing >> 4) * 2654435761u + (uint32_t)((uintptr_t)pair.source >> 4);
-  hash *= 2654435761u;
-  hash ^= hash >> 16;
-  for (;; hash++) {
-    StackNodePair *slot = array_get(&merge->pair_slots, hash & (merge->pair_slots.size - 1));
+  uint64_t hash = (uintptr_t)pair.existing * 0x9E3779B97F4A7C15u;
+  hash = (hash ^ (hash >> 32) ^ (uintptr_t)pair.source) * 0x9E3779B97F4A7C15u;
+  for (uint32_t index = (uint32_t)(hash >> 32);; index++) {
+    StackNodePair *slot = array_get(&merge->pair_slots, index & (merge->pair_slots.size - 1));
     if (!slot->source || (slot->existing == pair.existing && slot->source == pair.source)) return slot;
   }
 }
