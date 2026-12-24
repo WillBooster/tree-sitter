@@ -606,6 +606,14 @@ static bool ts_parser__can_reuse_cached_token(
   // reduces at symbol 0 rather than consuming the next token.
   if (current_lex_mode.lex_state == (uint16_t)(-1)) return false;
 
+  // The lexer ignores empty internal tokens in the error state, so a cached one is not reused there.
+  if (
+    state == ERROR_STATE &&
+    ts_subtree_total_bytes(cached.subtree) == 0 &&
+    leaf_symbol != ts_builtin_sym_end &&
+    !ts_subtree_has_external_tokens(cached.subtree)
+  ) return false;
+
   if (
     table_entry->action_count > 0 &&
     memcmp(&leaf_lex_mode, &current_lex_mode, sizeof(TSLexerMode)) == 0 &&
@@ -724,6 +732,26 @@ static LookaheadToken ts_parser__lex(
       st.internal_eof = true;
       wb_ts_lexer_reset(&self->lexer, st.start_position);
       continue;
+    }
+    // Recovery skips a lookahead it cannot use, and skipping an empty token would not move the
+    // parser forward. In the error state, an empty token at the end of input becomes the end of
+    // input, which the lex table returns only when no token completes there; elsewhere it is
+    // ignored, so that a character is skipped instead.
+    if (
+      found_token &&
+      parse_state == ERROR_STATE &&
+      self->lexer.token_end_position.bytes <= st.start_position.bytes &&
+      self->lexer.data.result_symbol != ts_builtin_sym_end
+    ) {
+      LOG("ignore_empty_internal_token symbol:%s", SYM_NAME(self->lexer.data.result_symbol));
+      if (
+        self->lexer.current_position.bytes == st.start_position.bytes &&
+        self->lexer.data.eof(&self->lexer.data)
+      ) {
+        self->lexer.data.result_symbol = ts_builtin_sym_end;
+      } else {
+        found_token = false;
+      }
     }
     if (ts_parser__can_accept_internal_token(self, parse_state, st.error_mode, found_token)) break;
 
