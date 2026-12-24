@@ -88,6 +88,8 @@ pub fn run(args: &Test) -> Result<()> {
             .arg("--all")
             .arg(&test_flags)
             .arg("--no-run")
+            // The dev profile optimizes the C runtime, which hides its variables from the debugger.
+            .arg("--config=profile.dev.package.willbooster-tree-sitter.opt-level=0")
             .arg("--message-format=json");
 
         let cargo_cmd = cargo_cmd.stdout(Stdio::piped()).spawn()?;
