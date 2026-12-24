@@ -5063,27 +5063,20 @@ fn test_parsing_with_a_timeout() {
     assert_eq!(tree.root_node().child(0).unwrap().kind(), "array");
 }
 
+// The change in the first token keeps the offsets of all other tokens.
+const CANCELED_SOURCE: &str = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
+const CHANGED_SOURCE: &str = "[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
+
 #[test]
 fn test_canceled_parse_resumes_until_reset() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("json")).unwrap();
 
-    let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-    let tree = parser.parse_with_options(
-        &mut |offset, _| {
-            if offset >= code.len() {
-                &[]
-            } else {
-                &code.as_bytes()[offset..]
-            }
-        },
-        Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
-    );
-    assert!(tree.is_none());
+    assert!(cancel_parse(&mut parser).is_none());
 
     // Without calling reset, the parser continues from where it left off, so
     // it does not see the changes to the beginning of the source code.
-    let tree = parser.parse("[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]").unwrap();
+    let tree = parser.parse(CHANGED_SOURCE).unwrap();
     assert_eq!(
         tree.root_node()
             .named_child(0)
@@ -5094,23 +5087,12 @@ fn test_canceled_parse_resumes_until_reset() {
         "string"
     );
 
-    let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-    let tree = parser.parse_with_options(
-        &mut |offset, _| {
-            if offset >= code.len() {
-                &[]
-            } else {
-                &code.as_bytes()[offset..]
-            }
-        },
-        Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
-    );
-    assert!(tree.is_none());
+    assert!(cancel_parse(&mut parser).is_none());
 
     // By calling reset, we force the parser to start over from scratch so
     // that it sees the changes to the beginning of the source code.
     parser.reset();
-    let tree = parser.parse("[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]").unwrap();
+    let tree = parser.parse(CHANGED_SOURCE).unwrap();
     assert_eq!(
         tree.root_node()
             .named_child(0)
@@ -5128,23 +5110,12 @@ fn test_changing_language_resets_canceled_parse() {
         let mut parser = Parser::new();
         parser.set_language(&get_language("javascript")).unwrap();
 
-        let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-        let tree = parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= code.len() {
-                    &[]
-                } else {
-                    &code.as_bytes()[offset..]
-                }
-            },
-            Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
-        );
-        assert!(tree.is_none());
+        assert!(cancel_parse(&mut parser).is_none());
 
         // Changing the parser's language implicitly resets, discarding
         // the previous partial parse.
         parser.set_language(&get_language("json")).unwrap();
-        let tree = parser.parse("[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]").unwrap();
+        let tree = parser.parse(CHANGED_SOURCE).unwrap();
         assert_eq!(
             tree.root_node()
                 .named_child(0)
@@ -5163,21 +5134,17 @@ fn test_dropping_parser_with_canceled_parse() {
         let mut parser = Parser::new();
         parser.set_language(&get_language("javascript")).unwrap();
 
-        let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-        let tree = parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= code.len() {
-                    &[]
-                } else {
-                    &code.as_bytes()[offset..]
-                }
-            },
-            Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
-        );
-        assert!(tree.is_none());
+        assert!(cancel_parse(&mut parser).is_none());
 
         // drop the parser when it has an unfinished parse
     });
+}
+
+fn cancel_parse(parser: &mut Parser) -> Option<Tree> {
+    parser.parse_with_options(
+        &mut |offset, _| CANCELED_SOURCE.as_bytes().get(offset..).unwrap_or_default(),
+        Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
+    )
 }
 
 #[test]
