@@ -819,34 +819,91 @@ void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
   }
 }
 
+static inline bool ts_subtree__is_repetition(Subtree tree);
+static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, SubtreeArray *, SubtreeArray *, SubtreeArray *);
+static void ts_subtree__append_repetition_items(Subtree, SubtreeArray *, SubtreeArray *);
+
 int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
+  SubtreeArray left_items = array_new(), right_items = array_new(), stack = array_new();
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left));
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right));
 
-  while (pool->tree_stack.size > 0) {
+  int result = 0;
+  while (result == 0 && pool->tree_stack.size > 0) {
     right = ts_subtree_from_mut(array_pop(&pool->tree_stack));
     left = ts_subtree_from_mut(array_pop(&pool->tree_stack));
+    if (left.bits == right.bits) continue;
 
-    int result = 0;
     if (ts_subtree_symbol(left) < ts_subtree_symbol(right)) result = -1;
     else if (ts_subtree_symbol(right) < ts_subtree_symbol(left)) result = 1;
+    else if (ts_subtree__is_repetition(left) && ts_subtree__is_repetition(right)) {
+      result = ts_subtree__compare_repetitions(left, right, pool, &left_items, &right_items, &stack);
+    }
     else if (ts_subtree_child_count(left) < ts_subtree_child_count(right)) result = -1;
     else if (ts_subtree_child_count(right) < ts_subtree_child_count(left)) result = 1;
-    if (result != 0) {
-      array_clear(&pool->tree_stack);
-      return result;
-    }
-
-    for (uint32_t i = ts_subtree_child_count(left); i > 0; i--) {
-      Subtree left_child = ts_subtree_children(left)[i - 1];
-      Subtree right_child = ts_subtree_children(right)[i - 1];
-      if (left_child.bits == right_child.bits) continue;
-      array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left_child));
-      array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right_child));
+    else {
+      for (uint32_t i = ts_subtree_child_count(left); i > 0; i--) {
+        array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(ts_subtree_children(left)[i - 1]));
+        array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(ts_subtree_children(right)[i - 1]));
+      }
     }
   }
 
+  array_clear(&pool->tree_stack);
+  array_delete(&left_items);
+  array_delete(&right_items);
+  array_delete(&stack);
+  return result;
+}
+
+// A node of a repetition: a hidden auxiliary rule, whose nodes `wb_ts_subtree_compress` regroups.
+static inline bool ts_subtree__is_repetition(Subtree tree) {
+  return ts_subtree_child_count(tree) > 0 && !ts_subtree_visible(tree) && !ts_subtree_named(tree);
+}
+
+// Compares two repetitions of the same symbol by their items, independently of how they are
+// grouped, which depends on where extras landed: first by how many items there are, then by
+// queueing the items on the pool's stack to be compared in order.
+static int ts_subtree__compare_repetitions(
+  Subtree left,
+  Subtree right,
+  SubtreePool *pool,
+  SubtreeArray *left_items,
+  SubtreeArray *right_items,
+  SubtreeArray *stack
+) {
+  // A repetition that starts with the other one has more items.
+  if (ts_subtree_children(left)[0].bits == right.bits) return 1;
+  if (ts_subtree_children(right)[0].bits == left.bits) return -1;
+  array_clear(left_items);
+  array_clear(right_items);
+  ts_subtree__append_repetition_items(left, left_items, stack);
+  ts_subtree__append_repetition_items(right, right_items, stack);
+  if (left_items->size < right_items->size) return -1;
+  if (right_items->size < left_items->size) return 1;
+  for (uint32_t i = left_items->size; i > 0; i--) {
+    array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(*array_get(left_items, i - 1)));
+    array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(*array_get(right_items, i - 1)));
+  }
   return 0;
+}
+
+// Appends the items of the repetition `tree` to `items`: its children, with each child of the same
+// symbol replaced by its own items.
+static void ts_subtree__append_repetition_items(Subtree tree, SubtreeArray *items, SubtreeArray *stack) {
+  TSSymbol symbol = ts_subtree_symbol(tree);
+  array_clear(stack);
+  array_push(stack, tree);
+  while (stack->size > 0) {
+    Subtree node = array_pop(stack);
+    if (ts_subtree_symbol(node) == symbol && ts_subtree_child_count(node) > 0) {
+      for (uint32_t i = ts_subtree_child_count(node); i > 0; i--) {
+        array_push(stack, ts_subtree_children(node)[i - 1]);
+      }
+    } else {
+      array_push(items, node);
+    }
+  }
 }
 
 static size_t ts_subtree__write_char_to_string(char *str, size_t n, int32_t chr) {
