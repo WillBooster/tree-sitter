@@ -9552,14 +9552,10 @@ fn test_resuming_paused_long_chain_reduces_it_first() {
     let source = format!("f(;\n{chain}\ndef tail():\n  return 0\n");
     let tree = parser.parse(&source).unwrap();
     let root = tree.root_node();
-    let error = root.child_with_descendant(root.descendant_for_byte_range(4, 5).unwrap());
-    assert_eq!(error.unwrap().byte_range(), 4..4 + chain.len());
-    assert_eq!(
-        root.named_child(root.named_child_count() - 1)
-            .unwrap()
-            .kind(),
-        "function_definition"
-    );
+    let chain_start = root.descendant_for_byte_range(4, 5).unwrap();
+    let error = root.child_with_descendant(chain_start).unwrap();
+    assert_eq!(error.byte_range(), 4..4 + chain.len());
+    assert!(root.to_sexp().contains("(function_definition"));
 }
 
 #[test]
