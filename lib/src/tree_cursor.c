@@ -185,8 +185,8 @@ void wb_ts_tree_cursor_init(TreeCursor *self, TSNode node) {
   array_push(&self->stack, ((TreeCursorEntry) {
     .subtree = (const Subtree *)node.id,
     .position = {
-      wb_ts_node_start_byte(node),
-      wb_ts_node_start_point(node)
+      .bytes = wb_ts_node_start_byte(node),
+      .extent = wb_ts_node_start_point(node)
     },
     .child_index = 0,
     .structural_child_index = 0,
