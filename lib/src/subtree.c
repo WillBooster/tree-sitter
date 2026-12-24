@@ -819,7 +819,6 @@ void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
   }
 }
 
-static inline bool ts_subtree__is_repetition(Subtree tree);
 static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, SubtreeArray *, SubtreeArray *, SubtreeArray *);
 static void ts_subtree__push_pairs(SubtreePool *, const Subtree *, const Subtree *, uint32_t);
 static void ts_subtree__append_repetition_items(Subtree, SubtreeArray *, SubtreeArray *);
@@ -838,7 +837,7 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
 
     if (ts_subtree_symbol(left) < ts_subtree_symbol(right)) result = -1;
     else if (ts_subtree_symbol(right) < ts_subtree_symbol(left)) result = 1;
-    else if (ts_subtree__is_repetition(left) && ts_subtree__is_repetition(right)) {
+    else if (ts_subtree_is_repetition(left) && ts_subtree_is_repetition(right)) {
       result = ts_subtree__compare_repetitions(left, right, pool, &left_items, &right_items, &stack);
     }
     else if (ts_subtree_child_count(left) < ts_subtree_child_count(right)) result = -1;
@@ -851,11 +850,6 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   array_delete(&right_items);
   array_delete(&stack);
   return result;
-}
-
-// A node of a repetition: a hidden auxiliary rule, whose nodes `wb_ts_subtree_compress` regroups.
-static inline bool ts_subtree__is_repetition(Subtree tree) {
-  return ts_subtree_child_count(tree) > 0 && !ts_subtree_visible(tree) && !ts_subtree_named(tree);
 }
 
 // Compares two repetitions of the same symbol by their items, independently of how they are
