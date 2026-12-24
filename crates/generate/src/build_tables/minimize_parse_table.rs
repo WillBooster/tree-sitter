@@ -114,7 +114,11 @@ pub(super) fn minimize_parse_table(
         keyword_constraints,
         simple_aliases,
         str_pool,
-        end_sensitive_tokens: end_sensitive_tokens(lexical_grammar),
+        end_sensitive_tokens: {
+            let mut tokens = lexical_grammar.tokens_matching_empty();
+            tokens.insert_all_terminals(&lexical_grammar.tokens_starting_with_nul());
+            tokens
+        },
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -122,19 +126,6 @@ pub(super) fn minimize_parse_table(
     minimizer.remove_unit_reductions(name_roles);
     minimizer.remove_unused_states();
     minimizer.reorder_states_by_descending_size();
-}
-
-fn end_sensitive_tokens(lexical_grammar: &LexicalGrammar) -> TokenSet {
-    let nfa = &lexical_grammar.nfa;
-    let mut tokens = TokenSet::new();
-    for (index, variable) in lexical_grammar.variables.iter().enumerate() {
-        if nfa.can_match_empty(variable.start_state)
-            || nfa.can_start_with_standalone_nul(variable.start_state)
-        {
-            tokens.insert(Symbol::terminal(index));
-        }
-    }
-    tokens
 }
 
 /// Word-aligned bitsets precomputed for `token_conflicts`, all indexed by terminal

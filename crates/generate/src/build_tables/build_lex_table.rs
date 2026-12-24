@@ -1163,23 +1163,20 @@ fn check_token_conflicts(
 struct EmptyTokens<'a> {
     lexical_grammar: &'a LexicalGrammar,
     tokens: TokenSet,
+    nul_tokens: TokenSet,
     separators_exist: bool,
 }
 
 impl<'a> EmptyTokens<'a> {
     fn new(lexical_grammar: &'a LexicalGrammar) -> Self {
-        let tokens = lexical_grammar
-            .variables
-            .iter()
-            .enumerate()
-            .filter(|(_, variable)| lexical_grammar.nfa.can_match_empty(variable.start_state))
-            .map(|(i, _)| Symbol::terminal(i))
-            .collect();
+        let tokens = lexical_grammar.tokens_matching_empty();
+        let nul_tokens = lexical_grammar.tokens_starting_with_nul();
         // `eof_states` holds `AcceptEof` followed by the separator states, if any.
         let separators_exist = lexical_grammar.eof_states.len() > 1;
         Self {
             lexical_grammar,
             tokens,
+            nul_tokens,
             separators_exist,
         }
     }
@@ -1193,7 +1190,18 @@ impl<'a> EmptyTokens<'a> {
     ///   instead of the empty token it had accepted;
     /// - when only one set has a token that can follow separators, the lexer prefers the completed
     ///   empty token over the other tokens of the same precedence.
+    ///
+    /// A token starting with exactly `'\0'` matches the end of input only in a lex state without
+    /// `End`, so neither set may gain `End` when one of them has such a token.
     fn prevent_merge(&self, a: &TokenSet, b: &TokenSet) -> bool {
+        if a.contains(Symbol::end()) != b.contains(Symbol::end())
+            && self
+                .nul_tokens
+                .iter()
+                .any(|token| a.contains(token) || b.contains(token))
+        {
+            return true;
+        }
         let mut has_empty = false;
         for empty in self.tokens.iter() {
             let in_a = a.contains(empty);
