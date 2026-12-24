@@ -1191,8 +1191,9 @@ impl<'a> EmptyTokens<'a> {
     /// The lexer accepts a token that can match the empty string before reading a character, so:
     /// - when only one set has such a token, the lexer can stop before skipping separators or
     ///   lexing the other set's tokens;
-    /// - when only one set has `End`, the lexer returns such a token, never `End`, at the end of
-    ///   input, because a lex state with a completed token has no end-of-input action;
+    /// - when only one set has `End`, the other gains its end-of-input states, so after a separator
+    ///   the lexer can reach a state with no completion but an end-of-input action, and return `End`
+    ///   instead of the empty token it had accepted;
     /// - when only one set has a token that can follow separators, the lexer prefers the completed
     ///   empty token over the other tokens of the same precedence.
     fn prevent_merge(&self, a: &TokenSet, b: &TokenSet) -> bool {
