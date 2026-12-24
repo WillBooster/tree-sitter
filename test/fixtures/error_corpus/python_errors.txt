@@ -112,3 +112,37 @@ b
     body: (block))
   (expression_statement
     (identifier)))
+
+===========================================
+Unclosed call before the end of a line
+===========================================
+
+f(a, b=c
+
+---
+
+(module
+  (expression_statement
+    (call
+      (identifier)
+      (argument_list
+        (identifier)
+        (keyword_argument (identifier) (identifier))
+        (MISSING ")")))))
+
+===========================================
+Unclosed list comprehension before the end of a line
+===========================================
+
+a = [x for x in y
+
+---
+
+(module
+  (expression_statement
+    (assignment
+      (identifier)
+      (list_comprehension
+        (identifier)
+        (for_in_clause (identifier) (identifier))
+        (MISSING "]")))))

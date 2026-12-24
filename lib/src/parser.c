@@ -2257,7 +2257,7 @@ static bool ts_parser__do_all_potential_reductions(
 
     chained_reduction_count = 0;
     if (version == starting_version) {
-      version = version_count;
+      version = initial_version_count;
     } else {
       version++;
     }
