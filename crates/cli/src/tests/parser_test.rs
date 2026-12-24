@@ -9502,7 +9502,13 @@ fn test_utf8_unicode_fast_path_across_chunks_and_line_separators() {
 
 #[test]
 fn test_repairs_in_nested_expressions_take_linear_time() {
-    for (language, unit) in [("javascript", "-;\n"), ("typescript/typescript", ";\n\n-")] {
+    for (language, unit) in [
+        ("javascript", "-;\n"),
+        ("typescript/typescript", ";\n\n-"),
+        ("java", "<;-"),
+        ("c", "){*;"),
+        ("ruby", ")(a -"),
+    ] {
         assert_recovery_is_linear(language, unit, 200);
     }
 }

@@ -3771,10 +3771,11 @@ static bool ts_parser__has_better_version_ahead(TSParser *self, StackVersion ver
   if (cost == 0) return false;
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
   for (StackVersion i = 0; i < version; i++) {
-    if (wb_ts_stack_is_active(self->stack, i) &&
-        wb_ts_stack_state(self->stack, i) != ERROR_STATE &&
-        wb_ts_stack_position(self->stack, i).bytes >= position &&
-        wb_ts_stack_error_cost(self->stack, i) <= cost) return true;
+    if (wb_ts_stack_is_halted(self->stack, i) || wb_ts_stack_state(self->stack, i) == ERROR_STATE) continue;
+    unsigned other_cost = wb_ts_stack_error_cost(self->stack, i);
+    // An equivalent fork pauses at the same token, so the recovery that a pause adds to the cost is no difference.
+    if (wb_ts_stack_is_paused(self->stack, i)) other_cost -= ERROR_COST_PER_RECOVERY;
+    if (other_cost <= cost && wb_ts_stack_position(self->stack, i).bytes >= position) return true;
   }
   return false;
 }
