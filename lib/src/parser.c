@@ -73,6 +73,10 @@ static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
 static const unsigned MAX_FORKS_PER_PASS = 128;
 // Merging fewer forks before condensation compares their error costs gave some C++ repairs an additional ERROR node.
 static const unsigned MAX_UNMERGED_FORKS_PER_PASS = 16;
+// Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
+// inserted for real.
+static const unsigned MAX_DRY_RUN_STEPS = 512;
+#define DRY_RUN_MEMO_SIZE 64
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -159,6 +163,12 @@ typedef struct {
   Array(TSNode) spine_nodes;
 } NameRolesWorkspace;
 
+typedef struct {
+  const StackNode *node;
+  uint32_t pop_count;
+  TSSymbol symbol;
+} DryRunStep;
+
 struct TSParser {
   Lexer lexer;
   Stack *stack;
@@ -172,6 +182,7 @@ struct TSParser {
   SubtreeArray trailing_extras2;
   SubtreeArray scratch_trees;
   StackBudgetChoices budget_choices;
+  Array(DryRunStep) dry_run_steps;
   TokenCache token_cache;
   struct {
     uint32_t byte;
@@ -2610,6 +2621,20 @@ static bool ts_parser__insert_missing_token(
 
 static bool ts_parser__missing_token_completes_recovery(TSParser *self, StackVersion version, StackVersion first_candidate);
 
+typedef struct {
+  const StackNode *node;
+  TSStateId state;
+} DryRunState;
+
+typedef struct {
+  TSSymbol lookahead;
+  unsigned remaining_steps;
+  DryRunState rejected[DRY_RUN_MEMO_SIZE];
+} DryRun;
+
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+
 static bool ts_parser__insert_missing_token_completing_input(
   TSParser *self,
   StackVersion version,
@@ -2738,6 +2763,7 @@ static bool ts_parser__insert_missing_token(
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, version);
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
+  DryRun dry_run = {.lookahead = ts_subtree_symbol(lookahead), .remaining_steps = MAX_DRY_RUN_STEPS};
   uint32_t cursor = 1;
   do {
     MissingToken token = require_reduction
@@ -2747,6 +2773,10 @@ static bool ts_parser__insert_missing_token(
     TableEntry entry;
     ts_table_cache_entry(self->table_cache, self->language, token.state, ts_subtree_symbol(lookahead), &entry);
     if (!entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
+
+    if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
+      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
+    )) continue;
 
     // In case the parser is currently outside of any included range, the lexer will
     // snap to the beginning of the next included range. The missing token's padding
@@ -2783,6 +2813,61 @@ static bool ts_parser__insert_missing_token(
       wb_ts_stack_remove_version(self->stack, version_with_missing_tree);
     }
   } while (require_reduction);
+  return false;
+}
+
+// Follows the reductions for the lookahead in the parse table only, as if a token leading to `state` were on top of
+// `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
+// A true one is not: it ignores name-role guards and version limits, and it stands for an exhausted budget.
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
+  if (!run->remaining_steps) return true;
+  array_clear(&self->dry_run_steps);
+  bool consumed = ts_parser__dry_run_state(self, run, node, state);
+  while (!consumed && self->dry_run_steps.size > 0) {
+    DryRunStep step = array_pop(&self->dry_run_steps);
+    if (run->remaining_steps-- == 1) {
+      consumed = true;
+    } else if (step.pop_count == 0) {
+      TSStateId base_state = wb_ts_stack_node_state(step.node);
+      state = ts_table_cache_next_state(self->table_cache, self->language, base_state, step.symbol);
+      consumed = ts_parser__dry_run_state(self, run, step.node, state);
+    } else {
+      bool is_extra;
+      const StackNode *predecessor;
+      for (unsigned i = 0; (predecessor = wb_ts_stack_node_predecessor(step.node, i, &is_extra)); i++) {
+        array_push(&self->dry_run_steps, ((DryRunStep) {predecessor, step.pop_count - !is_extra, step.symbol}));
+      }
+    }
+  }
+  // States visited by an unfinished search are not rejected, and inserting the token can recycle their nodes.
+  if (consumed) memset(run->rejected, 0, sizeof(run->rejected));
+  return consumed;
+}
+
+static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
+  DryRunState *rejected = &run->rejected[(((uintptr_t)node >> 4) ^ state) % DRY_RUN_MEMO_SIZE];
+  if (rejected->node == node && rejected->state == state) return false;
+  *rejected = (DryRunState) {node, state};
+
+  TableEntry entry;
+  ts_table_cache_entry(self->table_cache, self->language, state, run->lookahead, &entry);
+  for (unsigned i = 0; i < entry.action_count; i++) {
+    uint32_t packed = entry.actions[i];
+    switch (packed & TS_PARSE_ACTION_TYPE_MASK) {
+      case TSParseActionTypeReduce: {
+        ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+        if (action.child_count > 0) {
+          array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - 1, action.symbol}));
+        }
+        break;
+      }
+      case TSParseActionTypeShift:
+        if (!(packed & TS_PARSE_ACTION_EXTRA)) return true;
+        break;
+      default:
+        return true;
+    }
+  }
   return false;
 }
 
@@ -3521,6 +3606,7 @@ void wb_ts_parser_delete(TSParser *self) {
   array_delete(&self->trailing_extras2);
   array_delete(&self->scratch_trees);
   array_delete(&self->budget_choices);
+  array_delete(&self->dry_run_steps);
   ts_free(self->table_cache.slots);
   ts_free(self);
 }
