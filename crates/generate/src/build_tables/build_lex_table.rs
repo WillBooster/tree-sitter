@@ -1193,8 +1193,8 @@ impl<'a> EmptyTokens<'a> {
     ///   lexing the other set's tokens;
     /// - when only one set has `End`, the lexer returns such a token, never `End`, at the end of
     ///   input, because a lex state with a completed token has no end-of-input action;
-    /// - when only one set has a token that can follow separators, the lexer prefers such a token
-    ///   over the other tokens of the same precedence.
+    /// - when only one set has a token that can follow separators, the lexer prefers the completed
+    ///   empty token over the other tokens of the same precedence.
     fn prevent_merge(&self, a: &TokenSet, b: &TokenSet) -> bool {
         let mut has_empty = false;
         for empty in self.tokens.iter() {
