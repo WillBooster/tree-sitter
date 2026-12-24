@@ -294,7 +294,7 @@ static inline void *_array__splice(void *self_contents, uint32_t *size, uint32_t
       );
     }
   }
-  *size += new_count - old_count;
+  *size = new_size;
 
   return new_contents;
 }
