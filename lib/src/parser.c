@@ -2693,7 +2693,6 @@ static bool ts_parser__try_insert_missing_token(
   uint32_t previous_version_count,
   uint32_t version_count,
   Subtree lookahead,
-  Length position,
   bool at_end
 );
 
@@ -2736,7 +2735,7 @@ static void ts_parser__handle_error(
       self, version, previous_version_count, version_count, lookahead.subtree, position
     );
   bool did_insert_missing_token = completes_input || ts_parser__try_insert_missing_token(
-    self, version, previous_version_count, version_count, lookahead.subtree, position, at_end
+    self, version, previous_version_count, version_count, lookahead.subtree, at_end
   );
 
   bool restored_root = completes_input || (did_insert_missing_token && lookahead.is_keyword_exact &&
@@ -2788,12 +2787,12 @@ static bool ts_parser__try_insert_missing_token(
   uint32_t previous_version_count,
   uint32_t version_count,
   Subtree lookahead,
-  Length position,
   bool at_end
 ) {
   // At the end of input, a missing token only needs some token to be able to follow it, so that
   // nested constructs are closed one missing token at a time.
   MissingTokenFollower follower = at_end ? FollowedByAnyToken : FollowedByLookahead;
+  Length position = wb_ts_stack_position(self->stack, version);
   for (unsigned pass = 0; pass < 2; pass++) {
     for (StackVersion v = version; v < version_count;) {
       if (ts_parser__insert_missing_token(self, v, lookahead, position, pass == 0, follower)) {
