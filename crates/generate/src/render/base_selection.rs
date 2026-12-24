@@ -27,6 +27,7 @@ impl Generator {
     /// Decides which states should store their row in full, so that other rows can be based on it. This is a facility
     /// location problem, where a full row costs words and saves some in each row based on it. A local search opens and
     /// closes full rows while that saves words. `tables` tell which symbol sets rows can share.
+    // code-gauge-allow functionNcss -- a flat sequence that builds the rows, connects them, and maps the result back
     pub(super) fn choose_bases(
         &self,
         groups: &[[SmallStateGroups; 2]],
@@ -77,15 +78,9 @@ impl Generator {
             state_rows[state_id] = Some(id);
         }
         for (entries, &id) in &ids {
-            for base in close_rows(&exceptions, id) {
-                let difference = Self::difference(entries, &exceptions.rows[base].1, default_value);
-                let words = (BASED_DESCRIPTOR_WORDS + Self::delta_words(&difference)) as i64;
-                if words < rows[id].words {
-                    rows[id].based_words.push((words, base));
-                    rows[base].dependents.push((id, words));
-                }
-            }
-            rows[id].based_words.sort_unstable();
+            connect_close_rows(&mut rows, &exceptions, id, |base| {
+                Self::difference(entries, base, default_value)
+            });
         }
         open_and_close(&mut rows);
         state_rows
@@ -93,6 +88,24 @@ impl Generator {
             .map(|id| id.is_some_and(|id: usize| rows[id].is_open))
             .collect()
     }
+}
+
+fn connect_close_rows(
+    rows: &mut [Row],
+    exceptions: &RowBases,
+    id: usize,
+    difference: impl Fn(&Entries) -> Entries,
+) {
+    for base in close_rows(exceptions, id) {
+        let words =
+            BASED_DESCRIPTOR_WORDS + Generator::delta_words(&difference(&exceptions.rows[base].1));
+        let words = words as i64;
+        if words < rows[id].words {
+            rows[id].based_words.push((words, base));
+            rows[base].dependents.push((id, words));
+        }
+    }
+    rows[id].based_words.sort_unstable();
 }
 
 /// The rows that differ least from row `id`, judging by the entries they share.

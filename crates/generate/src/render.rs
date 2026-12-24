@@ -1748,6 +1748,7 @@ impl Generator {
     }
 
     /// Adds a state's terminal row, as a described row when that takes fewer words, and returns its map entry.
+    // code-gauge-allow functionCognitiveComplexity -- each branch is one of the encodings that the row can have
     fn add_small_terminal_row(
         &self,
         groups: &SmallStateGroups,
@@ -1824,6 +1825,7 @@ impl Generator {
         self.add_described_goto_or_plain(groups, entries, exceptions, set, mode, tables)
     }
 
+    // code-gauge-allow functionNcss -- each branch is one of the encodings that the row can have
     fn add_described_goto_or_plain(
         &self,
         groups: &SmallStateGroups,
