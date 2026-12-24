@@ -5,3 +5,12 @@ xx
 ---
 
 (source_file (x) (x))
+
+=======================
+Tokens before a newline
+=======================
+xx
+
+---
+
+(source_file (x) (x))
