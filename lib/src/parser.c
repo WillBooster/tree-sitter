@@ -2662,8 +2662,9 @@ typedef struct {
   DryRunState rejected[DRY_RUN_MEMO_SIZE];
 } DryRun;
 
-static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node);
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node);
 
 static bool ts_parser__insert_missing_token_completing_input(
   TSParser *self,
@@ -2810,7 +2811,7 @@ static bool ts_parser__insert_missing_token(
     if (!entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
 
     if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
-      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
+      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state, false
     )) continue;
 
     // In case the parser is currently outside of any included range, the lexer will
@@ -2854,14 +2855,16 @@ static bool ts_parser__insert_missing_token(
   return false;
 }
 
-// Follows the reductions for the lookahead in the parse table only, as if a token leading to `state` were on top of
-// `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
+// Follows the reductions for the lookahead in the parse table only, from `node` in its own `state`, or else as if a token
+// leading to `state` were on top of `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
 // A true one is not: it ignores version limits and name-role guards (except for a guarded token whose binding no
 // reduction can have changed), and it stands for an exhausted budget.
-static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node) {
   if (!run->remaining_steps) return true;
   array_clear(&self->dry_run_steps);
-  bool consumed = ts_parser__dry_run_state(self, run, node, state);
+  bool consumed = from_node
+    ? ts_parser__dry_run_actions(self, run, node, state, true)
+    : ts_parser__dry_run_state(self, run, node, state);
   while (!consumed && self->dry_run_steps.size > 0) {
     DryRunStep step = array_pop(&self->dry_run_steps);
     if (run->remaining_steps-- == 1) {
@@ -2887,7 +2890,10 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
   DryRunState *rejected = &run->rejected[(((uintptr_t)node >> 4) ^ state) % DRY_RUN_MEMO_SIZE];
   if (rejected->node == node && rejected->state == state) return false;
   *rejected = (DryRunState) {node, state};
+  return ts_parser__dry_run_actions(self, run, node, state, false);
+}
 
+static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node) {
   TableEntry entry;
   ts_table_cache_entry(self->table_cache, self->language, state, run->lookahead, &entry);
   for (unsigned i = 0; i < entry.action_count; i++) {
@@ -2897,7 +2903,7 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
         ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
         if (run->guarded_token.ptr && name_role_rebinds(self->language, action.symbol)) run->rebinds_names = true;
         if (action.child_count > 0) {
-          array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - 1, action.symbol}));
+          array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - !from_node, action.symbol}));
         }
         break;
       }
@@ -3328,11 +3334,13 @@ static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Sub
   DryRun run = {
     .lookahead = ts_subtree_symbol(lookahead),
     .remaining_steps = MAX_UNWINDING_DRY_RUN_STEPS,
-    .guarded_token = self->tree_pool.role_store ? lookahead : NULL_SUBTREE,
+    // The guard does not apply while a recovery is unconfirmed.
+    .guarded_token = self->tree_pool.role_store && !wb_ts_stack_unconfirmed_recovery(self->stack, version)
+      ? lookahead : NULL_SUBTREE,
     .version = version,
   };
   const StackNode *node = wb_ts_stack_head_node(self->stack, version);
-  bool consumed = ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node));
+  bool consumed = ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node), true);
   *operations = (MAX_UNWINDING_DRY_RUN_STEPS - run.remaining_steps) / DRY_RUN_STEPS_PER_OPERATION;
   return !consumed;
 }

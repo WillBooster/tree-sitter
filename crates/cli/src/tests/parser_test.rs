@@ -9542,6 +9542,19 @@ fn test_closing_ambiguous_nested_construct_in_vain_stays_cheap() {
 }
 
 #[test]
+fn test_closing_nested_construct_of_any_depth_keeps_valid_parse() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("long_chain_before_group_end"))
+        .unwrap();
+    for depth in 0..100 {
+        let source = format!("( {}a x ;", "- ".repeat(depth));
+        let tree = parser.parse(&source).unwrap();
+        assert!(!tree.root_node().has_error(), "depth={depth}");
+    }
+}
+
+#[test]
 fn test_repair_of_long_construct_after_earlier_error() {
     let table_start = "int ) ;\nint v = 1;\n";
     let source = format!(
