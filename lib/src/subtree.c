@@ -831,6 +831,7 @@ static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, Comp
 static void ts_subtree__push_pairs(SubtreePool *, const Subtree *, const Subtree *, uint32_t);
 static bool ts_subtree__expand_larger_repetition_node(SubtreeArray *, SubtreeArray *, TSSymbol);
 static inline bool ts_subtree__is_repetition_node(Subtree, TSSymbol);
+static bool ts_subtree__holds_item(const SubtreeArray *);
 static void ts_subtree__expand_repetition_node(SubtreeArray *);
 
 // code-gauge-allow functionNcss -- the comparison loop owns the scratch arrays it frees on every exit
@@ -866,8 +867,8 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
 }
 
 // Compares two repetitions of the same symbol by their items, independently of how they are
-// grouped, which depends on where extras landed: item by item in order, and a repetition that the
-// other one continues sorts first.
+// grouped, which depends on where extras landed: item by item in order, leaving out extras, and a
+// repetition that the other one continues sorts first.
 //
 // The two sides are walked in step, expanding nested nodes of the repetition only when needed,
 // the larger one first, so that a subtree both share comes to the top of both stacks and is
@@ -901,6 +902,13 @@ static int ts_subtree__compare_repetitions(
       continue;
     }
     if (ts_subtree__expand_larger_repetition_node(left_stack, right_stack, symbol)) continue;
+    // Extras are not items: one alternative can hold an extra between two items where the other
+    // holds it inside an item.
+    if (ts_subtree_extra(left_top) || ts_subtree_extra(right_top)) {
+      if (ts_subtree_extra(left_top)) left_stack->size--;
+      if (ts_subtree_extra(right_top)) right_stack->size--;
+      continue;
+    }
     if (ts_subtree_symbol(left_top) != ts_subtree_symbol(right_top)) {
       decision = ts_subtree_symbol(left_top) < ts_subtree_symbol(right_top) ? -1 : 1;
       break;
@@ -910,9 +918,8 @@ static int ts_subtree__compare_repetitions(
     array_push(&scratch->left_items, left_top);
     array_push(&scratch->right_items, right_top);
   }
-  // Every pending subtree holds at least one item.
-  if (!decision && left_stack->size > 0) decision = 1;
-  if (!decision && right_stack->size > 0) decision = -1;
+  if (!decision && ts_subtree__holds_item(left_stack)) decision = 1;
+  if (!decision && ts_subtree__holds_item(right_stack)) decision = -1;
   if (scratch->left_items.size == 0) return decision;
   array_push(&scratch->decisions, decision);
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(NULL_SUBTREE));
@@ -939,6 +946,15 @@ static bool ts_subtree__expand_larger_repetition_node(
     ts_subtree__expand_repetition_node(right_stack);
   }
   return left_is_node || right_is_node;
+}
+
+// Whether the pending subtrees of a repetition walk hold an item: anything but an extra, since a
+// node of the repetition comes from a reduction and so holds an item itself.
+static bool ts_subtree__holds_item(const SubtreeArray *stack) {
+  for (uint32_t i = 0; i < stack->size; i++) {
+    if (!ts_subtree_extra(stack->contents[i])) return true;
+  }
+  return false;
 }
 
 // Whether `tree` groups items of the repetition `symbol` instead of being one of its items.
