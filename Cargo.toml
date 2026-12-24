@@ -121,3 +121,7 @@ tree-sitter-generate = { default-features = false, path = "./crates/generate", v
 tree-sitter-loader = { path = "./crates/loader", version = "0.27.0" }
 
 tree-sitter-language = "0.1.8"
+
+# The tests spend most of their time in the C runtime. Its assertions follow the debug profile and stay enabled.
+[profile.dev.package.willbooster-tree-sitter]
+opt-level = 2
