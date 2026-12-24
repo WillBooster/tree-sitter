@@ -1093,15 +1093,15 @@ impl Minimizer<'_> {
                 },
             ));
         }
-        for i in 0..self.syntax_grammar.variables.len() {
-            for prod_id in self.syntax_grammar.variable_prod_ids(i) {
-                for step in self.syntax_grammar.production(prod_id).steps {
-                    if step.alias().is_some() {
-                        retained_symbols.insert(step.symbol());
-                    }
-                }
-            }
-        }
+        // Include the productions that inlining appends, where an inlined step's alias is copied
+        // onto the symbols that replace it.
+        retained_symbols.extend(
+            self.syntax_grammar
+                .steps
+                .iter()
+                .filter(|step| step.alias().is_some())
+                .map(|step| step.symbol()),
+        );
         retained_symbols
     }
 
