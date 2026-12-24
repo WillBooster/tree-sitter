@@ -2149,8 +2149,9 @@ static bool ts_parser__collect_recovery_actions(TSParser *self, TSStateId state,
 
 // code-gauge-allow functionNcss -- Keep version selection and chain resets together so each retry has one owner.
 // code-gauge-allow functionCognitiveComplexity -- Merging, shifting and retrying all mutate the same stack version indices.
-// With `any_lookahead`, reduces as if any token could follow, and keeps the versions that can shift
-// none; otherwise only the versions that can consume `lookahead_symbol` survive.
+// With `any_lookahead`, reduces as if any token other than the end of input could follow, and
+// keeps every version, including those that can shift no token; otherwise only the versions that
+// can consume `lookahead_symbol` survive.
 static bool ts_parser__do_all_potential_reductions(
   TSParser *self,
   StackVersion starting_version,
