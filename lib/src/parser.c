@@ -89,6 +89,13 @@ static const unsigned MAX_DRY_RUN_STEPS = 512;
 static const uint32_t MAX_END_SCAN_BYTES = 1 << 20;
 #define DRY_RUN_MEMO_SIZE 1024
 static const unsigned DRY_RUN_MEMO_LIMIT = DRY_RUN_MEMO_SIZE * 3 / 4;
+// A version that closes a long nested construct in vain, while another version continues it, would build all its trees at
+// every token. Shorter chains are cheaper to build than to check.
+static const unsigned MIN_REDUCTIONS_BEFORE_DRY_RUN = 16;
+// Bounds that check. An exhausted budget only means that the trees are built.
+static const unsigned MAX_UNWINDING_DRY_RUN_STEPS = 65536;
+// A step takes about a sixteenth of the time of a reduction that builds its tree.
+static const unsigned DRY_RUN_STEPS_PER_OPERATION = 16;
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -185,10 +192,12 @@ typedef struct {
   const StackNode *node;
   uint32_t generation;
   TSStateId state;
+  bool rebinds_names;
 } DryRunState;
 
-// The states that reject a dry run's lookahead. An entry of an earlier generation is an empty slot. No entry is
-// evicted, because evictions depend on the hash of a node's address, and through the step budget the tree would too.
+// The states that reject a dry run's lookahead. An entry of an earlier generation is an empty slot. A full memo starts
+// over instead of evicting single entries, because those depend on the hash of a node's address, and through the step
+// budget the tree would too.
 typedef struct {
   DryRunState entries[DRY_RUN_MEMO_SIZE];
   uint32_t generation;
@@ -231,6 +240,8 @@ struct TSParser {
   uint32_t accept_index;
   bool accept_collected;
   bool accept_from_condense;
+  // Where a version resumed with pending reductions must perform them. UINT32_MAX if there is none.
+  uint32_t pending_reductions_byte;
   unsigned accept_min_error_cost;
   TSParseOptions parse_options;
   TSParseState parse_state;
@@ -2680,11 +2691,16 @@ typedef struct {
   unsigned remaining_steps;
   // Shifting the lookahead on top of this node does not count, because the missing token would only start a construct.
   const StackNode *incomplete_node;
+  // With a token, guarded shifts of it are checked against the names that `version` binds.
+  Subtree guarded_token;
+  StackVersion version;
+  bool rebinds_names;
 } DryRun;
 
 static void ts_dry_run_memo_clear(DryRunMemo *self);
-static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node);
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
+static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node);
 
 static bool ts_parser__insert_missing_token_completing_input(
   TSParser *self,
@@ -2872,7 +2888,7 @@ static bool ts_parser__insert_missing_token(
     if (follower == FollowedByAnyTokenAfterClosing && ts_parser__only_starts_construct(self, token.symbol, &entry)) continue;
 
     if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
-      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
+      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state, false
     )) continue;
 
     // In case the parser is currently outside of any included range, the lexer will
@@ -2970,13 +2986,16 @@ static bool ts_parser__reduce_after_missing_token(
   return false;
 }
 
-// Follows the reductions for the lookahead in the parse table only, as if a token leading to `state` were on top of
-// `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
-// A true one is not: it ignores name-role guards and version limits, and it stands for an exhausted budget.
-static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
+// Follows the reductions for the lookahead in the parse table only, from `node` in its own `state`, or else as if a token
+// leading to `state` were on top of `node`, because building the reduced trees of every candidate token dominated error
+// recovery. A false result is exact. A true one is not: it ignores version limits and name-role guards (except for a
+// guarded token whose binding no reduction can have changed), and it stands for an exhausted budget.
+static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node) {
   if (!run->remaining_steps) return true;
   array_clear(&self->dry_run_steps);
-  bool consumed = ts_parser__dry_run_state(self, run, node, state);
+  bool consumed = from_node
+    ? ts_parser__dry_run_actions(self, run, node, state, true)
+    : ts_parser__dry_run_state(self, run, node, state);
   while (!consumed && self->dry_run_steps.size > 0) {
     DryRunStep step = array_pop(&self->dry_run_steps);
     if (run->remaining_steps-- == 1) {
@@ -3000,16 +3019,18 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
   DryRunMemo *memo = &self->dry_run_memo;
+  if (memo->size == DRY_RUN_MEMO_LIMIT) ts_dry_run_memo_clear(memo);
   uint32_t slot = ((uint32_t)((uintptr_t)node >> 4) ^ state) * 0x9E3779B1u >> 16;
   DryRunState *rejected;
   while ((rejected = &memo->entries[slot++ % DRY_RUN_MEMO_SIZE])->generation == memo->generation) {
-    if (rejected->node == node && rejected->state == state) return false;
+    if (rejected->node == node && rejected->state == state && rejected->rebinds_names == run->rebinds_names) return false;
   }
-  if (memo->size < DRY_RUN_MEMO_LIMIT) {
-    *rejected = (DryRunState) {node, memo->generation, state};
-    memo->size++;
-  }
+  *rejected = (DryRunState) {node, memo->generation, state, run->rebinds_names};
+  memo->size++;
+  return ts_parser__dry_run_actions(self, run, node, state, false);
+}
 
+static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node) {
   TableEntry entry;
   ts_table_cache_entry(self->table_cache, self->language, state, run->lookahead, &entry);
   for (unsigned i = 0; i < entry.action_count; i++) {
@@ -3017,14 +3038,19 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
     switch (packed & TS_PARSE_ACTION_TYPE_MASK) {
       case TSParseActionTypeReduce: {
         ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+        if (run->guarded_token.ptr && name_role_rebinds(self->language, action.symbol)) run->rebinds_names = true;
         if (action.child_count > 0) {
-          array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - 1, action.symbol}));
+          array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - !from_node, action.symbol}));
         }
         break;
       }
       case TSParseActionTypeShift:
-        if (!(packed & TS_PARSE_ACTION_EXTRA) && node != run->incomplete_node) return true;
-        break;
+        if ((packed & TS_PARSE_ACTION_EXTRA) || node == run->incomplete_node) break;
+        if (
+          (packed & TS_PARSE_ACTION_GUARDED_SHIFT) && run->guarded_token.ptr && !run->rebinds_names &&
+          !ts_parser__guard_allows_shift(self, run->version, packed, run->guarded_token)
+        ) break;
+        return true;
       default:
         return true;
     }
@@ -3235,10 +3261,13 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   }
 }
 
+static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead, unsigned *operations);
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
 ) {
+  unsigned reduction_count = 0;
   TSStateId state = wb_ts_stack_state(self->stack, version);
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
   uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
@@ -3407,6 +3436,21 @@ reduced:
     LOG_STACK();
     state = wb_ts_stack_state(self->stack, version);
 
+    // A keyword that does not fit can still be parsed as a word.
+    if (
+      ++reduction_count == MIN_REDUCTIONS_BEFORE_DRY_RUN && lookahead.subtree.ptr && !lookahead.is_keyword
+    ) {
+      unsigned operations = 0;
+      bool in_vain = ts_parser__unwinds_in_vain(self, version, lookahead.subtree, &operations);
+      if (!ts_parser__check_progress(self, &lookahead.subtree, &position, operations)) return false;
+      if (in_vain) {
+        LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
+        lookahead.has_pending_reductions = true;
+        wb_ts_stack_pause(self->stack, version, lookahead);
+        return true;
+      }
+    }
+
     if (!lookahead.subtree.ptr && self->token_cache.token.cache_kind == CachedExtraLookahead) {
       lookahead = ts_parser__get_extra_cached_token(self, version, state, position,
         wb_ts_stack_external_scanner_state_id(self->stack, version), CachedExtraLookahead);
@@ -3415,6 +3459,44 @@ reduced:
       ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(lookahead.subtree), &table_entry);
     }
   }
+}
+
+// Pausing before the reductions differs from pausing after them only if the version is resumed. Outside of an unconfirmed
+// recovery, that requires that every version at least as good as this one fails.
+static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead, unsigned *operations) {
+  if (
+    self->performed_guard_repair || wb_ts_stack_extra_context(self->stack, version) ||
+    wb_ts_stack_unconfirmed_recovery(self->stack, version)
+  ) return false;
+  unsigned cost = wb_ts_stack_error_cost(self->stack, version);
+  uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
+  bool has_rival = false;
+  for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack) && !has_rival; i++) {
+    has_rival = i != version && wb_ts_stack_is_active(self->stack, i) &&
+      wb_ts_stack_state(self->stack, i) != ERROR_STATE &&
+      wb_ts_stack_error_cost(self->stack, i) <= cost &&
+      wb_ts_stack_position(self->stack, i).bytes >= position;
+  }
+  if (!has_rival || position == self->pending_reductions_byte) return false;
+
+  uint64_t max_steps = MAX_UNWINDING_DRY_RUN_STEPS;
+  if (self->max_operations) {
+    uint64_t remaining_operations = self->max_operations - self->total_operation_count;
+    if (remaining_operations < max_steps / DRY_RUN_STEPS_PER_OPERATION) {
+      max_steps = remaining_operations * DRY_RUN_STEPS_PER_OPERATION;
+    }
+  }
+  DryRun run = {
+    .lookahead = ts_subtree_symbol(lookahead),
+    .remaining_steps = (unsigned)max_steps,
+    .guarded_token = self->tree_pool.role_store ? lookahead : NULL_SUBTREE,
+    .version = version,
+  };
+  ts_dry_run_memo_clear(&self->dry_run_memo);
+  const StackNode *node = wb_ts_stack_head_node(self->stack, version);
+  bool consumed = ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node), true);
+  *operations = ((unsigned)max_steps - run.remaining_steps) / DRY_RUN_STEPS_PER_OPERATION;
+  return !consumed;
 }
 
 static bool ts_parser__compact_binding_versions(TSParser *self) {
@@ -3591,6 +3673,11 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
           wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
           wb_ts_stack_halt(self->stack, i);
         }
+      } else if (lookahead.has_pending_reductions) {
+        // Error handling limits its reductions, so recovery could miss the outer states. Advance the version again, to
+        // pause it after all reductions.
+        self->pending_reductions_byte = wb_ts_stack_position(self->stack, i).bytes;
+        wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
       } else {
         ts_parser__handle_error(self, i, lookahead);
       }
@@ -3987,6 +4074,7 @@ TSTree *wb_ts_parser_parse(
   TSTree *result = NULL;
   self->total_operation_count = 0;
   self->reduction_debt = 0;
+  self->pending_reductions_byte = UINT32_MAX;
   self->exceeded_max_operations = false;
   self->lexer.advance_count = 0;
   self->lexer.has_operation_limit = self->max_operations != 0;
