@@ -9501,6 +9501,19 @@ fn test_utf8_unicode_fast_path_across_chunks_and_line_separators() {
 }
 
 #[test]
+fn test_repairs_in_nested_expressions_take_linear_time() {
+    for (language, unit) in [
+        ("javascript", "-;\n"),
+        ("typescript/typescript", ";\n\n-"),
+        ("java", "<;-"),
+        ("c", "){*;"),
+        ("ruby", ")(a -"),
+    ] {
+        assert_recovery_is_linear(language, unit, 200);
+    }
+}
+
+#[test]
 fn test_repeated_errors_in_nested_constructs_take_linear_time() {
     for (language, unit) in [("go", "func f() "), ("python", "max_length=100)")] {
         assert_recovery_is_linear(language, unit, 450);
