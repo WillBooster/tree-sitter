@@ -71,7 +71,6 @@ interface WasmModule {
   _ts_language_supertypes_wasm(_0: number): void;
   _ts_language_subtypes_wasm(_0: number, _1: number): void;
   _ts_tree_root_node_wasm(_0: number): void;
-  _ts_tree_root_node_with_offset_wasm(_0: number): void;
   _ts_tree_included_ranges_wasm(_0: number): void;
   _ts_tree_cursor_new_wasm(_0: number): number;
   _ts_tree_cursor_copy_wasm(_0: number): number;

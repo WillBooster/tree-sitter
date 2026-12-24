@@ -216,15 +216,6 @@ unsafe extern "C" {
     pub fn ts_tree_root_node(self_: *const TSTree) -> TSNode;
 }
 unsafe extern "C" {
-    #[doc = " Get the root node of the syntax tree, but with its position\n shifted forward by the given offset."]
-    #[link_name = "wb_ts_tree_root_node_with_offset"]
-    pub fn ts_tree_root_node_with_offset(
-        self_: *const TSTree,
-        offset_bytes: u32,
-        offset_extent: TSPoint,
-    ) -> TSNode;
-}
-unsafe extern "C" {
     #[doc = " Get the language that was used to parse the syntax tree.\n\n When Tree-sitter is compiled to WebAssembly, this returns the original\n language if the tree is being accessed from the same WebAssembly instance\n that created it. Otherwise, this returns a copy of the language that can be\n used to inspect the tree but cannot be assigned to a parser."]
     #[link_name = "wb_ts_tree_language"]
     pub fn ts_tree_language(self_: *const TSTree) -> *const TSLanguage;
