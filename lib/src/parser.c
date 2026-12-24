@@ -2172,6 +2172,7 @@ static bool ts_parser__process_candidate_recovery_actions(
   return has_shift_action;
 }
 
+static bool ts_parser__merge_into_reduced_version(TSParser *self, StackVersion first, StackVersion version);
 static bool ts_parser__collect_recovery_actions(TSParser *self, TSStateId state, TSSymbol lookahead_symbol, bool any_lookahead);
 
 // code-gauge-allow functionNcss -- Keep version selection and chain resets together so each retry has one owner.
@@ -2180,8 +2181,6 @@ static bool ts_parser__collect_recovery_actions(TSParser *self, TSStateId state,
 // keeps every version, including those that can shift no token; otherwise only the versions that
 // can consume `lookahead_symbol` survive. `reduction_limit` bounds the reductions in a row on one
 // version and, with `any_lookahead`, also their total number.
-static bool ts_parser__merge_into_reduced_version(TSParser *self, StackVersion first, StackVersion version);
-
 static bool ts_parser__do_all_potential_reductions(
   TSParser *self,
   StackVersion starting_version,
@@ -2637,8 +2636,9 @@ static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *nod
 static bool ts_parser__has_opening_token(TSParser *self, const StackNode *node, uint32_t child_count);
 static bool ts_parser__state_reduces(TSParser *self, TSStateId state, ReduceAction expected);
 static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first);
-static bool ts_parser__reaches_end(TSParser *self, StackVersion first);
+static bool ts_parser__reaches_end(TSParser *self, StackVersion first, bool can_insert_token);
 static bool ts_parser__follow_empty_tokens(TSParser *self, StackVersion version);
+static bool ts_parser__shift_empty_token(TSParser *self, StackVersion version, bool *reaches_end);
 static void ts_parser__insert_in_readings(TSParser *self, StackVersion first, uint32_t count, MissingTokenRole role);
 static bool ts_parser__closer_can_follow(TSParser *self, StackVersion first, TSStateId previous_state);
 static void ts_parser__remove_equivalent_readings(TSParser *self, StackVersion first, StackVersion candidate);
@@ -3001,8 +3001,9 @@ static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first)
   uint32_t outer_reserved_version_count = self->reserved_version_count;
   bool completes_input = false;
   for (unsigned inserted_count = 0;; inserted_count++) {
-    completes_input = ts_parser__reaches_end(self, first);
-    if (completes_input || inserted_count == MAX_CLOSED_CONSTRUCT_COUNT) break;
+    bool can_insert_token = inserted_count < MAX_CLOSED_CONSTRUCT_COUNT;
+    completes_input = ts_parser__reaches_end(self, first, can_insert_token);
+    if (completes_input || !can_insert_token) break;
     uint32_t count = wb_ts_stack_version_count(self->stack);
     ts_parser__insert_in_readings(self, first, count, MissingTokenCloser);
     ts_parser__insert_in_readings(self, first, count, MissingTokenTerminator);
@@ -3015,7 +3016,7 @@ static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first)
 }
 
 // Keeps only the versions that complete the input if there are any.
-static bool ts_parser__reaches_end(TSParser *self, StackVersion first) {
+static bool ts_parser__reaches_end(TSParser *self, StackVersion first, bool can_insert_token) {
   uint32_t count = wb_ts_stack_version_count(self->stack);
   bool reaches_end = false;
   for (StackVersion v = first; v < count && !reaches_end; v++) {
@@ -3024,7 +3025,7 @@ static bool ts_parser__reaches_end(TSParser *self, StackVersion first) {
     if (reaches_end) count = start;
   }
   uint32_t end = wb_ts_stack_version_count(self->stack);
-  for (StackVersion v = first; v < end && !reaches_end; v++) {
+  for (StackVersion v = first; can_insert_token && v < end && !reaches_end; v++) {
     self->reserved_version_count = count = wb_ts_stack_version_count(self->stack);
     reaches_end = ts_parser__insert_missing_token(
       self, v, ts_builtin_sym_end, wb_ts_stack_position(self->stack, v), true, false, MissingTokenBeforeLookahead
@@ -3040,35 +3041,46 @@ static bool ts_parser__follow_empty_tokens(TSParser *self, StackVersion version)
   uint32_t count = wb_ts_stack_version_count(self->stack);
   self->reserved_version_count = count;
   StackVersion copy = wb_ts_stack_copy_version(self->stack, version);
-  bool did_shift = false;
-  for (unsigned i = 0; i < MAX_CLOSED_CONSTRUCT_COUNT; i++) {
-    StackVersion attempt = wb_ts_stack_copy_version(self->stack, copy);
-    LookaheadToken token = ts_parser__lex(self, attempt, wb_ts_stack_state(self->stack, attempt));
-    if (!token.subtree.ptr) break;
-    TSSymbol symbol = ts_subtree_symbol(token.subtree);
-    bool is_end = symbol == ts_builtin_sym_end;
-    bool can_shift = (is_end || ts_subtree_size(token.subtree).bytes == 0) &&
-      ts_parser__do_all_potential_reductions(self, attempt, symbol, false, MAX_CHAINED_REDUCTION_COUNT);
-    TSStateId state = can_shift ? wb_ts_stack_state(self->stack, attempt) : 0;
-    TSStateId next_state = can_shift && !is_end
-      ? ts_table_cache_next_state(self->table_cache, self->language, state, symbol)
-      : 0;
-    if (!next_state || next_state == state) {
-      wb_ts_subtree_release(&self->tree_pool, token.subtree);
-      if (!can_shift || !is_end) break;
-      wb_ts_stack_remove_version(self->stack, copy);
-      return true;
-    }
-    wb_ts_stack_push(self->stack, attempt, token.subtree, next_state);
+  unsigned shifted_count = 0;
+  bool reaches_end = false;
+  while (shifted_count < MAX_CLOSED_CONSTRUCT_COUNT && ts_parser__shift_empty_token(self, copy, &reaches_end)) {
+    if (reaches_end) return true;
+    shifted_count++;
+  }
+  if (shifted_count > 0) {
+    ts_parser__do_all_potential_reductions(self, copy, 0, true, MAX_CHAINED_REDUCTION_COUNT);
+  } else {
     wb_ts_stack_remove_version(self->stack, copy);
-    while (wb_ts_stack_version_count(self->stack) > copy + 1) wb_ts_stack_remove_version(self->stack, copy + 1);
-    did_shift = true;
   }
-  while (wb_ts_stack_version_count(self->stack) > copy + did_shift) {
-    wb_ts_stack_remove_version(self->stack, copy + did_shift);
-  }
-  if (did_shift) ts_parser__do_all_potential_reductions(self, copy, 0, true, MAX_CHAINED_REDUCTION_COUNT);
   return false;
+}
+
+// Replaces the version, which must be the last one, by the result of reducing it for its next token and shifting the token
+// if that is empty. Leaves the version unchanged if it can do neither.
+static bool ts_parser__shift_empty_token(TSParser *self, StackVersion version, bool *reaches_end) {
+  StackVersion attempt = wb_ts_stack_copy_version(self->stack, version);
+  Subtree token = ts_parser__lex(self, attempt, wb_ts_stack_state(self->stack, attempt)).subtree;
+  bool is_end = token.ptr && ts_subtree_is_eof(token);
+  bool did_shift = token.ptr && (is_end || ts_subtree_size(token).bytes == 0) && ts_parser__do_all_potential_reductions(
+    self, attempt, ts_subtree_symbol(token), false, MAX_CHAINED_REDUCTION_COUNT
+  );
+  if (did_shift && !is_end) {
+    TSStateId state = wb_ts_stack_state(self->stack, attempt);
+    TSStateId next_state = ts_table_cache_next_state(self->table_cache, self->language, state, ts_subtree_symbol(token));
+    did_shift = next_state && next_state != state;
+    if (did_shift) {
+      wb_ts_subtree_retain(token);
+      wb_ts_stack_push(self->stack, attempt, token, next_state);
+    }
+  }
+  if (token.ptr) wb_ts_subtree_release(&self->tree_pool, token);
+  *reaches_end = did_shift && is_end;
+  if (did_shift) wb_ts_stack_remove_version(self->stack, version);
+  uint32_t kept_count = version + 1;
+  while (!*reaches_end && wb_ts_stack_version_count(self->stack) > kept_count) {
+    wb_ts_stack_remove_version(self->stack, kept_count);
+  }
+  return did_shift;
 }
 
 static void ts_parser__insert_in_readings(
