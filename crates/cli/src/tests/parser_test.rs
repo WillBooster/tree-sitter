@@ -14,7 +14,6 @@ use tree_sitter::{
     MIN_COMPATIBLE_LANGUAGE_VERSION, ParseOptions, ParseState, Parser, Point, Range, Tree,
 };
 use tree_sitter_generate::load_grammar_file;
-use tree_sitter_proc_macro::retry;
 
 use super::helpers::{
     allocations,
@@ -5065,12 +5064,10 @@ fn test_parsing_with_a_timeout() {
 }
 
 #[test]
-#[retry(10)]
-fn test_parsing_with_a_timeout_and_a_reset() {
+fn test_canceled_parse_resumes_until_reset() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("json")).unwrap();
 
-    let start_time = time::Instant::now();
     let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
     let tree = parser.parse_with_options(
         &mut |offset, _| {
@@ -5080,13 +5077,7 @@ fn test_parsing_with_a_timeout_and_a_reset() {
                 &code.as_bytes()[offset..]
             }
         },
-        Some(ParseOptions::new().progress_callback(&mut |_| {
-            if start_time.elapsed().as_micros() > 5 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })),
+        Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
     );
     assert!(tree.is_none());
 
@@ -5103,7 +5094,6 @@ fn test_parsing_with_a_timeout_and_a_reset() {
         "string"
     );
 
-    let start_time = time::Instant::now();
     let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
     let tree = parser.parse_with_options(
         &mut |offset, _| {
@@ -5113,13 +5103,7 @@ fn test_parsing_with_a_timeout_and_a_reset() {
                 &code.as_bytes()[offset..]
             }
         },
-        Some(ParseOptions::new().progress_callback(&mut |_| {
-            if start_time.elapsed().as_micros() > 5 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })),
+        Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
     );
     assert!(tree.is_none());
 
@@ -5139,14 +5123,12 @@ fn test_parsing_with_a_timeout_and_a_reset() {
 }
 
 #[test]
-#[retry(10)]
-fn test_parsing_with_a_timeout_and_implicit_reset() {
+fn test_changing_language_resets_canceled_parse() {
     allocations::record(|| {
         let mut parser = Parser::new();
         parser.set_language(&get_language("javascript")).unwrap();
 
         let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-        let start_time = time::Instant::now();
         let tree = parser.parse_with_options(
             &mut |offset, _| {
                 if offset >= code.len() {
@@ -5155,13 +5137,7 @@ fn test_parsing_with_a_timeout_and_implicit_reset() {
                     &code.as_bytes()[offset..]
                 }
             },
-            Some(ParseOptions::new().progress_callback(&mut |_| {
-                if start_time.elapsed().as_micros() > 5 {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            })),
+            Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
         );
         assert!(tree.is_none());
 
@@ -5182,14 +5158,12 @@ fn test_parsing_with_a_timeout_and_implicit_reset() {
 }
 
 #[test]
-#[retry(10)]
-fn test_parsing_with_timeout_and_no_completion() {
+fn test_dropping_parser_with_canceled_parse() {
     allocations::record(|| {
         let mut parser = Parser::new();
         parser.set_language(&get_language("javascript")).unwrap();
 
         let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-        let start_time = time::Instant::now();
         let tree = parser.parse_with_options(
             &mut |offset, _| {
                 if offset >= code.len() {
@@ -5198,13 +5172,7 @@ fn test_parsing_with_timeout_and_no_completion() {
                     &code.as_bytes()[offset..]
                 }
             },
-            Some(ParseOptions::new().progress_callback(&mut |_| {
-                if start_time.elapsed().as_micros() > 5 {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            })),
+            Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
         );
         assert!(tree.is_none());
 

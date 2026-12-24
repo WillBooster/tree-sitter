@@ -8,35 +8,6 @@ use syn::{
 };
 
 #[proc_macro_attribute]
-pub fn retry(args: TokenStream, input: TokenStream) -> TokenStream {
-    let count = parse_macro_input!(args as LitInt);
-    let input = parse_macro_input!(input as ItemFn);
-    let attrs = &input.attrs;
-    let name = &input.sig.ident;
-
-    TokenStream::from(quote! {
-        #(#attrs),*
-        fn #name() {
-            #input
-
-            for i in 0..=#count {
-                let result = std::panic::catch_unwind(|| {
-                    #name();
-                });
-
-                if result.is_ok() {
-                    return;
-                }
-
-                if i == #count {
-                    std::panic::resume_unwind(result.unwrap_err());
-                }
-            }
-        }
-    })
-}
-
-#[proc_macro_attribute]
 pub fn test_with_seed(args: TokenStream, input: TokenStream) -> TokenStream {
     struct Args {
         retry: LitInt,
