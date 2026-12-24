@@ -114,6 +114,7 @@ pub(super) fn minimize_parse_table(
         keyword_constraints,
         simple_aliases,
         str_pool,
+        end_conflicts_with_nul: lexical_grammar.has_standalone_nul_token(),
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -926,6 +927,10 @@ struct Minimizer<'a> {
     keyword_constraints: &'a KeywordMergeConstraints<'a>,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
+    /// Whether `End` can conflict with a token. Only a token starting with exactly `'\0'` can be
+    /// lexed at the end of input, and only in a lex state without `End` (see
+    /// `add_standalone_nul_eof`), so without such a token `End` joins any state.
+    end_conflicts_with_nul: bool,
 }
 
 impl Minimizer<'_> {
@@ -1447,6 +1452,7 @@ impl Minimizer<'_> {
                 return (!self.syntax_grammar.external_tokens[symbol.index as usize].is_mergeable)
                     .then_some(Conflict::ExternalToken);
             }
+            SymbolType::End if !self.end_conflicts_with_nul => return None,
             SymbolType::End => (0, false),
             SymbolType::Terminal => (symbol.index as usize, true),
             SymbolType::NonTerminal => unreachable!(),
