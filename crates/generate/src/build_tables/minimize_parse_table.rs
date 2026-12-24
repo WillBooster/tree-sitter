@@ -114,6 +114,11 @@ pub(super) fn minimize_parse_table(
         keyword_constraints,
         simple_aliases,
         str_pool,
+        end_sensitive_tokens: {
+            let mut tokens = lexical_grammar.tokens_matching_empty();
+            tokens.insert_all_terminals(&lexical_grammar.tokens_starting_with_nul());
+            tokens
+        },
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -911,6 +916,7 @@ enum Conflict {
     SplitSuccessors(ParseStateId, ParseStateId),
     UnequalActions,
     EndOfNonTerminalExtra,
+    EndSensitiveToken,
     ExternalToken,
     InternalExternalToken,
     KeywordLexMode,
@@ -926,6 +932,11 @@ struct Minimizer<'a> {
     keyword_constraints: &'a KeywordMergeConstraints<'a>,
     simple_aliases: &'a AliasMap,
     str_pool: &'a StrPool,
+    /// The tokens that lex differently at the end of input once `End` shares their state: a token
+    /// that can match the empty string completes there instead of `End`, and one starting with
+    /// exactly `'\0'` matches the end of input only in a lex state without `End` (see
+    /// `add_standalone_nul_eof`). `End` conflicts with these and with no other token.
+    end_sensitive_tokens: TokenSet,
 }
 
 impl Minimizer<'_> {
@@ -1438,7 +1449,7 @@ impl Minimizer<'_> {
         if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
             return Some(Conflict::EndOfNonTerminalExtra);
         }
-        let (new_token_index, new_token_is_terminal) = match symbol.kind {
+        let new_token_index = match symbol.kind {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
             // Do not add external tokens, as they could conflict lexically with
             // any of the state's existing lookahead tokens, unless the grammar declares
@@ -1447,17 +1458,27 @@ impl Minimizer<'_> {
                 return (!self.syntax_grammar.external_tokens[symbol.index as usize].is_mergeable)
                     .then_some(Conflict::ExternalToken);
             }
-            SymbolType::End => (0, false),
-            SymbolType::Terminal => (symbol.index as usize, true),
+            SymbolType::End => {
+                return right_state
+                    .terminal_entries
+                    .keys()
+                    .any(|&token| self.end_sensitive_tokens.contains(token))
+                    .then_some(Conflict::EndSensitiveToken);
+            }
+            SymbolType::Terminal => {
+                if self.end_sensitive_tokens.contains(symbol)
+                    && right_state.terminal_entries.contains_key(Symbol::end())
+                {
+                    return Some(Conflict::EndSensitiveToken);
+                }
+                symbol.index as usize
+            }
             SymbolType::NonTerminal => unreachable!(),
         };
 
         // Do not add tokens which are both internal and external. Their validity could
-        // influence the behavior of the external scanner. `bits.internal_external` is
-        // indexed by terminal index only.
-        if new_token_is_terminal
-            && bits.internal_external[new_token_index / 64] & (1 << (new_token_index % 64)) != 0
-        {
+        // influence the behavior of the external scanner.
+        if bits.internal_external[new_token_index / 64] & (1 << (new_token_index % 64)) != 0 {
             return Some(Conflict::InternalExternalToken);
         }
 
@@ -1484,9 +1505,8 @@ impl Minimizer<'_> {
         // An excluded raw token stays in every merged member because it cannot be
         // imported. Keep the ordinary implicit-word conflicts in those states.
         // The fallback covers the other states' punctuation.
-        let implicit_word = bits.check_implicit_word_conflicts[right_state.id as usize]
-            && new_token_is_terminal
-            && word.is_some();
+        let implicit_word =
+            bits.check_implicit_word_conflicts[right_state.id as usize] && word.is_some();
         let word_mask = if implicit_word { u64::MAX } else { 0 };
         for (w, ((&candidate, &mode_conflict), &present)) in row
             .iter()
@@ -1508,8 +1528,7 @@ impl Minimizer<'_> {
                         .keyword_constraints
                         .always_substituted
                         .contains(existing))
-                    || (new_token_is_terminal
-                        && word == Some(existing)
+                    || (word == Some(existing)
                         && self.keyword_constraints.always_substituted.contains(symbol)
                         && self
                             .parse_table
@@ -1556,6 +1575,10 @@ impl Minimizer<'_> {
             Conflict::EndOfNonTerminalExtra => {
                 debug!("split states {id1} {id2} - end of non-terminal extra");
             }
+            Conflict::EndSensitiveToken => debug!(
+                "split states {id1} {id2} - {} and a token that lexes differently at <EOF>",
+                self.symbol_name(token.symbol(self.indexer))
+            ),
             Conflict::ExternalToken => debug!(
                 "split states {id1} {id2} - external token {}",
                 self.symbol_name(token.symbol(self.indexer)),
