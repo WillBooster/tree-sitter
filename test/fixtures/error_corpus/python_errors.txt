@@ -146,3 +146,27 @@ a = [x for x in y
         (identifier)
         (for_in_clause (identifier) (identifier))
         (MISSING "]")))))
+
+===========================================
+Unclosed call in nested blocks before a trailing newline
+===========================================
+
+class A:
+    def f(self):
+        return g(a
+
+
+---
+
+(module
+  (class_definition
+    (identifier)
+    (block
+      (function_definition
+        (identifier)
+        (parameters (identifier))
+        (block
+          (return_statement
+            (call
+              (identifier)
+              (argument_list (identifier) (MISSING ")")))))))))
