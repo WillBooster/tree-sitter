@@ -1032,6 +1032,25 @@ uint32_t wb_ts_stack_node_hash(const StackNode *node) {
   return node->position.bytes ^ node->state;
 }
 
+static bool stack_node__was_in_state_after_error(
+  const StackNode *node, TSStateId state, bool after_error, unsigned *remaining_visits
+) {
+  if (after_error && node->state == state) return true;
+  const StackLink *links = stack_node_links_const(node);
+  for (unsigned i = 0, n = stack_node_link_count(node); i < n && *remaining_visits; i++) {
+    StackLink link = links[i];
+    if (link.node->position.bytes != node->position.bytes) continue;
+    (*remaining_visits)--;
+    bool crossed_error = after_error || (link.subtree.ptr && ts_subtree_error_cost(link.subtree) > 0);
+    if (stack_node__was_in_state_after_error(link.node, state, crossed_error, remaining_visits)) return true;
+  }
+  return false;
+}
+
+bool wb_ts_stack_was_in_state_at_position(const Stack *self, StackVersion version, TSStateId state, unsigned max_visits) {
+  return stack_node__was_in_state_after_error(array_get(&self->heads, version)->node, state, false, &max_visits);
+}
+
 const StackNode *wb_ts_stack_node_predecessor(const StackNode *node, unsigned index, bool *is_extra) {
   if (index >= stack_node_link_count(node)) return NULL;
   const StackLink *link = &stack_node_links_const(node)[index];
