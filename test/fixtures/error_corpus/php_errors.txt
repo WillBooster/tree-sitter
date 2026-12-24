@@ -1,0 +1,16 @@
+=============================================
+Unclosed function after a word at end of input
+=============================================
+
+<?php function f() { g
+
+---
+
+(program
+  (php_tag)
+  (function_definition
+    (name)
+    (formal_parameters)
+    (compound_statement
+      (expression_statement (name) (MISSING ";"))
+      (MISSING "}"))))

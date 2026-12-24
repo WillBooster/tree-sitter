@@ -2988,7 +2988,9 @@ static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, 
     if (!node || !subtree.ptr || step == MAX_OPENING_TOKEN_DISTANCE) return false;
     if (!ts_subtree_extra(subtree)) child_count--;
   }
-  return ts_subtree_symbol(subtree) < self->language->token_count;
+  // A visible named token, such as an identifier, is content: `name :` is a label in PHP, not a bracketed construct.
+  bool is_content = ts_subtree_visible(subtree) && ts_subtree_named(subtree);
+  return ts_subtree_symbol(subtree) < self->language->token_count && !is_content;
 }
 
 static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {
