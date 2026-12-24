@@ -1,0 +1,9 @@
+==================
+Ambiguous items in an ambiguous context
+==================
+
+p; x x x x x x z
+
+---
+
+(program (context_a) (item) (item))

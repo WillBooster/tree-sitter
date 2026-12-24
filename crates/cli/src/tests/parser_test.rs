@@ -3507,6 +3507,22 @@ fn test_closing_blocks_before_trailing_whitespace_stays_linear() {
 }
 
 #[test]
+fn test_merging_versions_with_many_ambiguities_stays_linear() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("ambiguous_stack_merge"))
+        .unwrap();
+    let mut parse = |item_count: usize| {
+        let source = format!("p;{}z", " x x x".repeat(item_count));
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            assert!(!parser.parse(&source).unwrap().root_node().has_error());
+        })
+    };
+    let (short, long) = (parse(8), parse(16));
+    assert!(long < short * 8, "short={short:?}, long={long:?}");
+}
+
+#[test]
 fn test_recovery_before_malformed_nonterminal_extra() {
     let mut parser = Parser::new();
     parser
