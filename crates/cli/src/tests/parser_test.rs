@@ -9507,6 +9507,23 @@ fn test_repeated_errors_in_nested_constructs_take_linear_time() {
     }
 }
 
+#[test]
+fn test_repair_of_long_construct_after_earlier_error() {
+    let table_start = "int ) ;\nint v = 1;\n";
+    let source = format!(
+        "{table_start}int t[] = {{(0{}}};\nint z = 1;\n",
+        ",0".repeat(300)
+    );
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("c")).unwrap();
+    let tree = parser.parse(&source).unwrap();
+    let table = tree
+        .root_node()
+        .named_descendant_for_byte_range(table_start.len(), source.rfind("\nint z").unwrap())
+        .unwrap();
+    assert_eq!(table.kind(), "declaration");
+}
+
 fn assert_recovery_is_linear(language: &str, unit: &str, count: usize) {
     let mut parser = Parser::new();
     parser.set_language(&get_language(language)).unwrap();

@@ -2610,7 +2610,12 @@ typedef struct {
 static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadIterator *iter, uint32_t *cursor);
 static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter);
 
-static unsigned ts_parser__repeated_reduction_limit(TSParser *self, StackVersion version, unsigned window);
+static unsigned ts_parser__repeated_reduction_limit(
+  TSParser *self,
+  StackVersion version,
+  unsigned progress,
+  unsigned window
+);
 
 static bool ts_parser__insert_missing_token(
   TSParser *self,
@@ -2665,8 +2670,11 @@ static void ts_parser__handle_error(
   // Perform any reductions that can happen in this state, regardless of the lookahead. After
   // skipping one or more invalid tokens, the parser might find a token that would have allowed
   // a reduction to take place.
+  // Pausing at the error resets the node count of the version, so the token carries the count from before.
+  unsigned progress = lookahead.node_count_since_error + wb_ts_stack_node_count_since_error(self->stack, version);
   ts_parser__do_all_potential_reductions(
-    self, version, 0, true, ts_parser__repeated_reduction_limit(self, version, MAX_REPEATED_REDUCTION_COUNT)
+    self, version, 0, true,
+    ts_parser__repeated_reduction_limit(self, version, progress, MAX_REPEATED_REDUCTION_COUNT)
   );
   uint32_t version_count = wb_ts_stack_version_count(self->stack);
   Length position = wb_ts_stack_position(self->stack, version);
@@ -2802,7 +2810,9 @@ static bool ts_parser__insert_missing_token(
     if (ts_parser__do_all_potential_reductions(
       self, version_with_missing_tree,
       ts_subtree_symbol(lookahead), any_lookahead,
-      ts_parser__repeated_reduction_limit(self, version, MAX_SUMMARY_DEPTH)
+      ts_parser__repeated_reduction_limit(
+        self, version, wb_ts_stack_node_count_since_error(self->stack, version), MAX_SUMMARY_DEPTH
+      )
     )) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
@@ -2876,11 +2886,15 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
   return false;
 }
 
-static unsigned ts_parser__repeated_reduction_limit(TSParser *self, StackVersion version, unsigned window) {
+static unsigned ts_parser__repeated_reduction_limit(
+  TSParser *self,
+  StackVersion version,
+  unsigned progress,
+  unsigned window
+) {
   // Every error can unwind the same nested prefix. Keep the full search for the first error, then
   // limit it to recent progress plus the window, so that the total stays linear in the input.
   if (!wb_ts_stack_error_cost(self->stack, version)) return MAX_CHAINED_REDUCTION_COUNT;
-  unsigned progress = wb_ts_stack_node_count_since_error(self->stack, version);
   if (progress >= MAX_CHAINED_REDUCTION_COUNT - window) return MAX_CHAINED_REDUCTION_COUNT;
   return window + progress;
 }
