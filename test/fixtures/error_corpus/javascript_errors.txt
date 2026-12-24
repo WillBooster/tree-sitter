@@ -342,3 +342,31 @@ const f = () => { return h;
       (arrow_function
         (formal_parameters)
         (statement_block (return_statement (identifier)) (MISSING "}"))))))
+
+=============================================
+Unclosed call with nested arrow functions at end of input
+=============================================
+
+f(a => b => c => d => e => f => g
+
+---
+
+(program
+  (expression_statement
+    (call_expression
+      (identifier)
+      (arguments
+        (arrow_function
+          (identifier)
+          (arrow_function
+            (identifier)
+            (arrow_function
+              (identifier)
+              (arrow_function
+                (identifier)
+                (arrow_function
+                  (identifier)
+                  (arrow_function
+                    (identifier)
+                    (identifier)))))))
+        (MISSING ")")))))
