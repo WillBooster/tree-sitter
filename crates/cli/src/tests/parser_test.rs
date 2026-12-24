@@ -5195,6 +5195,33 @@ fn test_parsing_cancellation_limits_acceptance_allocation() {
 }
 
 #[test]
+fn test_resumed_parse_recovers_like_an_uninterrupted_one() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("javascript")).unwrap();
+    // The progress callback runs after a fixed number of operations, so the number of statements shifts the cancellations.
+    for statement_count in 0..100 {
+        let source = format!(
+            "{}class A {{\n  b() {{\n    c(1",
+            "a;\n".repeat(statement_count)
+        );
+        let expected = parser.parse(&source).unwrap().root_node().to_sexp();
+        let mut read = |offset, _| source.as_bytes().get(offset..).unwrap_or_default();
+        let resumed = (0..source.len() * 100).find_map(|_| {
+            let mut cancel = |_: &ParseState| ControlFlow::Break(());
+            parser.parse_with_options(
+                &mut read,
+                Some(ParseOptions::new().progress_callback(&mut cancel)),
+            )
+        });
+        assert_eq!(
+            resumed.unwrap().root_node().to_sexp(),
+            expected,
+            "{statement_count} statements"
+        );
+    }
+}
+
+#[test]
 fn test_parsing_cancellation_resumes_acceptance() {
     let language = get_language("typescript/typescript");
     let source = format!("{}]", "a<b<".repeat(1000));

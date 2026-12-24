@@ -4074,7 +4074,6 @@ TSTree *wb_ts_parser_parse(
   TSTree *result = NULL;
   self->total_operation_count = 0;
   self->reduction_debt = 0;
-  self->pending_reductions_byte = UINT32_MAX;
   self->exceeded_max_operations = false;
   self->lexer.advance_count = 0;
   self->lexer.has_operation_limit = self->max_operations != 0;
@@ -4094,14 +4093,15 @@ TSTree *wb_ts_parser_parse(
 
   wb_ts_lexer_set_input(&self->lexer, input);
   self->extra_eof.valid = false;
-  self->end_scan_bytes = 0;
-  self->missing_token_byte = UINT32_MAX;
   self->operation_count = 0;
 
   if (ts_parser_has_outstanding_parse(self)) {
     LOG("resume_parsing");
     if (self->canceled_balancing) goto balance;
   } else {
+    self->pending_reductions_byte = UINT32_MAX;
+    self->end_scan_bytes = 0;
+    self->missing_token_byte = UINT32_MAX;
     ts_parser__external_scanner_create(self);
     if (self->has_scanner_error) goto exit;
     LOG("new_parse");
