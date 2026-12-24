@@ -9242,6 +9242,8 @@ fn test_low_precedence_word_keywords_ignore_initial_character_class() {
 
 #[test]
 fn test_external_scanner_state_interning_and_reset_scaling() {
+    use std::fmt::Write as _;
+
     let language = get_language("bash");
     let measure_small_heredocs = |parser: &mut Parser| {
         fastest_thread_time_per_run(Duration::from_millis(100), || {
@@ -9261,9 +9263,10 @@ fn test_external_scanner_state_interning_and_reset_scaling() {
     let mut warm_parser = Parser::new();
     warm_parser.set_language(&language).unwrap();
     let mut measure_distinct_heredocs = |count: usize| {
-        let source = (0..count)
-            .map(|index| format!("cat <<EOF_{index}\nhello\nEOF_{index}\n"))
-            .collect::<String>();
+        let mut source = String::new();
+        for index in 0..count {
+            writeln!(source, "cat <<EOF_{index}\nhello\nEOF_{index}").unwrap();
+        }
         fastest_thread_time_per_run(Duration::from_millis(200), || {
             assert!(!warm_parser.parse(&source).unwrap().root_node().has_error());
         })
