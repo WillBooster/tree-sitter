@@ -73,6 +73,16 @@ static const unsigned MAX_CLOSING_TOKEN_COUNT = 64;
 static const unsigned MAX_CLOSED_READING_COUNT = 16;
 // Bounds the comments skipped to find the opening token of a construct.
 static const unsigned MAX_OPENING_TOKEN_DISTANCE = 256;
+// Bounds the error-containing versions created during one pass over the stack that advance in the same pass while a
+// version at least as good is already ahead of them. A chain of nested expressions with an ambiguous repair at each
+// level creates one per level, which made recovery take time cubic in the depth. On the example corpora of the
+// WillBooster grammars, 64 turned a Kotlin file into one ERROR node.
+static const unsigned MAX_FORKS_PER_PASS = 128;
+// Bounds the reductions of a pass in the same way, because each version can reduce the whole nested expression. The next
+// passes pay off what exceeds this allowance. Smaller ones gave some Kotlin files larger ERROR nodes.
+static const unsigned MAX_REDUCTIONS_PER_PASS = 2048;
+// Merging fewer forks before condensation compares their error costs gave some C++ repairs an additional ERROR node.
+static const unsigned MAX_UNMERGED_FORKS_PER_PASS = 16;
 // Bounds the reductions that each error after the first performs beyond the nodes added since the previous error.
 // Without it, every error inside a deeply nested construct rebuilds the whole construct. Recovery looks only
 // MAX_SUMMARY_DEPTH entries deep, but ambiguous constructs take many reductions per entry: on the C++ example corpus, a
@@ -230,6 +240,7 @@ struct TSParser {
   // Versions below this index are kept aside while the input is completed. Reductions neither merge into them nor count
   // them towards the version limit.
   uint32_t reserved_version_count;
+  uint32_t reduction_debt;
   TableCache table_cache;
   NameRolesWorkspace *name_roles;
 };
@@ -1892,6 +1903,7 @@ typedef struct {
 
 static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion version, ReduceAction action,
                                       ReductionContext context, const NameRoleConflict *ranking) {
+  self->reduction_debt++;
   uint32_t initial_version_count = wb_ts_stack_version_count(self->stack);
   NameRoleGuard guard;
   bool rejected_name = context == ReductionRejectedExtraName;
@@ -2791,6 +2803,7 @@ static bool ts_parser__is_at_end(TSParser *self, Subtree lookahead, Length posit
 // if that is impossible, because partial repairs made about as many trees worse as better.
 static bool ts_parser__complete_input(TSParser *self, StackVersion version, Completion *completion) {
   uint32_t count = wb_ts_stack_version_count(self->stack);
+  uint32_t reduction_debt = self->reduction_debt;
   bool completes_input = ts_parser__insert_only_missing_token(self, version) || ts_parser__close_constructs(self, version);
   if (completes_input && completion) {
     StackVersion last = wb_ts_stack_version_count(self->stack) - 1;
@@ -2801,6 +2814,7 @@ static bool ts_parser__complete_input(TSParser *self, StackVersion version, Comp
   while (!completes_input && wb_ts_stack_version_count(self->stack) > count) {
     wb_ts_stack_remove_version(self->stack, count);
   }
+  self->reduction_debt = reduction_debt;
   self->reserved_version_count = 0;
   return completes_input;
 }
@@ -4197,12 +4211,27 @@ static uint32_t ts_parser__live_frontier(TSParser *self, StackVersion count, uin
   return furthest < previous ? furthest : previous;
 }
 
+static bool ts_parser__has_better_version_ahead(TSParser *self, StackVersion version) {
+  unsigned cost = wb_ts_stack_error_cost(self->stack, version);
+  if (cost == 0) return false;
+  uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
+  for (StackVersion i = 0; i < version; i++) {
+    if (wb_ts_stack_is_halted(self->stack, i) || wb_ts_stack_state(self->stack, i) == ERROR_STATE) continue;
+    unsigned other_cost = wb_ts_stack_error_cost(self->stack, i);
+    // An equivalent fork pauses at the same token, so the recovery that a pause adds to the cost is no difference.
+    if (wb_ts_stack_is_paused(self->stack, i)) other_cost -= ERROR_COST_PER_RECOVERY;
+    if (other_cost <= cost && wb_ts_stack_position(self->stack, i).bytes >= position) return true;
+  }
+  return false;
+}
+
 TSTree *wb_ts_parser_parse(
   TSParser *self,
   TSInput input
 ) {
   TSTree *result = NULL;
   self->total_operation_count = 0;
+  self->reduction_debt = 0;
   self->exceeded_max_operations = false;
   self->lexer.advance_count = 0;
   self->lexer.has_operation_limit = self->max_operations != 0;
@@ -4251,6 +4280,8 @@ TSTree *wb_ts_parser_parse(
   do {
     StackVersion starting_version_count = wb_ts_stack_version_count(self->stack);
     last_position = ts_parser__live_frontier(self, starting_version_count, last_position);
+    unsigned fork_count = 0;
+    self->reduction_debt -= self->reduction_debt < MAX_REDUCTIONS_PER_PASS ? self->reduction_debt : MAX_REDUCTIONS_PER_PASS;
     for (
       StackVersion version = 0;
       version_count = wb_ts_stack_version_count(self->stack),
@@ -4262,6 +4293,12 @@ TSTree *wb_ts_parser_parse(
       // the older versions reach condensation.
       if (version >= starting_version_count && last_position &&
           wb_ts_stack_position(self->stack, version).bytes >= last_position) continue;
+      if (version >= starting_version_count &&
+          (++fork_count > MAX_FORKS_PER_PASS || self->reduction_debt > MAX_REDUCTIONS_PER_PASS) &&
+          ts_parser__has_better_version_ahead(self, version)) {
+        wb_ts_stack_remove_version(self->stack, version--);
+        continue;
+      }
       while (wb_ts_stack_is_active(self->stack, version)) {
         if (wb_ts_stack_guard_recovery_waits(self->stack, version)) break;
         LOG(
@@ -4291,6 +4328,15 @@ TSTree *wb_ts_parser_parse(
           if (wb_ts_stack_version_count(self->stack) == 1 && !self->finished_tree.ptr &&
               !wb_ts_stack_unconfirmed_recovery(self->stack, version)) continue;
           break;
+        }
+      }
+      // Left until condensation, dead and equivalent forks would be scanned again for every version created after them.
+      if (fork_count > MAX_UNMERGED_FORKS_PER_PASS) {
+        if (wb_ts_stack_is_halted(self->stack, version)) {
+          wb_ts_stack_remove_version(self->stack, version--);
+        } else if (wb_ts_stack_is_active(self->stack, version) &&
+                   ts_parser__merge_into_versions_since(self, 0, version, STACK_VERSION_NONE)) {
+          version--;
         }
       }
     }

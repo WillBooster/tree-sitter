@@ -1,0 +1,17 @@
+=============================================
+Unclosed call in a function at end of input
+=============================================
+
+void f() { g(a
+
+---
+
+(translation_unit
+  (function_definition
+    (primitive_type)
+    (function_declarator (identifier) (parameter_list))
+    (compound_statement
+      (expression_statement
+        (call_expression (identifier) (argument_list (identifier) (MISSING ")")))
+        (MISSING ";"))
+      (MISSING "}"))))
