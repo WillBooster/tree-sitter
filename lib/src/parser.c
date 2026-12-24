@@ -90,6 +90,8 @@ static const unsigned MAX_DRY_RUN_STEPS = 512;
 static const unsigned MIN_REDUCTIONS_BEFORE_DRY_RUN = 16;
 // Bounds that check. An exhausted budget only means that the trees are built.
 static const unsigned MAX_UNWINDING_DRY_RUN_STEPS = 65536;
+// A step takes about a sixteenth of the time of a reduction that builds its tree.
+static const unsigned DRY_RUN_STEPS_PER_OPERATION = 16;
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -3109,7 +3111,7 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   }
 }
 
-static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead);
+static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead, unsigned *operations);
 
 static bool ts_parser__advance(
   TSParser *self,
@@ -3286,12 +3288,16 @@ reduced:
 
     // A keyword that does not fit can still be parsed as a word.
     if (
-      ++reduction_count == MIN_REDUCTIONS_BEFORE_DRY_RUN && lookahead.subtree.ptr && !lookahead.is_keyword &&
-      ts_parser__unwinds_in_vain(self, version, lookahead.subtree)
+      ++reduction_count == MIN_REDUCTIONS_BEFORE_DRY_RUN && lookahead.subtree.ptr && !lookahead.is_keyword
     ) {
-      LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
-      wb_ts_stack_pause(self->stack, version, lookahead);
-      return true;
+      unsigned operations = 0;
+      bool in_vain = ts_parser__unwinds_in_vain(self, version, lookahead.subtree, &operations);
+      if (!ts_parser__check_progress(self, &lookahead.subtree, &position, operations)) return false;
+      if (in_vain) {
+        LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
+        wb_ts_stack_pause(self->stack, version, lookahead);
+        return true;
+      }
     }
 
     if (!lookahead.subtree.ptr && self->token_cache.token.cache_kind == CachedExtraLookahead) {
@@ -3306,7 +3312,7 @@ reduced:
 
 // Pausing before the reductions differs from pausing after them only if the version is resumed, which requires that every
 // version at least as good as this one fails.
-static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead) {
+static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead, unsigned *operations) {
   if (self->performed_guard_repair || wb_ts_stack_extra_context(self->stack, version)) return false;
   unsigned cost = wb_ts_stack_error_cost(self->stack, version);
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
@@ -3326,7 +3332,9 @@ static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Sub
     .version = version,
   };
   const StackNode *node = wb_ts_stack_head_node(self->stack, version);
-  return !ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node));
+  bool consumed = ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node));
+  *operations = (MAX_UNWINDING_DRY_RUN_STEPS - run.remaining_steps) / DRY_RUN_STEPS_PER_OPERATION;
+  return !consumed;
 }
 
 static bool ts_parser__compact_binding_versions(TSParser *self) {
