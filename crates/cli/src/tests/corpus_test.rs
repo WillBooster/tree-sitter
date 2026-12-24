@@ -331,58 +331,46 @@ fn test_feature_corpus_files() {
     for (index, grammar) in grammars {
         let test_path = &test_paths[index];
         let language_name = test_path.file_name().unwrap().to_str().unwrap();
-        let error_message_path = test_path.join("expected_error.txt");
-
-        if error_message_path.exists() {
-            if EXAMPLE_INCLUDE.is_some() || EXAMPLE_EXCLUDE.is_some() {
-                continue;
-            }
-
-            eprintln!("test language: {language_name:?}");
-
-            let expected_message = fs::read_to_string(&error_message_path)
-                .unwrap()
-                .replace("\r\n", "\n");
-            if let FeatureGrammar::Error(actual_message) = grammar {
-                if expected_message != actual_message {
-                    eprintln!(
-                        "Unexpected error message.\n\nExpected:\n\n`{expected_message}`\nActual:\n\n`{actual_message}`\n",
-                    );
-                    failure_count += 1;
-                }
-            } else {
-                eprintln!("Expected error message but got none for test grammar '{language_name}'");
-                failure_count += 1;
-            }
-        } else {
-            let language = match grammar {
-                FeatureGrammar::Error(message) => {
-                    eprintln!("Unexpected error for test grammar '{language_name}':\n{message}");
-                    failure_count += 1;
+        match grammar {
+            FeatureGrammar::ExpectedError { expected, actual } => {
+                if EXAMPLE_INCLUDE.is_some() || EXAMPLE_EXCLUDE.is_some() {
                     continue;
                 }
-                FeatureGrammar::Generated => {
-                    unreachable!("only grammars expecting an error stop at generation")
-                }
-                FeatureGrammar::Built(language) => language,
-            };
-
-            let corpus_path = test_path.join("corpus.txt");
-            let test = parse_tests(&corpus_path).unwrap();
-            let tests = flatten_tests(test, EXAMPLE_INCLUDE.as_ref(), EXAMPLE_EXCLUDE.as_ref());
-
-            if !tests.is_empty() {
                 eprintln!("test language: {language_name:?}");
+                match actual {
+                    Some(actual) if actual == expected => {}
+                    Some(actual) => {
+                        eprintln!(
+                            "Unexpected error message.\n\nExpected:\n\n`{expected}`\nActual:\n\n`{actual}`\n",
+                        );
+                        failure_count += 1;
+                    }
+                    None => {
+                        eprintln!(
+                            "Expected error message but got none for test grammar '{language_name}'"
+                        );
+                        failure_count += 1;
+                    }
+                }
             }
-
-            for test in tests {
-                eprintln!("  example: {:?}", test.name);
-
-                let passed =
-                    allocations::record(|| test.check_initial_parse(&language, &test.name, true));
-
-                if !passed {
-                    failure_count += 1;
+            FeatureGrammar::GenerationFailed(message) => {
+                eprintln!("Unexpected error for test grammar '{language_name}':\n{message}");
+                failure_count += 1;
+            }
+            FeatureGrammar::Built(language) => {
+                let test = parse_tests(&test_path.join("corpus.txt")).unwrap();
+                let tests = flatten_tests(test, EXAMPLE_INCLUDE.as_ref(), EXAMPLE_EXCLUDE.as_ref());
+                if !tests.is_empty() {
+                    eprintln!("test language: {language_name:?}");
+                }
+                for test in tests {
+                    eprintln!("  example: {:?}", test.name);
+                    let passed = allocations::record(|| {
+                        test.check_initial_parse(&language, &test.name, true)
+                    });
+                    if !passed {
+                        failure_count += 1;
+                    }
                 }
             }
         }
@@ -391,9 +379,13 @@ fn test_feature_corpus_files() {
     assert!(failure_count == 0, "{failure_count} corpus tests failed");
 }
 
+// A fixture with `expected_error.txt` must fail to generate with that message; any other is built.
 enum FeatureGrammar {
-    Error(String),
-    Generated,
+    ExpectedError {
+        expected: String,
+        actual: Option<String>,
+    },
+    GenerationFailed(String),
     Built(Language),
 }
 
@@ -411,9 +403,20 @@ fn prepare_feature_grammar(test_path: &Path) -> FeatureGrammar {
             )
         })
         .unwrap();
-    match generate_parser(&grammar_json) {
-        Err(error) => FeatureGrammar::Error(error.to_string().replace("\r\n", "\n")),
-        Ok(_) if test_path.join("expected_error.txt").exists() => FeatureGrammar::Generated,
+    let generate_result =
+        generate_parser(&grammar_json).map_err(|error| error.to_string().replace("\r\n", "\n"));
+    let error_message_path = test_path.join("expected_error.txt");
+    if error_message_path.exists() {
+        let expected = fs::read_to_string(&error_message_path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        return FeatureGrammar::ExpectedError {
+            expected,
+            actual: generate_result.err(),
+        };
+    }
+    match generate_result {
+        Err(message) => FeatureGrammar::GenerationFailed(message),
         Ok((_, c_code)) => {
             FeatureGrammar::Built(get_test_language(language_name, &c_code, Some(test_path)))
         }
