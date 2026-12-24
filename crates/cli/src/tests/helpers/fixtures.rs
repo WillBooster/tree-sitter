@@ -161,19 +161,14 @@ fn get_test_language_internal(
     fs::create_dir_all(&src_dir).unwrap();
 
     let parser_path = src_dir.join("parser.c");
-    if !fs::read_to_string(&parser_path).is_ok_and(|content| content == parser_code) {
-        fs::write(&parser_path, parser_code).unwrap();
-    }
+    write_if_changed(&parser_path, parser_code);
 
     let scanner_path = if let Some(path) = path {
         let scanner_path = path.join("scanner.c");
         if scanner_path.exists() {
             let scanner_code = fs::read_to_string(&scanner_path).unwrap();
             let scanner_copy_path = src_dir.join("scanner.c");
-            if !fs::read_to_string(&scanner_copy_path).is_ok_and(|content| content == scanner_code)
-            {
-                fs::write(&scanner_copy_path, scanner_code).unwrap();
-            }
+            write_if_changed(&scanner_copy_path, &scanner_code);
             Some(scanner_copy_path)
         } else {
             None
@@ -194,12 +189,7 @@ fn get_test_language_internal(
             ("array.h", ARRAY_HEADER),
             ("parser.h", parser_header),
         ] {
-            let path = header_path.join(file);
-            if !fs::read_to_string(&path).is_ok_and(|existing| existing == content) {
-                fs::write(&path, content)
-                    .with_context(|| format!("Failed to write {}", path.display()))
-                    .unwrap();
-            }
+            write_if_changed(&header_path.join(file), content);
         }
     }
 
@@ -229,4 +219,19 @@ fn get_test_language_internal(
         }
     }
     TEST_LOADER.load_language_at_path_with_name(config).unwrap()
+}
+
+// Native and Wasm tests of the same fixture share its source directory but not their build locks,
+// so a file is replaced by renaming instead of rewritten in place, where a concurrent compiler could
+// read it truncated.
+fn write_if_changed(path: &Path, content: &str) {
+    if fs::read_to_string(path).is_ok_and(|existing| existing == content) {
+        return;
+    }
+    let dir = path.parent().unwrap();
+    let mut file = tempfile::NamedTempFile::new_in(dir).unwrap();
+    std::io::Write::write_all(&mut file, content.as_bytes())
+        .with_context(|| format!("Failed to write {}", path.display()))
+        .unwrap();
+    file.persist(path).unwrap();
 }

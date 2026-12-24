@@ -73,6 +73,9 @@ typedef struct {
       uint32_t visible_child_count;
       uint32_t named_child_count;
       uint32_t visible_descendant_count;
+      // The items of the repetition this node groups: its children other than extras, with each
+      // child of the same symbol counted by its own items.
+      uint32_t repetition_item_count;
       union {
         TSRoleRank dynamic_precedence;
         uint32_t stack_link_count;
@@ -138,11 +141,27 @@ typedef struct {
   void *free_bins[TREE_ARENA_BIN_COUNT];
 } TreeArena;
 
+// The two sides of a repetition comparison, walked in step from their ends.
+typedef struct {
+  SubtreeArray left;
+  SubtreeArray right;
+  TSSymbol symbol;
+} RepetitionCursor;
+
+// The work of `wb_ts_subtree_compare`, kept between calls for its capacity. `cursors` keeps the
+// arrays of finished cursors for reuse; only the first `active` are in use.
+typedef struct {
+  SubtreeArray pairs;
+  Array(RepetitionCursor) cursors;
+  uint32_t active;
+} CompareState;
+
 typedef struct {
   TSNameRoleStore *role_store;
   bool has_promoted_identifiers;
   TreeArena arena;
   MutableSubtreeArray tree_stack;
+  CompareState compare_state;
 } SubtreePool;
 
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
