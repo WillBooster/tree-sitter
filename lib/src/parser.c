@@ -68,6 +68,8 @@ static const unsigned MAX_SUMMARY_DEPTH = 16;
 static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
 // Bounds the nested constructs closed at the end of the input, because closing each one tries every token.
 static const unsigned MAX_CLOSED_CONSTRUCT_COUNT = 64;
+// Bounds the readings that each of these steps keeps, because every one of them can fork again in the next step.
+static const unsigned MAX_CLOSED_READING_COUNT = 16;
 // Bounds the comments skipped for every such token to find the start of its construct.
 static const unsigned MAX_OPENING_TOKEN_DISTANCE = 256;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
@@ -2666,6 +2668,8 @@ static bool ts_parser__insert_missing_token_completing_input(
   Length position
 );
 
+static void ts_parser__reduce_reserving_versions(TSParser *self, StackVersion version, uint32_t reserved_version_count);
+
 static bool ts_parser__try_insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2742,7 +2746,18 @@ static bool ts_parser__insert_missing_token_completing_input(
     wb_ts_stack_copy_version(self->stack, v);
     v = (v == version) ? previous_version_count : v + 1;
   }
+  // The reductions above skip versions that they create or merge into late. Without their reductions, a closer can be
+  // missed and an optional token such as a comma inserted instead.
+  uint32_t copy_end = wb_ts_stack_version_count(self->stack);
+  for (StackVersion v = first; v < copy_end; v++) ts_parser__reduce_reserving_versions(self, v, copy_end);
   return ts_parser__close_open_constructs(self, first, lookahead, position);
+}
+
+static void ts_parser__reduce_reserving_versions(TSParser *self, StackVersion version, uint32_t reserved_version_count) {
+  uint32_t outer_reserved_version_count = self->reserved_version_count;
+  self->reserved_version_count = reserved_version_count;
+  ts_parser__do_all_potential_reductions(self, version, 0, true, MAX_CHAINED_REDUCTION_COUNT);
+  self->reserved_version_count = outer_reserved_version_count;
 }
 
 static bool ts_parser__try_insert_missing_token(
@@ -2781,6 +2796,7 @@ static bool ts_parser__missing_token_completes_recovery(
 }
 
 // code-gauge-allow functionCognitiveComplexity -- each filter decides whether the same loop continues with the next candidate
+// code-gauge-allow functionParameterCount -- the callers combine the three modes of accepting a token differently
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2955,11 +2971,17 @@ static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtr
   bool completes_input = role == MissingTokenBeforeLookahead;
   uint32_t count = wb_ts_stack_version_count(self->stack);
   uint32_t outer_reserved_version_count = self->reserved_version_count;
-  self->reserved_version_count = count;
-  StackVersion v = count;
-  while (v > first && !ts_parser__insert_missing_token(self, v - 1, lookahead, position, true, !completes_input, role)) v--;
+  // Every reading that a closer fits is kept, so that the one needing the fewest tokens completes the input first.
+  for (StackVersion i = first; i < count; i++) {
+    self->reserved_version_count = wb_ts_stack_version_count(self->stack);
+    if (self->reserved_version_count - count >= MAX_CLOSED_READING_COUNT) break;
+    // Reductions append versions, so the last ones are reduced the most. A terminator after a bare name makes it a label.
+    StackVersion v = role == MissingTokenTerminator ? first + count - 1 - i : i;
+    bool inserted = ts_parser__insert_missing_token(self, v, lookahead, position, true, !completes_input, role);
+    if (inserted && role != MissingTokenCloser) break;
+  }
   self->reserved_version_count = outer_reserved_version_count;
-  if (v == first) return false;
+  if (wb_ts_stack_version_count(self->stack) == count) return false;
   for (; count > first; count--) wb_ts_stack_remove_version(self->stack, first);
   self->closed_input |= completes_input;
   return true;
@@ -3368,6 +3390,15 @@ static bool ts_parser__compact_binding_versions(TSParser *self) {
   return wb_ts_stack_version_count(self->stack) < count;
 }
 
+typedef struct {
+  unsigned error_cost;
+  TSRoleRank dynamic_precedence;
+} Completion;
+
+static void ts_parser__prefer_completable_version(TSParser *self);
+static bool ts_parser__try_complete_input(TSParser *self, StackVersion version, Subtree lookahead, Completion *result);
+static bool ts_parser__completion_is_better(const TSParser *self, Completion a, Completion b);
+
 static unsigned ts_parser__condense_stack(TSParser *self) {
   if (
     wb_ts_stack_version_count(self->stack) == 1 &&
@@ -3453,6 +3484,8 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     made_changes = true;
   }
 
+  ts_parser__prefer_completable_version(self);
+
   // Resuming every paused path can absorb valid declarations into ERROR nodes. Dropping them
   // all can lose a declaration that only a paused path retained. Alongside active paths, normally
   // resume one provisional or cheaper repair. After a rejected guard, a second independent
@@ -3526,6 +3559,51 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   return min_error_cost;
+}
+
+// At the end of the input, one paused version is resumed, so puts the one first that missing tokens complete best.
+static void ts_parser__prefer_completable_version(TSParser *self) {
+  uint32_t count = wb_ts_stack_version_count(self->stack);
+  if (count < 2) return;
+  for (StackVersion v = 0; v < count; v++) {
+    if (!wb_ts_stack_is_paused(self->stack, v)) return;
+  }
+  StackVersion best = STACK_VERSION_NONE;
+  Completion best_completion = {0};
+  unsigned min_error_cost = wb_ts_stack_error_cost(self->stack, 0);
+  for (StackVersion v = 0; v < count; v++) {
+    if (wb_ts_stack_error_cost(self->stack, v) > min_error_cost) continue;
+    LookaheadToken lookahead = wb_ts_stack_resume(self->stack, v);
+    bool is_eof = ts_subtree_is_eof(lookahead.subtree);
+    Completion completion;
+    bool completes_input = is_eof && ts_parser__try_complete_input(self, v, lookahead.subtree, &completion);
+    wb_ts_stack_pause(self->stack, v, lookahead);
+    if (!is_eof) return;
+    if (completes_input && (best == STACK_VERSION_NONE || ts_parser__completion_is_better(self, completion, best_completion))) {
+      best = v;
+      best_completion = completion;
+    }
+  }
+  if (best != STACK_VERSION_NONE) wb_ts_stack_swap_versions(self->stack, 0, best);
+}
+
+static bool ts_parser__try_complete_input(TSParser *self, StackVersion version, Subtree lookahead, Completion *result) {
+  StackVersion copy = wb_ts_stack_copy_version(self->stack, version);
+  ts_parser__reduce_reserving_versions(self, copy, copy);
+  bool completes_input = ts_parser__insert_missing_token_completing_input(
+    self, copy, copy + 1, wb_ts_stack_version_count(self->stack), lookahead, wb_ts_stack_position(self->stack, copy)
+  );
+  StackVersion last = wb_ts_stack_version_count(self->stack) - 1;
+  *result = (Completion) {
+    wb_ts_stack_error_cost(self->stack, last), wb_ts_stack_dynamic_precedence(self->stack, last)
+  };
+  while (wb_ts_stack_version_count(self->stack) > copy) wb_ts_stack_remove_version(self->stack, copy);
+  return completes_input;
+}
+
+static bool ts_parser__completion_is_better(const TSParser *self, Completion a, Completion b) {
+  if (a.error_cost != b.error_cost) return a.error_cost < b.error_cost;
+  return ts_rank_better(self->tree_pool.role_store, a.dynamic_precedence, b.dynamic_precedence);
 }
 
 static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {

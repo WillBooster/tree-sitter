@@ -1,0 +1,19 @@
+=============================================
+Unclosed call with a closure at end of input
+=============================================
+
+fn f() { v.map(|x| x
+
+---
+
+(source_file
+  (function_item
+    (identifier)
+    (parameters)
+    (block
+      (call_expression
+        (field_expression (identifier) (field_identifier))
+        (arguments
+          (closure_expression (closure_parameters (identifier)) (identifier))
+          (MISSING ")")))
+      (MISSING "}"))))

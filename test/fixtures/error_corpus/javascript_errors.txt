@@ -276,3 +276,18 @@ x = ((a
         (parenthesized_expression (identifier) (MISSING ")"))
         (MISSING ")")))
     (MISSING ";")))
+
+=============================================
+Unclosed parenthesis around an arrow function at end of input
+=============================================
+
+((a) => b
+
+---
+
+(program
+  (expression_statement
+    (parenthesized_expression
+      (arrow_function (formal_parameters (identifier)) (identifier))
+      (MISSING ")"))
+    (MISSING ";")))

@@ -127,3 +127,16 @@ f(a, [1, 2
       function: (identifier)
       arguments: (argument_list (identifier) (list (integer) (integer) (MISSING "]")) (MISSING ")"))))
   (MISSING _newline))
+
+=============================================
+Unclosed list with one name at end of input
+=============================================
+
+x = [a
+
+---
+
+(module
+  (expression_statement
+    (assignment (identifier) (list (identifier) (MISSING "]"))))
+  (MISSING _newline))

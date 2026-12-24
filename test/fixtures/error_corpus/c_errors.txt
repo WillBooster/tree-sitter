@@ -242,9 +242,30 @@ T *(*f)(void)
 ---
 
 (translation_unit
-  (ERROR
-    (binary_expression
-      (identifier)
-      (call_expression
-        (parenthesized_expression (pointer_expression (identifier)))
-        (argument_list (identifier))))))
+  (declaration
+    (type_identifier)
+    (pointer_declarator
+      (function_declarator
+        (parenthesized_declarator (pointer_declarator (identifier)))
+        (parameter_list (parameter_declaration (primitive_type)))))
+    (MISSING ";")))
+
+=============================================
+Unclosed call with an ambiguous argument at end of input
+=============================================
+
+int f() { g(a
+
+---
+
+(translation_unit
+  (function_definition
+    (primitive_type)
+    (function_declarator (identifier) (parameter_list))
+    (compound_statement
+      (expression_statement
+        (call_expression
+          (identifier)
+          (argument_list (identifier) (MISSING ")")))
+        (MISSING ";"))
+      (MISSING "}"))))
