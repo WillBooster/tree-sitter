@@ -2652,6 +2652,7 @@ static bool ts_parser__missing_token_completes_recovery(TSParser *self, StackVer
 typedef struct {
   const StackNode *node;
   TSStateId state;
+  bool rebinds_names;
 } DryRunState;
 
 typedef struct {
@@ -2910,8 +2911,8 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
   DryRunState *rejected = &run->rejected[(((uintptr_t)node >> 4) ^ state) % DRY_RUN_MEMO_SIZE];
-  if (rejected->node == node && rejected->state == state) return false;
-  *rejected = (DryRunState) {node, state};
+  if (rejected->node == node && rejected->state == state && rejected->rebinds_names == run->rebinds_names) return false;
+  *rejected = (DryRunState) {node, state, run->rebinds_names};
   return ts_parser__dry_run_actions(self, run, node, state, false);
 }
 
