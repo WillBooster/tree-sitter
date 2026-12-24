@@ -214,7 +214,7 @@ y.
       (arguments (ternary_expression (identifier) (identifier) (identifier))))
     (ERROR))
   (comment)
-  (ERROR (identifier)))
+  (expression_statement (member_expression (identifier) (MISSING property_identifier))))
 
 ==============================
 Unclosed block at end of input
