@@ -2909,10 +2909,10 @@ static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion versi
   TSStateId lex_states[] = {state, ERROR_STATE};
   for (unsigned i = 0; i < 2; i++) {
     TSLexerMode lex_mode = wb_ts_language_lex_mode_for_state(self->language, lex_states[i]);
-    if (!lex_mode.external_lex_state) continue;
-    if (self->end_scan_bytes >= MAX_END_SCAN_BYTES) return 0;
+    if (lex_mode.lex_state == (uint16_t)-1 || self->end_scan_bytes >= MAX_END_SCAN_BYTES) return 0;
     LexLoopState st;
     ts_parser__init_lex_loop(self, version, lex_states[i], lex_mode, &st);
+    if (!st.lex_mode.external_lex_state) continue;
     wb_ts_lexer_reset(&self->lexer, st.start_position);
     bool found_token = false;
     if (ts_parser__run_ext_scan(self, st.start_position, &st, &found_token) < 0) return 0;

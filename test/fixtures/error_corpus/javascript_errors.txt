@@ -319,3 +319,15 @@ function f() { for (;;)
         (empty_statement)
         (empty_statement (MISSING ";")))
       (MISSING "}"))))
+
+===============================================
+Comment after an unfinished ternary
+===============================================
+
+a ? // c
+
+---
+
+(program
+  (ERROR (identifier))
+  (comment))
