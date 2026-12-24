@@ -341,9 +341,10 @@ typedef struct {
 
 typedef struct {
   Array(StackLinkMerge) path;
-  // The pairs that several paths can reach, in the order of `stack_node_pair_compare`. Merging a pair again changes
-  // nothing, but the number of paths can double with every ambiguity below the merged heads.
-  Array(StackNodePair) merged_pairs;
+  // A hash set of the pairs that several paths can reach. Merging a pair again changes nothing, but the number of paths
+  // can double with every ambiguity below the merged heads.
+  Array(StackNodePair) pair_slots;
+  uint32_t pair_count;
 } StackLinkMergeState;
 
 static void stack_node_update_node_count(StackNode *self);
@@ -355,6 +356,7 @@ static bool stack_node__try_merge_link(
 static void stack_node_finish_merge(StackNode *, StackLink, SubtreePool *, bool);
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right);
 static bool stack_node__start_pair_merge(StackLinkMergeState *, const StackNode *existing, const StackNode *source);
+static StackNodePair *stack_node__pair_slot(StackLinkMergeState *, StackNodePair);
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
   return left->state == right->state && left->extra_context_id == right->extra_context_id &&
@@ -387,7 +389,7 @@ static bool stack_node_append_link(StackNode *node, StackLink link) {
 }
 
 static void stack_node_add_link(Stack *stack, StackNode *self, StackLink link) {
-  StackLinkMergeState merge = {.path = array_new(), .merged_pairs = array_new()};
+  StackLinkMergeState merge = {.path = array_new(), .pair_slots = array_new()};
   for (;;) {
     stack_node_add_one_link(stack, self, link, &merge);
     while (merge.path.size > 0) {
@@ -403,7 +405,7 @@ static void stack_node_add_link(Stack *stack, StackNode *self, StackLink link) {
     if (merge.path.size == 0) break;
   }
   array_delete(&merge.path);
-  array_delete(&merge.merged_pairs);
+  array_delete(&merge.pair_slots);
 }
 
 static void stack_node_add_one_link(
@@ -472,23 +474,35 @@ static bool stack_node__try_merge_link(
   return true;
 }
 
-// A merge walks down the stack, so with the nodes at the end of the input first, new pairs are mostly appended.
-static int stack_node_pair_compare(const StackNodePair *left, const StackNodePair *right) {
-  if (left->source->position.bytes != right->source->position.bytes) {
-    return left->source->position.bytes > right->source->position.bytes ? -1 : 1;
-  }
-  if (left->existing != right->existing) return (uintptr_t)left->existing < (uintptr_t)right->existing ? -1 : 1;
-  if (left->source != right->source) return (uintptr_t)left->source < (uintptr_t)right->source ? -1 : 1;
-  return 0;
-}
-
 static bool stack_node__start_pair_merge(StackLinkMergeState *merge, const StackNode *existing, const StackNode *source) {
   if (existing->ref_count == 1 && source->ref_count == 1) return true;
+  uint32_t capacity = merge->pair_slots.size;
+  if (merge->pair_count * 2 >= capacity) {
+    StackLinkMergeState larger = {.pair_slots = array_new()};
+    array_grow_by(&larger.pair_slots, capacity ? capacity * 2 : 16);
+    for (uint32_t i = 0; i < capacity; i++) {
+      StackNodePair pair = *array_get(&merge->pair_slots, i);
+      if (pair.source) *stack_node__pair_slot(&larger, pair) = pair;
+    }
+    array_delete(&merge->pair_slots);
+    merge->pair_slots = larger.pair_slots;
+  }
   StackNodePair pair = {existing, source};
-  unsigned index, exists;
-  array_search_sorted_with(&merge->merged_pairs, stack_node_pair_compare, &pair, &index, &exists);
-  if (!exists) array_insert(&merge->merged_pairs, index, pair);
-  return !exists;
+  StackNodePair *slot = stack_node__pair_slot(merge, pair);
+  if (slot->source) return false;
+  *slot = pair;
+  merge->pair_count++;
+  return true;
+}
+
+static StackNodePair *stack_node__pair_slot(StackLinkMergeState *merge, StackNodePair pair) {
+  uint32_t hash = (uint32_t)((uintptr_t)pair.existing >> 4) * 2654435761u + (uint32_t)((uintptr_t)pair.source >> 4);
+  hash *= 2654435761u;
+  hash ^= hash >> 16;
+  for (;; hash++) {
+    StackNodePair *slot = array_get(&merge->pair_slots, hash & (merge->pair_slots.size - 1));
+    if (!slot->source || (slot->existing == pair.existing && slot->source == pair.source)) return slot;
+  }
 }
 
 static void stack_node_finish_merge(StackNode *self, StackLink existing, SubtreePool *subtree_pool, bool changed) {
