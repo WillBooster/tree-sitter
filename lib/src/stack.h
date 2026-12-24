@@ -62,6 +62,10 @@ typedef struct {
 const StackNode *wb_ts_stack_head_node(const Stack *self, StackVersion version);
 TSStateId wb_ts_stack_node_state(const StackNode *node);
 
+// Whether a node below the head of the version, at the same byte position and below a subtree that contains an error or
+// a missing token, is in the given state. At most `max_visits` nodes are visited.
+bool wb_ts_stack_was_in_state_at_position(const Stack *self, StackVersion version, TSStateId state, unsigned max_visits);
+
 // Get the node below the given link, or NULL after the last link.
 const StackNode *wb_ts_stack_node_predecessor(const StackNode *node, unsigned index, bool *is_extra);
 
