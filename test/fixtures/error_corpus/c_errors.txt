@@ -216,3 +216,19 @@ int f() {
             (MISSING ";"))
           (MISSING "}")))
       (MISSING "}"))))
+
+=============================================
+Unclosed struct with a type at end of input
+=============================================
+
+struct S { float
+
+---
+
+(translation_unit
+  (struct_specifier
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration (primitive_type) (MISSING ";"))
+      (MISSING "}")))
+  (MISSING ";"))

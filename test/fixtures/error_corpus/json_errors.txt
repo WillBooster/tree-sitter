@@ -142,3 +142,14 @@ Malformed nested string before another pair
     (pair
       (string (string_content))
       (string (string_content)))))
+
+=============================================
+Unclosed nested arrays at end of input
+=============================================
+
+[1, [2
+
+---
+
+(document
+  (array (number) (array (number) (MISSING "]")) (MISSING "]")))

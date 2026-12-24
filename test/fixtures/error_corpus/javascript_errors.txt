@@ -208,7 +208,9 @@ y.
       (arguments (ternary_expression (identifier) (identifier) (identifier))))
     (ERROR))
   (comment)
-  (ERROR (identifier)))
+  (expression_statement
+    (member_expression (identifier) (MISSING property_identifier))
+    (MISSING ";")))
 
 ==============================
 Unclosed block at end of input
@@ -256,4 +258,21 @@ f(a, [1, 2
     (call_expression
       (identifier)
       (arguments (identifier) (array (number) (number) (MISSING "]")) (MISSING ")")))
+    (MISSING ";")))
+
+=============================================
+Unclosed parentheses with many interpretations at end of input
+=============================================
+
+x = ((a
+
+---
+
+(program
+  (expression_statement
+    (assignment_expression
+      (identifier)
+      (parenthesized_expression
+        (parenthesized_expression (identifier) (MISSING ")"))
+        (MISSING ")")))
     (MISSING ";")))
