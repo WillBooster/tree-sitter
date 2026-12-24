@@ -334,16 +334,27 @@ typedef struct {
   unsigned next_link;
 } StackLinkMerge;
 
-typedef Array(StackLinkMerge) StackLinkMergePath;
+typedef struct {
+  const StackNode *existing;
+  const StackNode *source;
+} StackNodePair;
+
+typedef struct {
+  Array(StackLinkMerge) path;
+  // The pairs that several paths can reach, in the order of `stack_node_pair_compare`. Merging a pair again changes
+  // nothing, but the number of paths can double with every ambiguity below the merged heads.
+  Array(StackNodePair) merged_pairs;
+} StackLinkMergeState;
 
 static void stack_node_update_node_count(StackNode *self);
 static void stack_node_expand_extra_groups(Stack *, StackNode *);
-static void stack_node_add_one_link(Stack *, StackNode *, StackLink, StackLinkMergePath *);
+static void stack_node_add_one_link(Stack *, StackNode *, StackLink, StackLinkMergeState *);
 static bool stack_node__try_merge_link(
-  Stack *stack, StackNode *self, StackLink *existing_link, StackLink link, StackLinkMergePath *path
+  Stack *stack, StackNode *self, StackLink *existing_link, StackLink link, StackLinkMergeState *merge
 );
 static void stack_node_finish_merge(StackNode *, StackLink, SubtreePool *, bool);
 static bool stack_node__can_merge_predecessors(const StackNode *left, const StackNode *right);
+static bool stack_node__start_pair_merge(StackLinkMergeState *, const StackNode *existing, const StackNode *source);
 
 static bool stack_node_same_continuation(const StackNode *left, const StackNode *right) {
   return left->state == right->state && left->extra_context_id == right->extra_context_id &&
@@ -376,26 +387,27 @@ static bool stack_node_append_link(StackNode *node, StackLink link) {
 }
 
 static void stack_node_add_link(Stack *stack, StackNode *self, StackLink link) {
-  StackLinkMergePath path = array_new();
+  StackLinkMergeState merge = {.path = array_new(), .merged_pairs = array_new()};
   for (;;) {
-    stack_node_add_one_link(stack, self, link, &path);
-    while (path.size > 0) {
-      StackLinkMerge *frame = array_back(&path);
+    stack_node_add_one_link(stack, self, link, &merge);
+    while (merge.path.size > 0) {
+      StackLinkMerge *frame = array_back(&merge.path);
       if (frame->next_link < stack_node_link_count(frame->source)) {
         self = frame->existing.node;
         link = stack_node_links_const(frame->source)[frame->next_link++];
         break;
       }
       stack_node_finish_merge(frame->parent, frame->existing, stack->subtree_pool, true);
-      path.size--;
+      merge.path.size--;
     }
-    if (path.size == 0) break;
+    if (merge.path.size == 0) break;
   }
-  array_delete(&path);
+  array_delete(&merge.path);
+  array_delete(&merge.merged_pairs);
 }
 
 static void stack_node_add_one_link(
-  Stack *stack, StackNode *self, StackLink link, StackLinkMergePath *path
+  Stack *stack, StackNode *self, StackLink link, StackLinkMergeState *merge
 ) {
   SubtreePool *subtree_pool = stack->subtree_pool;
   if (link.node == self) return;
@@ -403,7 +415,7 @@ static void stack_node_add_one_link(
 
   StackLink *links = stack_node_links(self);
   for (unsigned i = 0; i < stack_node_link_count(self); i++) {
-    if (stack_node__try_merge_link(stack, self, &links[i], link, path)) return;
+    if (stack_node__try_merge_link(stack, self, &links[i], link, merge)) return;
   }
 
   if (!stack_node_append_link(self, link)) return;
@@ -429,7 +441,7 @@ static bool stack_node__try_merge_link(
   StackNode *self,
   StackLink *existing_link,
   StackLink link,
-  StackLinkMergePath *path
+  StackLinkMergeState *merge
 ) {
   SubtreePool *subtree_pool = stack->subtree_pool;
   if (!stack__subtree_is_equivalent(existing_link->subtree, link.subtree)) return false;
@@ -451,13 +463,32 @@ static bool stack_node__try_merge_link(
     stack__invalidate_extra_chains(stack, self);
     existing_link->subtree = link.subtree;
   }
-  if (!same_predecessor) {
+  if (!same_predecessor && stack_node__start_pair_merge(merge, existing_link->node, link.node)) {
     stack_node_expand_extra_groups(stack, link.node);
-    array_push(path, ((StackLinkMerge) {.parent = self, .existing = *existing_link, .source = link.node}));
+    array_push(&merge->path, ((StackLinkMerge) {.parent = self, .existing = *existing_link, .source = link.node}));
   } else {
-    stack_node_finish_merge(self, *existing_link, subtree_pool, subtree_changed);
+    stack_node_finish_merge(self, *existing_link, subtree_pool, subtree_changed || !same_predecessor);
   }
   return true;
+}
+
+// A merge walks down the stack, so with the nodes at the end of the input first, new pairs are mostly appended.
+static int stack_node_pair_compare(const StackNodePair *left, const StackNodePair *right) {
+  if (left->source->position.bytes != right->source->position.bytes) {
+    return left->source->position.bytes > right->source->position.bytes ? -1 : 1;
+  }
+  if (left->existing != right->existing) return (uintptr_t)left->existing < (uintptr_t)right->existing ? -1 : 1;
+  if (left->source != right->source) return (uintptr_t)left->source < (uintptr_t)right->source ? -1 : 1;
+  return 0;
+}
+
+static bool stack_node__start_pair_merge(StackLinkMergeState *merge, const StackNode *existing, const StackNode *source) {
+  if (existing->ref_count == 1 && source->ref_count == 1) return true;
+  StackNodePair pair = {existing, source};
+  unsigned index, exists;
+  array_search_sorted_with(&merge->merged_pairs, stack_node_pair_compare, &pair, &index, &exists);
+  if (!exists) array_insert(&merge->merged_pairs, index, pair);
+  return !exists;
 }
 
 static void stack_node_finish_merge(StackNode *self, StackLink existing, SubtreePool *subtree_pool, bool changed) {
