@@ -9555,6 +9555,20 @@ fn test_closing_nested_construct_of_any_depth_keeps_valid_parse() {
 }
 
 #[test]
+fn test_unclosed_long_chain_after_earlier_error_keeps_next_function() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("c")).unwrap();
+    for chain in [
+        format!("{}c ) ) x", "a = ".repeat(18)),
+        format!("{}c : 1", "* ".repeat(33)),
+    ] {
+        let source = format!("int a[ = 3;\n{chain}\nint tail(void) {{ return 0; }}\n");
+        let sexp = parser.parse(&source).unwrap().root_node().to_sexp();
+        assert!(sexp.contains("(function_definition"), "{chain}: {sexp}");
+    }
+}
+
+#[test]
 fn test_repair_of_long_construct_after_earlier_error() {
     let table_start = "int ) ;\nint v = 1;\n";
     let source = format!(

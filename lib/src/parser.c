@@ -217,6 +217,8 @@ struct TSParser {
   uint32_t accept_index;
   bool accept_collected;
   bool accept_from_condense;
+  // Where a version resumed with pending reductions must perform them. UINT32_MAX if there is none.
+  uint32_t pending_reductions_byte;
   unsigned accept_min_error_cost;
   TSParseOptions parse_options;
   TSParseState parse_state;
@@ -3301,6 +3303,7 @@ reduced:
       if (!ts_parser__check_progress(self, &lookahead.subtree, &position, operations)) return false;
       if (in_vain) {
         LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
+        lookahead.has_pending_reductions = true;
         wb_ts_stack_pause(self->stack, version, lookahead);
         return true;
       }
@@ -3332,7 +3335,7 @@ static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Sub
       wb_ts_stack_error_cost(self->stack, i) <= cost &&
       wb_ts_stack_position(self->stack, i).bytes >= position;
   }
-  if (!has_rival) return false;
+  if (!has_rival || position == self->pending_reductions_byte) return false;
 
   uint64_t max_steps = MAX_UNWINDING_DRY_RUN_STEPS;
   if (self->max_operations) {
@@ -3499,6 +3502,11 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
           wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
           wb_ts_stack_halt(self->stack, i);
         }
+      } else if (lookahead.has_pending_reductions) {
+        // Error handling limits its reductions, so recovery could miss the outer states. Advance the version again, to
+        // pause it after all reductions.
+        self->pending_reductions_byte = wb_ts_stack_position(self->stack, i).bytes;
+        wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
       } else {
         ts_parser__handle_error(self, i, lookahead);
       }
@@ -3895,6 +3903,7 @@ TSTree *wb_ts_parser_parse(
   TSTree *result = NULL;
   self->total_operation_count = 0;
   self->reduction_debt = 0;
+  self->pending_reductions_byte = UINT32_MAX;
   self->exceeded_max_operations = false;
   self->lexer.advance_count = 0;
   self->lexer.has_operation_limit = self->max_operations != 0;
