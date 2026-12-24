@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
     thread,
 };
@@ -332,10 +332,16 @@ fn test_feature_corpus_files() {
         let test_path = &test_paths[index];
         let language_name = test_path.file_name().unwrap().to_str().unwrap();
         match grammar {
-            FeatureGrammar::ExpectedError { expected, actual } => {
+            FeatureGrammar::ExpectedError {
+                error_message_path,
+                actual,
+            } => {
                 if EXAMPLE_INCLUDE.is_some() || EXAMPLE_EXCLUDE.is_some() {
                     continue;
                 }
+                let expected = fs::read_to_string(&error_message_path)
+                    .unwrap()
+                    .replace("\r\n", "\n");
                 eprintln!("test language: {language_name:?}");
                 match actual {
                     Some(actual) if actual == expected => {}
@@ -382,7 +388,7 @@ fn test_feature_corpus_files() {
 // A fixture with `expected_error.txt` must fail to generate with that message; any other is built.
 enum FeatureGrammar {
     ExpectedError {
-        expected: String,
+        error_message_path: PathBuf,
         actual: Option<String>,
     },
     GenerationFailed(String),
@@ -407,11 +413,8 @@ fn prepare_feature_grammar(test_path: &Path) -> FeatureGrammar {
         generate_parser(&grammar_json).map_err(|error| error.to_string().replace("\r\n", "\n"));
     let error_message_path = test_path.join("expected_error.txt");
     if error_message_path.exists() {
-        let expected = fs::read_to_string(&error_message_path)
-            .unwrap()
-            .replace("\r\n", "\n");
         return FeatureGrammar::ExpectedError {
-            expected,
+            error_message_path,
             actual: generate_result.err(),
         };
     }
