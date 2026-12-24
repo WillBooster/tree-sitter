@@ -4035,7 +4035,7 @@ TSWasmStore *wb_ts_parser_take_wasm_store(TSParser *self) {
 
 static void scanner_state_table_reset(ScannerStateTable *self) {
   if (self->entries.size == 0 && self->buckets.size == 0) return;
-  if (self->buckets.capacity > 2048 || self->bytes.capacity > 65536) {
+  if (self->buckets.size > 2048 || self->bytes.size > 65536) {
     array_delete(&self->bytes);
     array_delete(&self->entries);
     array_delete(&self->buckets);
