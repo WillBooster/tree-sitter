@@ -5166,7 +5166,7 @@ fn cancel_parse(parser: &mut Parser) -> Option<Tree> {
 #[test]
 fn test_parsing_cancellation_limits_acceptance_allocation() {
     let language = get_language("typescript/typescript");
-    let source = "a<b<".repeat(1000);
+    let source = format!("{}]", "a<b<".repeat(1000));
     let ((), complete_bytes) = allocations::record_allocated_bytes(|| {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
@@ -5197,7 +5197,7 @@ fn test_parsing_cancellation_limits_acceptance_allocation() {
 #[test]
 fn test_parsing_cancellation_resumes_acceptance() {
     let language = get_language("typescript/typescript");
-    let source = "a<b<".repeat(1000);
+    let source = format!("{}]", "a<b<".repeat(1000));
     allocations::record(|| {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
