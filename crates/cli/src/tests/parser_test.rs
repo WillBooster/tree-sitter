@@ -9241,7 +9241,7 @@ fn test_low_precedence_word_keywords_ignore_initial_character_class() {
 }
 
 #[test]
-fn test_small_parses_stay_cheap_after_many_external_scanner_states() {
+fn test_external_scanner_state_interning_and_reset_scaling() {
     let language = get_language("bash");
     let measure_small_heredocs = |parser: &mut Parser| {
         fastest_thread_time_per_run(Duration::from_millis(100), || {
@@ -9260,13 +9260,20 @@ fn test_small_parses_stay_cheap_after_many_external_scanner_states() {
 
     let mut warm_parser = Parser::new();
     warm_parser.set_language(&language).unwrap();
-    let mut large_valid = String::with_capacity(50_000 * 28);
-    for i in 0..50_000 {
-        use std::fmt::Write as _;
-        let _ = writeln!(large_valid, "cat <<EOF_{i}\nhello\nEOF_{i}");
-    }
-    let warm_tree = warm_parser.parse(&large_valid).unwrap();
-    assert!(!warm_tree.root_node().has_error());
+    let mut measure_distinct_heredocs = |count: usize| {
+        let source = (0..count)
+            .map(|index| format!("cat <<EOF_{index}\nhello\nEOF_{index}\n"))
+            .collect::<String>();
+        fastest_thread_time_per_run(Duration::from_millis(200), || {
+            assert!(!warm_parser.parse(&source).unwrap().root_node().has_error());
+        })
+    };
+    let (few, many) = (
+        measure_distinct_heredocs(2_000),
+        measure_distinct_heredocs(50_000),
+    );
+    assert!(many < few * 100, "few: {few:?}, many: {many:?}");
+
     let warm = measure_small_heredocs(&mut warm_parser);
     assert!(warm < cold * 4, "cold: {cold:?}, warm: {warm:?}");
 }
