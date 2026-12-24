@@ -14,7 +14,6 @@ use tree_sitter::{
     MIN_COMPATIBLE_LANGUAGE_VERSION, ParseOptions, ParseState, Parser, Point, Range, Tree,
 };
 use tree_sitter_generate::load_grammar_file;
-use tree_sitter_proc_macro::retry;
 
 use super::helpers::{
     allocations,
@@ -5064,35 +5063,20 @@ fn test_parsing_with_a_timeout() {
     assert_eq!(tree.root_node().child(0).unwrap().kind(), "array");
 }
 
+// The change in the first token keeps the offsets of all other tokens.
+const CANCELED_SOURCE: &str = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
+const CHANGED_SOURCE: &str = "[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
+
 #[test]
-#[retry(10)]
-fn test_parsing_with_a_timeout_and_a_reset() {
+fn test_canceled_parse_resumes_until_reset() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("json")).unwrap();
 
-    let start_time = time::Instant::now();
-    let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-    let tree = parser.parse_with_options(
-        &mut |offset, _| {
-            if offset >= code.len() {
-                &[]
-            } else {
-                &code.as_bytes()[offset..]
-            }
-        },
-        Some(ParseOptions::new().progress_callback(&mut |_| {
-            if start_time.elapsed().as_micros() > 5 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })),
-    );
-    assert!(tree.is_none());
+    assert!(cancel_parse(&mut parser).is_none());
 
     // Without calling reset, the parser continues from where it left off, so
     // it does not see the changes to the beginning of the source code.
-    let tree = parser.parse("[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]").unwrap();
+    let tree = parser.parse(CHANGED_SOURCE).unwrap();
     assert_eq!(
         tree.root_node()
             .named_child(0)
@@ -5103,30 +5087,12 @@ fn test_parsing_with_a_timeout_and_a_reset() {
         "string"
     );
 
-    let start_time = time::Instant::now();
-    let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-    let tree = parser.parse_with_options(
-        &mut |offset, _| {
-            if offset >= code.len() {
-                &[]
-            } else {
-                &code.as_bytes()[offset..]
-            }
-        },
-        Some(ParseOptions::new().progress_callback(&mut |_| {
-            if start_time.elapsed().as_micros() > 5 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })),
-    );
-    assert!(tree.is_none());
+    assert!(cancel_parse(&mut parser).is_none());
 
     // By calling reset, we force the parser to start over from scratch so
     // that it sees the changes to the beginning of the source code.
     parser.reset();
-    let tree = parser.parse("[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]").unwrap();
+    let tree = parser.parse(CHANGED_SOURCE).unwrap();
     assert_eq!(
         tree.root_node()
             .named_child(0)
@@ -5139,36 +5105,17 @@ fn test_parsing_with_a_timeout_and_a_reset() {
 }
 
 #[test]
-#[retry(10)]
-fn test_parsing_with_a_timeout_and_implicit_reset() {
+fn test_changing_language_resets_canceled_parse() {
     allocations::record(|| {
         let mut parser = Parser::new();
         parser.set_language(&get_language("javascript")).unwrap();
 
-        let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-        let start_time = time::Instant::now();
-        let tree = parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= code.len() {
-                    &[]
-                } else {
-                    &code.as_bytes()[offset..]
-                }
-            },
-            Some(ParseOptions::new().progress_callback(&mut |_| {
-                if start_time.elapsed().as_micros() > 5 {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            })),
-        );
-        assert!(tree.is_none());
+        assert!(cancel_parse(&mut parser).is_none());
 
         // Changing the parser's language implicitly resets, discarding
         // the previous partial parse.
         parser.set_language(&get_language("json")).unwrap();
-        let tree = parser.parse("[null, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]").unwrap();
+        let tree = parser.parse(CHANGED_SOURCE).unwrap();
         assert_eq!(
             tree.root_node()
                 .named_child(0)
@@ -5182,34 +5129,22 @@ fn test_parsing_with_a_timeout_and_implicit_reset() {
 }
 
 #[test]
-#[retry(10)]
-fn test_parsing_with_timeout_and_no_completion() {
+fn test_dropping_parser_with_canceled_parse() {
     allocations::record(|| {
         let mut parser = Parser::new();
         parser.set_language(&get_language("javascript")).unwrap();
 
-        let code = "[\"ok\", 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]";
-        let start_time = time::Instant::now();
-        let tree = parser.parse_with_options(
-            &mut |offset, _| {
-                if offset >= code.len() {
-                    &[]
-                } else {
-                    &code.as_bytes()[offset..]
-                }
-            },
-            Some(ParseOptions::new().progress_callback(&mut |_| {
-                if start_time.elapsed().as_micros() > 5 {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            })),
-        );
-        assert!(tree.is_none());
+        assert!(cancel_parse(&mut parser).is_none());
 
         // drop the parser when it has an unfinished parse
     });
+}
+
+fn cancel_parse(parser: &mut Parser) -> Option<Tree> {
+    parser.parse_with_options(
+        &mut |offset, _| CANCELED_SOURCE.as_bytes().get(offset..).unwrap_or_default(),
+        Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
+    )
 }
 
 #[test]
@@ -5829,6 +5764,47 @@ fn test_empty_token_at_later_included_range_start_ends_at_previous_range_end() {
     let content = tree.root_node().child(1).unwrap();
     assert_eq!(content.kind(), "raw_content");
     assert_eq!(content.byte_range(), 1..1);
+}
+
+#[test]
+fn test_skipped_errors_stay_inside_their_included_ranges() {
+    let mut parser = Parser::new();
+    let mut error_and_next_range = |language, source: &str, first_end, second_start, end| {
+        parser.set_language(&language).unwrap();
+        let position = |byte: usize| {
+            let line_start = source[..byte].rfind('\n').map_or(0, |i| i + 1);
+            Point::new(source[..byte].matches('\n').count(), byte - line_start)
+        };
+        let range = |start_byte, end_byte| Range {
+            start_byte,
+            end_byte,
+            start_point: position(start_byte),
+            end_point: position(end_byte),
+        };
+        parser
+            .set_included_ranges(&[range(0, first_end), range(second_start, end)])
+            .unwrap();
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert_eq!(root.child_count(), 2, "{}", root.to_sexp());
+        [root.child(0).unwrap(), root.child(1).unwrap()].map(|node| {
+            assert_eq!(node.start_position(), position(node.start_byte()));
+            assert_eq!(node.end_position(), position(node.end_byte()));
+            node.byte_range()
+        })
+    };
+
+    // The error ends with the first range. The scanner then returns an empty token at the start of the second one.
+    let scanner_language = get_test_fixture_language("external_unicode_column_alignment");
+    assert_eq!(
+        error_and_next_range(scanner_language, "x\n-", 1, 2, 3),
+        [0..1, 1..3]
+    );
+    // Only a separator precedes the error in the first range.
+    assert_eq!(
+        error_and_next_range(get_language("json"), " \n/* gap */\n@1", 1, 12, 14),
+        [12..13, 13..14]
+    );
 }
 
 #[test]
