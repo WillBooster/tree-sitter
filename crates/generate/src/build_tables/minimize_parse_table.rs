@@ -1458,7 +1458,7 @@ impl Minimizer<'_> {
         if symbol.is_eof() && right_state.is_end_of_non_terminal_extra() {
             return Some(Conflict::EndOfNonTerminalExtra);
         }
-        let (new_token_index, new_token_is_terminal) = match symbol.kind {
+        let new_token_index = match symbol.kind {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
             // Do not add external tokens, as they could conflict lexically with
             // any of the state's existing lookahead tokens, unless the grammar declares
@@ -1480,17 +1480,14 @@ impl Minimizer<'_> {
                 {
                     return Some(Conflict::EndSensitiveToken);
                 }
-                (symbol.index as usize, true)
+                symbol.index as usize
             }
             SymbolType::NonTerminal => unreachable!(),
         };
 
         // Do not add tokens which are both internal and external. Their validity could
-        // influence the behavior of the external scanner. `bits.internal_external` is
-        // indexed by terminal index only.
-        if new_token_is_terminal
-            && bits.internal_external[new_token_index / 64] & (1 << (new_token_index % 64)) != 0
-        {
+        // influence the behavior of the external scanner.
+        if bits.internal_external[new_token_index / 64] & (1 << (new_token_index % 64)) != 0 {
             return Some(Conflict::InternalExternalToken);
         }
 
@@ -1517,9 +1514,8 @@ impl Minimizer<'_> {
         // An excluded raw token stays in every merged member because it cannot be
         // imported. Keep the ordinary implicit-word conflicts in those states.
         // The fallback covers the other states' punctuation.
-        let implicit_word = bits.check_implicit_word_conflicts[right_state.id as usize]
-            && new_token_is_terminal
-            && word.is_some();
+        let implicit_word =
+            bits.check_implicit_word_conflicts[right_state.id as usize] && word.is_some();
         let word_mask = if implicit_word { u64::MAX } else { 0 };
         for (w, ((&candidate, &mode_conflict), &present)) in row
             .iter()
@@ -1541,8 +1537,7 @@ impl Minimizer<'_> {
                         .keyword_constraints
                         .always_substituted
                         .contains(existing))
-                    || (new_token_is_terminal
-                        && word == Some(existing)
+                    || (word == Some(existing)
                         && self.keyword_constraints.always_substituted.contains(symbol)
                         && self
                             .parse_table
