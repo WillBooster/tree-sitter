@@ -75,7 +75,7 @@ TSNode wb_ts_tree_root_node_with_offset(
   uint32_t offset_bytes,
   TSPoint offset_extent
 ) {
-  Length offset = {offset_bytes, offset_extent};
+  Length offset = {.bytes = offset_bytes, .extent = offset_extent};
   return wb_ts_node_new(self, &self->root, length_add(offset, ts_subtree_padding(self->root)), 0);
 }
 

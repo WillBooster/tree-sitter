@@ -6,13 +6,15 @@
 #include "./point.h"
 #include "tree_sitter/api.h"
 
+// `extent` comes first: a 12-byte struct is passed in two registers, and with `extent` as the first
+// 8 bytes, reading it whole doesn't span both halves, which clang can't store-forward.
 typedef struct {
-  uint32_t bytes;
   TSPoint extent;
+  uint32_t bytes;
 } Length;
 
-static const Length LENGTH_UNDEFINED = {0, {0, 1}};
-static const Length LENGTH_MAX = {UINT32_MAX, {UINT32_MAX, UINT32_MAX}};
+static const Length LENGTH_UNDEFINED = {.bytes = 0, .extent = {0, 1}};
+static const Length LENGTH_MAX = {.bytes = UINT32_MAX, .extent = {UINT32_MAX, UINT32_MAX}};
 
 static inline bool length_is_undefined(Length length) {
   return length.bytes == 0 && length.extent.column != 0;
@@ -37,7 +39,7 @@ static inline Length length_sub(Length len1, Length len2) {
 }
 
 static inline Length length_zero(void) {
-  Length result = {0, {0, 0}};
+  Length result = {.bytes = 0, .extent = {0, 0}};
   return result;
 }
 
