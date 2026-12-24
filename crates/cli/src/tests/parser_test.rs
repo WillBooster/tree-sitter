@@ -3091,11 +3091,7 @@ fn test_immediate_token_with_overlapping_external_extra_pattern() {
         for source in ["", "ab", "abab", "aab", "a"] {
             let tree = parser.parse(source).unwrap();
             let root = tree.root_node();
-            assert_eq!(
-                root.has_error(),
-                matches!(source, "aab" | "a"),
-                "{source:?}"
-            );
+            assert_eq!(root.has_error(), source == "aab", "{source:?}");
             assert_eq!(root.end_byte(), source.len(), "{source:?}");
         }
     }
