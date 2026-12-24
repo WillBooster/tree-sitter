@@ -1,4 +1,6 @@
-use rustc_hash::FxHashMap;
+use std::cmp;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Generator;
 use crate::tables::ActionListId;
@@ -160,35 +162,171 @@ fn serialize(
     words
 }
 
+const MAX_SAMPLED_ROWS: usize = 8192;
+
+struct ColumnBlock {
+    columns: Vec<usize>,
+    /// The value of the block in each sampled row, as a number that identifies it.
+    values: Vec<u32>,
+    distinct: usize,
+}
+
+/// Orders the columns so that `intern_blocks` finds few distinct blocks at every level: starting from single columns, it
+/// repeatedly joins those pairs of blocks whose values depend most on each other.
 fn column_order(cells: &[u16], width: usize) -> Vec<usize> {
-    let rows = cells.len() / width;
-    let mut samples = vec![Vec::new(); width];
-    for row in cells.chunks_exact(width).step_by(rows.div_ceil(1024)) {
-        for (col, &value) in samples.iter_mut().zip(row) {
-            col.push(value);
+    let mut seen = FxHashSet::default();
+    let rows = cells
+        .chunks_exact(width)
+        .filter(|&row| seen.insert(row))
+        .collect::<Vec<_>>();
+    let sample = rows
+        .iter()
+        .step_by(rows.len().div_ceil(MAX_SAMPLED_ROWS))
+        .collect::<Vec<_>>();
+    let mut blocks = (0..width)
+        .map(|column| {
+            let values = sample.iter().map(|row| u64::from(row[column]));
+            ColumnBlock::new(vec![column], values)
+        })
+        .collect::<Vec<_>>();
+    let mut size = 1;
+    while blocks
+        .iter()
+        .filter(|block| block.columns.len() == size)
+        .count()
+        > 1
+    {
+        blocks = join_blocks(blocks, size);
+        size *= 2;
+    }
+    // Every block starts at a multiple of its size if larger ones come first.
+    blocks.sort_by_key(|block| cmp::Reverse(block.columns.len()));
+    blocks.into_iter().flat_map(|block| block.columns).collect()
+}
+
+/// Joins the blocks of `size` columns in pairs, at most leaving one over.
+fn join_blocks(blocks: Vec<ColumnBlock>, size: usize) -> Vec<ColumnBlock> {
+    let mut pairs = Vec::new();
+    let mut counter = PairCounter::default();
+    for (a, left) in blocks.iter().enumerate() {
+        for (b, right) in blocks.iter().enumerate().skip(a + 1) {
+            if left.columns.len() == size && right.columns.len() == size {
+                let saved = left.distinct + right.distinct;
+                pairs.push((
+                    counter.count(left, right).cast_signed() - saved.cast_signed(),
+                    a,
+                    b,
+                ));
+            }
         }
     }
-    let mut remaining: Vec<_> = (0..width).collect();
-    let mut index = remaining
-        .iter()
-        .enumerate()
-        .max_by_key(|&(_, &col)| samples[col].iter().filter(|&&v| v != 0).count())
-        .unwrap()
-        .0;
-    let mut order = Vec::with_capacity(width);
-    loop {
-        let col = remaining.swap_remove(index);
-        order.push(col);
-        let Some((next, _)) = remaining.iter().enumerate().min_by_key(|&(_, &other)| {
-            samples[col]
-                .iter()
-                .zip(&samples[other])
-                .map(|(&a, &b)| usize::from(a != b) + usize::from((a == 0) != (b == 0)))
-                .sum::<usize>()
-        }) else {
-            break;
-        };
-        index = next;
+    pairs.sort_unstable();
+    let mut blocks = blocks.into_iter().map(Some).collect::<Vec<_>>();
+    let mut joined = Vec::with_capacity(blocks.len().div_ceil(2));
+    for (_, a, b) in pairs {
+        if blocks[a].is_none() || blocks[b].is_none() {
+            continue;
+        }
+        let (left, right) = (blocks[a].take().unwrap(), blocks[b].take().unwrap());
+        let values = left.values.iter().zip(&right.values);
+        let values = values.map(|(&left, &right)| u64::from(left) << 32 | u64::from(right));
+        joined.push(ColumnBlock::new(
+            [left.columns, right.columns].concat(),
+            values,
+        ));
     }
-    order
+    joined.extend(blocks.into_iter().flatten());
+    joined
+}
+
+impl ColumnBlock {
+    fn new(columns: Vec<usize>, values: impl Iterator<Item = u64>) -> Self {
+        let mut ids = FxHashMap::default();
+        let values = values
+            .map(|value| {
+                let next = ids.len() as u32;
+                *ids.entry(value).or_insert(next)
+            })
+            .collect();
+        Self {
+            columns,
+            values,
+            distinct: ids.len(),
+        }
+    }
+}
+
+/// Counts distinct pairs of values without clearing its memory for each pair of blocks.
+#[derive(Default)]
+struct PairCounter {
+    /// For each value of the left block, the rows that have it.
+    ends: Vec<u32>,
+    rows: Vec<u32>,
+    /// For each value of the right block, the last group in which it was found.
+    found_in: Vec<u64>,
+    group: u64,
+    left: Option<usize>,
+}
+
+impl PairCounter {
+    fn count(&mut self, left: &ColumnBlock, right: &ColumnBlock) -> usize {
+        if self.left != Some(left.columns[0]) {
+            self.group_rows(left);
+            self.left = Some(left.columns[0]);
+        }
+        if self.found_in.len() < right.distinct {
+            self.found_in.resize(right.distinct, 0);
+        }
+        let mut count = 0;
+        let mut start = 0;
+        for &end in &self.ends {
+            self.group += 1;
+            for &row in &self.rows[start as usize..end as usize] {
+                let found_in = &mut self.found_in[right.values[row as usize] as usize];
+                count += usize::from(*found_in != self.group);
+                *found_in = self.group;
+            }
+            start = end;
+        }
+        count
+    }
+
+    fn group_rows(&mut self, block: &ColumnBlock) {
+        self.rows = (0..block.values.len() as u32).collect();
+        self.rows.sort_by_key(|&row| block.values[row as usize]);
+        self.ends = vec![0; block.distinct];
+        for (index, &row) in self.rows.iter().enumerate() {
+            self.ends[block.values[row as usize] as usize] = index as u32 + 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_column_order_joins_dependent_columns() {
+        // Columns 0 and 3, 1 and 4, and 2 and 5 depend on each other. Column 6 is left over.
+        let cells = (0..512u16)
+            .flat_map(|row| {
+                let digits = [row % 8, row / 8 % 8, row / 64];
+                [
+                    digits[0],
+                    digits[1],
+                    digits[2],
+                    digits[0] + 9,
+                    digits[1] + 9,
+                    digits[2] + 9,
+                    0,
+                ]
+            })
+            .collect::<Vec<_>>();
+        let order = column_order(&cells, 7);
+
+        for pair in order[..6].chunks(2) {
+            assert_eq!(pair[0].abs_diff(pair[1]), 3, "{order:?}");
+        }
+        assert_eq!(order[6], 6);
+    }
 }

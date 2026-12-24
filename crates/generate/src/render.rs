@@ -1,3 +1,4 @@
+mod base_selection;
 mod block_table;
 
 use std::{
@@ -132,6 +133,21 @@ macro_rules! dedent {
 struct SmallParseRow {
     index: usize,
     values: Vec<u16>,
+}
+
+/// The encoded rows, and the map entry of each state for them.
+struct SmallRows {
+    tables: SmallTables,
+    terminal_map: Vec<usize>,
+    goto_by_state: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct RowMode {
+    described: bool,
+    minimize: bool,
+    /// The row must not be based on another one, so that others can be based on it.
+    is_base: bool,
 }
 
 type SmallStateGroups = Vec<((u32, SymbolType), Vec<Symbol>)>;
@@ -1504,16 +1520,16 @@ impl Generator {
         let nonterm_count = self.parse_table.symbols.len() - self.token_count;
         let (non_empty_goto_states, dir_words, goto_map_index, next_index) =
             self.reserve_goto_directory(nonterm_count)?;
-        let mut tables = SmallTables {
-            next_index,
-            ..SmallTables::default()
-        };
-        let (terminal_map, goto_by_state) = self.populate_small_parse_rows(
-            nonterm_count,
-            parse_table_entries,
-            next_parse_action_list_index,
-            &mut tables,
-        )?;
+        let groups = (0..self.parse_table.states.len())
+            .map(|state_id| {
+                self.small_state_groups(state_id, parse_table_entries, next_parse_action_list_index)
+            })
+            .collect::<Vec<_>>();
+        let SmallRows {
+            tables,
+            terminal_map,
+            goto_by_state,
+        } = self.smallest_rows(&groups, next_index)?;
         self.uses_block_table = false;
         if let Some(values) = self.block_table(
             parse_table_entries,
@@ -1584,45 +1600,69 @@ impl Generator {
         Ok((non_empty_goto_states, dir_words, goto_map_index, next_index))
     }
 
-    fn populate_small_parse_rows(
+    /// Encodes the rows in the order of the states, then again with chosen bases, and returns the smaller result.
+    fn smallest_rows(
         &self,
-        nonterm_count: usize,
-        parse_table_entries: &mut FxHashMap<ActionListId, u32>,
-        next_parse_action_list_index: &mut u32,
-        tables: &mut SmallTables,
-    ) -> RenderResult<(Vec<usize>, Vec<usize>)> {
-        let state_count = self.parse_table.states.len();
+        groups: &[[SmallStateGroups; 2]],
+        next_index: usize,
+    ) -> RenderResult<SmallRows> {
         let hot = self.hot_parse_states();
-        let is_cold = |state_id: usize| {
-            hot.as_ref()
-                .map_or(state_id >= self.large_state_count, |hot| !hot[state_id])
+        let rows = self.encode_small_rows(groups, hot.as_deref(), None, next_index)?;
+        let is_base =
+            [0, 1].map(|half| self.choose_bases(groups, hot.as_deref(), half, &rows.tables));
+        let based = self.encode_small_rows(groups, hot.as_deref(), Some(&is_base), next_index)?;
+        Ok(if based.tables.next_index < rows.tables.next_index {
+            based
+        } else {
+            rows
+        })
+    }
+
+    fn is_cold(&self, hot: Option<&[bool]>, state_id: usize) -> bool {
+        hot.map_or(state_id >= self.large_state_count, |hot| !hot[state_id])
+    }
+
+    /// Encodes the terminal rows, then the goto rows. A row can only be based on an earlier one, so hot rows and chosen
+    /// bases come first.
+    fn encode_small_rows(
+        &self,
+        groups: &[[SmallStateGroups; 2]],
+        hot: Option<&[bool]>,
+        is_base: Option<&[Vec<bool>; 2]>,
+        next_index: usize,
+    ) -> RenderResult<SmallRows> {
+        let state_count = groups.len();
+        let mut tables = SmallTables {
+            next_index,
+            ..SmallTables::default()
         };
-        let mut state_ids = (0..state_count).collect::<Vec<_>>();
-        state_ids.sort_by_key(|&state_id| is_cold(state_id));
-        let mut terminal_map = vec![0usize; state_count - self.large_state_count];
-        let mut goto_by_state = vec![0usize; state_count];
-        for state_id in state_ids {
-            let described = is_cold(state_id);
-            let minimize = hot.is_some() && described;
-            let (terminal_groups, goto_groups) = self.small_state_groups(
-                state_id,
-                parse_table_entries,
-                next_parse_action_list_index,
-            );
-            if state_id >= self.large_state_count {
-                terminal_map[state_id - self.large_state_count] =
-                    self.add_small_terminal_row(&terminal_groups, minimize, described, tables)?;
-            }
-            if nonterm_count > 0
-                && !self.parse_table.states[state_id]
-                    .nonterminal_entries
-                    .is_empty()
-            {
-                goto_by_state[state_id] =
-                    self.add_small_goto_row(&goto_groups, minimize, described, tables)?;
+        let mut map = [0, 1].map(|_| vec![0; state_count]);
+        for half in 0..2 {
+            let is_base = |state_id: usize| is_base.is_some_and(|is_base| is_base[half][state_id]);
+            let mut state_ids = (0..state_count).collect::<Vec<_>>();
+            state_ids.sort_by_key(|&state_id| (self.is_cold(hot, state_id), !is_base(state_id)));
+            for state_id in state_ids {
+                let described = self.is_cold(hot, state_id);
+                let mode = RowMode {
+                    described,
+                    minimize: hot.is_some() && described,
+                    is_base: is_base(state_id),
+                };
+                let groups = &groups[state_id][half];
+                if half == 0 && state_id >= self.large_state_count {
+                    map[0][state_id] = self.add_small_terminal_row(groups, mode, &mut tables)?;
+                } else if half == 1 && !groups.is_empty() {
+                    map[1][state_id] = self.add_small_goto_row(groups, mode, &mut tables)?;
+                }
             }
         }
-        Ok((terminal_map, goto_by_state))
+        let [mut terminal_map, goto_by_state] = map;
+        terminal_map.drain(..self.large_state_count);
+        Ok(SmallRows {
+            tables,
+            terminal_map,
+            goto_by_state,
+        })
     }
 
     fn hot_parse_states(&self) -> Option<Vec<bool>> {
@@ -1711,15 +1751,18 @@ impl Generator {
     fn add_small_terminal_row(
         &self,
         groups: &SmallStateGroups,
-        minimize: bool,
-        described: bool,
+        RowMode {
+            described,
+            minimize,
+            is_base,
+        }: RowMode,
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
         let entries = self.row_entries(groups);
         if let Some(&offset) = tables.row_offsets.get(&entries) {
             return Ok(offset);
         }
-        if described {
+        if described && !is_base {
             let plain_words = self.plain_row_words(groups, &entries, minimize, tables);
             let base_value = |_: usize| 0;
             let delta = Self::best_delta(&tables.bases[0], &entries, &entries, base_value);
@@ -1750,8 +1793,7 @@ impl Generator {
     fn add_small_goto_row(
         &self,
         groups: &SmallStateGroups,
-        minimize: bool,
-        described: bool,
+        mode: RowMode,
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
         let entries = self.row_entries(groups);
@@ -1771,15 +1813,15 @@ impl Generator {
             )?;
             return Ok(set_offset | SMALL_STATE_DEFAULT_GOTO_FLAG);
         }
-        if !described {
-            let offset = self.add_plain_row(groups, &entries, minimize, tables)?;
+        if !mode.described {
+            let offset = self.add_plain_row(groups, &entries, mode.minimize, tables)?;
             tables.bases[1].add(offset, entries);
             return Ok(offset);
         }
         if let Some(&offset) = tables.row_offsets.get(&entries) {
             return Ok(offset);
         }
-        self.add_described_goto_or_plain(groups, entries, exceptions, set, minimize, tables)
+        self.add_described_goto_or_plain(groups, entries, exceptions, set, mode, tables)
     }
 
     fn add_described_goto_or_plain(
@@ -1788,10 +1830,10 @@ impl Generator {
         entries: Vec<(usize, u32)>,
         exceptions: Vec<(usize, u32)>,
         set: Vec<u16>,
-        minimize: bool,
+        mode: RowMode,
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
-        let plain_words = self.plain_row_words(groups, &entries, minimize, tables);
+        let plain_words = self.plain_row_words(groups, &entries, mode.minimize, tables);
         let set_words = if tables.symbol_sets.contains_key(&set) {
             0
         } else {
@@ -1804,9 +1846,12 @@ impl Generator {
         };
         let unbased_cost = UNBASED_DESCRIPTOR_WORDS + set_words + exc_words;
         let default_value = |order: usize| self.goto_defaults[order - self.token_count];
-        if let Some((base, diff)) =
+        let delta = if mode.is_base {
+            None
+        } else {
             Self::best_delta(&tables.bases[1], &entries, &exceptions, default_value)
-        {
+        };
+        if let Some((base, diff)) = delta {
             let diff_words = if tables.row_offsets.contains_key(&diff) {
                 0
             } else {
@@ -1826,11 +1871,11 @@ impl Generator {
         }
         if unbased_cost < plain_words {
             let exc_groups = self.entry_groups(&exceptions, SymbolType::NonTerminal);
-            let exc_offset = self.add_plain_row(&exc_groups, &exceptions, minimize, tables)?;
+            let exc_offset = self.add_plain_row(&exc_groups, &exceptions, mode.minimize, tables)?;
             tables.bases[1].add(exc_offset, exceptions);
             return Self::add_descriptor(set, exc_offset, None, tables);
         }
-        let offset = self.add_plain_row(groups, &entries, minimize, tables)?;
+        let offset = self.add_plain_row(groups, &entries, mode.minimize, tables)?;
         tables.bases[1].add(offset, entries);
         Ok(offset)
     }
@@ -2125,18 +2170,31 @@ impl Generator {
             .take(8)
             .map(|(base, _)| {
                 let row = &bases.rows[base as usize].1;
-                let diff = entries
-                    .iter()
-                    .copied()
-                    .filter(|&(order, value)| {
-                        row.binary_search_by_key(&order, |&(order, _)| order)
-                            .map_or_else(|_| base_value(order), |i| row[i].1)
-                            != value
-                    })
-                    .collect::<Vec<_>>();
-                (base as usize, diff)
+                (base as usize, Self::difference(entries, row, &base_value))
             })
             .min_by_key(|(base, diff)| (Self::delta_words(diff), *base))
+    }
+
+    /// The entries that a row has to store if it is based on `base`, which has `base_value` where it has no entry.
+    fn difference(
+        entries: &[(usize, u32)],
+        base: &[(usize, u32)],
+        base_value: impl Fn(usize) -> u32,
+    ) -> Vec<(usize, u32)> {
+        let mut base = base.iter().peekable();
+        entries
+            .iter()
+            .copied()
+            .filter(|&(order, value)| {
+                while base
+                    .next_if(|&&(base_order, _)| base_order < order)
+                    .is_some()
+                {}
+                base.next_if(|&&(base_order, _)| base_order == order)
+                    .map_or_else(|| base_value(order), |&(_, value)| value)
+                    != value
+            })
+            .collect()
     }
 
     fn delta_words(entries: &[(usize, u32)]) -> usize {
@@ -2297,7 +2355,7 @@ impl Generator {
         state_id: usize,
         parse_table_entries: &mut FxHashMap<ActionListId, u32>,
         next_parse_action_list_index: &mut u32,
-    ) -> (SmallStateGroups, SmallStateGroups) {
+    ) -> [SmallStateGroups; 2] {
         let state = &self.parse_table.states[state_id];
         let mut groups = FxHashMap::<(u32, SymbolType), Vec<Symbol>>::default();
         if state_id >= self.large_state_count {
@@ -2329,9 +2387,10 @@ impl Generator {
         for (_, symbols) in &mut groups {
             symbols.sort_unstable_by_key(|symbol| self.symbol_order[symbol]);
         }
-        groups
+        let (terminals, gotos) = groups
             .into_iter()
-            .partition(|((_, kind), _)| *kind == SymbolType::Terminal)
+            .partition(|((_, kind), _)| *kind == SymbolType::Terminal);
+        [terminals, gotos]
     }
 
     fn small_goto_value(&self, action: GotoAction, state_id: usize) -> u32 {
