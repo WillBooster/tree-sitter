@@ -555,6 +555,28 @@ fn test_tree_cursor_child_for_point() {
 }
 
 #[test]
+fn test_tree_cursor_child_for_byte_past_hidden_child() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("python")).unwrap();
+    let tree = parser.parse(r#"x = "\nab\n""#).unwrap();
+    let content = tree
+        .root_node()
+        .named_descendant_for_byte_range(5, 11)
+        .unwrap();
+    assert_eq!(content.kind(), "string_content");
+
+    // Byte 8 is in `ab`, which is not a node, so the first child that contains or starts after it
+    // is the second escape sequence. `ab` and the first escape sequence sit in a hidden repetition
+    // that ends after byte 8, which the search has to back out of.
+    let mut cursor = content.walk();
+    assert_eq!(cursor.goto_first_child_for_byte(8), Some(1));
+    assert_eq!(
+        (cursor.node().kind(), cursor.node().byte_range()),
+        ("escape_sequence", 9..11)
+    );
+}
+
+#[test]
 fn test_tree_node_equality() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("rust")).unwrap();

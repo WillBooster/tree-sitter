@@ -339,16 +339,6 @@ void wb_ts_tree_delete(TSTree *self);
 TSNode wb_ts_tree_root_node(const TSTree *self);
 
 /**
- * Get the root node of the syntax tree, but with its position
- * shifted forward by the given offset.
- */
-TSNode wb_ts_tree_root_node_with_offset(
-  const TSTree *self,
-  uint32_t offset_bytes,
-  TSPoint offset_extent
-);
-
-/**
  * Get the language that was used to parse the syntax tree.
  *
  * When Tree-sitter is compiled to WebAssembly, this returns the original
