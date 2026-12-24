@@ -9548,12 +9548,13 @@ fn test_unclosed_long_chain_after_earlier_error_keeps_next_function() {
 fn test_resuming_paused_long_chain_reduces_it_first() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("python")).unwrap();
-    let chain = format!("{}c : 1", "- ".repeat(17));
-    let source = format!("f(;\n{chain}\ndef tail():\n  return 0\n");
+    let chain = format!("{}c :", "- ".repeat(17));
+    let source = format!("f(;\n{chain} 1\ndef tail():\n  return 0\n");
     let tree = parser.parse(&source).unwrap();
     let root = tree.root_node();
     let chain_start = root.descendant_for_byte_range(4, 5).unwrap();
     let error = root.child_with_descendant(chain_start).unwrap();
+    assert!(error.is_error());
     assert_eq!(error.byte_range(), 4..4 + chain.len());
     assert!(root.to_sexp().contains("(function_definition"));
 }
