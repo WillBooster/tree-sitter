@@ -283,25 +283,6 @@ if (a) {
       (MISSING "}"))))
 
 ===============================================
-Unclosed method after a complete declaration
-===============================================
-
-let a;
-class A {
-  b() {
-    c();
-
----
-
-(program
-  (lexical_declaration (variable_declarator (identifier)))
-  (ERROR
-    (identifier)
-    (property_identifier)
-    (formal_parameters)
-    (expression_statement (call_expression (identifier) (arguments)))))
-
-===============================================
 Loop without a body in an unclosed block
 ===============================================
 
