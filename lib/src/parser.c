@@ -2800,10 +2800,6 @@ static bool ts_parser__insert_missing_token(
       self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
     )) continue;
 
-    if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
-      self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
-    )) continue;
-
     // In case the parser is currently outside of any included range, the lexer will
     // snap to the beginning of the next included range. The missing token's padding
     // must be assigned to position it within the next included range.
