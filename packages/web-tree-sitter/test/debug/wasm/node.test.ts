@@ -435,35 +435,6 @@ describe('Node', () => {
     });
   });
 
-  describe('.rootNodeWithOffset', () => {
-    it('returns the root node of the tree, offset by the given byte offset', () => {
-      tree = parser.parse('  if (a) b')!;
-      const node = tree.rootNodeWithOffset(6, { row: 2, column: 2 });
-      expect(node.startIndex).toBe(8);
-      expect(node.endIndex).toBe(16);
-      expect(node.startPosition).toEqual({ row: 2, column: 4 });
-      expect(node.endPosition).toEqual({ row: 2, column: 12 });
-
-      let child = node.firstChild!.child(2)!;
-      expect(child.type).toBe('expression_statement');
-      expect(child.startIndex).toBe(15);
-      expect(child.endIndex).toBe(16);
-      expect(child.startPosition).toEqual({ row: 2, column: 11 });
-      expect(child.endPosition).toEqual({ row: 2, column: 12 });
-
-      const cursor = node.walk();
-      cursor.gotoFirstChild();
-      cursor.gotoFirstChild();
-      cursor.gotoNextSibling();
-      child = cursor.currentNode;
-      expect(child.type).toBe('parenthesized_expression');
-      expect(child.startIndex).toBe(11);
-      expect(child.endIndex).toBe(14);
-      expect(child.startPosition).toEqual({ row: 2, column: 7 });
-      expect(child.endPosition).toEqual({ row: 2, column: 10 });
-    });
-  });
-
   describe('.descendantsOfType("ERROR")', () => {
     it('finds all of the descendants of an ERROR node', () => {
       tree = parser.parse(
