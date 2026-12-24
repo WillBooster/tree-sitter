@@ -312,3 +312,19 @@ a ? // c
 (program
   (ERROR (identifier))
   (comment))
+
+===============================================
+Unclosed call that could start a method
+===============================================
+
+{ b(x
+
+---
+
+(program
+  (statement_block
+    (expression_statement
+      (call_expression
+        (identifier)
+        (arguments (identifier) (MISSING ")"))))
+    (MISSING "}")))

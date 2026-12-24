@@ -2702,6 +2702,18 @@ static bool ts_parser__try_insert_missing_token(
   bool at_end
 );
 
+// Performs any reductions that can happen in this state, regardless of the lookahead. After
+// skipping one or more invalid tokens, the parser might find a token that would have allowed
+// a reduction to take place.
+static void ts_parser__reduce_before_recovery(TSParser *self, StackVersion version, const LookaheadToken *lookahead) {
+  // Pausing at the error resets the node count of the version, so the token carries the count from before.
+  unsigned progress = lookahead->node_count_since_error + wb_ts_stack_node_count_since_error(self->stack, version);
+  ts_parser__do_all_potential_reductions(
+    self, version, 0, true,
+    ts_parser__repeated_reduction_limit(self, version, progress, MAX_REPEATED_REDUCTION_COUNT)
+  );
+}
+
 // An external scanner can return an empty token, such as a dedent, before the whitespace at the end of input.
 static bool ts_parser__is_at_end(TSParser *self, Subtree lookahead, Length position) {
   if (ts_subtree_symbol(lookahead) == ts_builtin_sym_end) return true;
@@ -2724,15 +2736,7 @@ static void ts_parser__handle_error(
 ) {
   uint32_t previous_version_count = wb_ts_stack_version_count(self->stack);
 
-  // Perform any reductions that can happen in this state, regardless of the lookahead. After
-  // skipping one or more invalid tokens, the parser might find a token that would have allowed
-  // a reduction to take place.
-  // Pausing at the error resets the node count of the version, so the token carries the count from before.
-  unsigned progress = lookahead.node_count_since_error + wb_ts_stack_node_count_since_error(self->stack, version);
-  ts_parser__do_all_potential_reductions(
-    self, version, 0, true,
-    ts_parser__repeated_reduction_limit(self, version, progress, MAX_REPEATED_REDUCTION_COUNT)
-  );
+  ts_parser__reduce_before_recovery(self, version, &lookahead);
   uint32_t version_count = wb_ts_stack_version_count(self->stack);
   Length position = wb_ts_stack_position(self->stack, version);
 
@@ -3419,6 +3423,33 @@ static bool ts_parser__compact_binding_versions(TSParser *self) {
   return wb_ts_stack_version_count(self->stack) < count;
 }
 
+// Recovering the first of several paused versions can accept an ERROR tree before the others are resumed, although a
+// missing token would complete the input for one of them.
+static bool ts_parser__complete_paused_version(TSParser *self, StackVersion first) {
+  uint32_t paused_count = wb_ts_stack_version_count(self->stack);
+  for (StackVersion i = first; i < paused_count; i++) {
+    if (!wb_ts_stack_is_paused(self->stack, i)) continue;
+    StackVersion version = wb_ts_stack_copy_version(self->stack, i);
+    LookaheadToken lookahead = wb_ts_stack_resume(self->stack, version);
+    Length position = wb_ts_stack_position(self->stack, version);
+    if (ts_parser__is_at_end(self, lookahead.subtree, position)) {
+      ts_parser__reduce_before_recovery(self, version, &lookahead);
+      uint32_t version_count = wb_ts_stack_version_count(self->stack);
+      bool is_completed = ts_parser__insert_missing_token_completing_input(
+        self, version, version + 1, version_count, lookahead.subtree, position
+      );
+      if (is_completed) {
+        for (StackVersion v = version_count; v-- > first;) wb_ts_stack_remove_version(self->stack, v);
+        return true;
+      }
+    }
+    while (wb_ts_stack_version_count(self->stack) > version) {
+      wb_ts_stack_remove_version(self->stack, wb_ts_stack_version_count(self->stack) - 1);
+    }
+  }
+  return false;
+}
+
 static unsigned ts_parser__condense_stack(TSParser *self) {
   if (
     wb_ts_stack_version_count(self->stack) == 1 &&
@@ -3543,9 +3574,10 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
       } else {
         first_recovery = 0;
       }
-      LOG("resume version:%u", i);
       unsigned cost = wb_ts_stack_error_cost(self->stack, i);
       if (cost < min_error_cost) min_error_cost = cost;
+      if (!has_active_version && i + 1 < n && ts_parser__complete_paused_version(self, i)) return min_error_cost;
+      LOG("resume version:%u", i);
       LookaheadToken lookahead = wb_ts_stack_resume(self->stack, i);
       if (accept_limit) {
         if (ts_subtree_is_eof(lookahead.subtree)) {
