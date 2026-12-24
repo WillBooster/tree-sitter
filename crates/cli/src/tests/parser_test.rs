@@ -9521,6 +9521,36 @@ fn test_repeated_errors_in_nested_constructs_take_linear_time() {
 }
 
 #[test]
+fn test_recovery_does_not_repeat_zero_width_constructs() {
+    // At the start of the second line, the scanner returns `<<` where a statement begins, but a word
+    // there after a missing word. Inserting a missing word and then a missing newline returns to the
+    // state before both, so the recovery must not insert them again at each later error.
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("zero_width_recovery_cycle"))
+        .unwrap();
+    let mut count_progress_checks = |bracket_count: usize| {
+        let input = format!("\"${{a$}}${{n{{a\n-t<<$({}-\"", "]".repeat(bracket_count));
+        let mut progress_checks = 0;
+        let tree = parser
+            .parse_with_options(
+                &mut |offset, _| &input.as_bytes()[offset..],
+                Some(ParseOptions::new().progress_callback(&mut |_| {
+                    progress_checks += 1;
+                    ControlFlow::Continue(())
+                })),
+            )
+            .unwrap();
+        assert!(tree.root_node().has_error());
+        assert_eq!(tree.root_node().end_byte(), input.len());
+        progress_checks
+    };
+    let small = count_progress_checks(50);
+    let large = count_progress_checks(200);
+    assert!(large < small * 6, "small={small}, large={large}");
+}
+
+#[test]
 fn test_repair_of_long_construct_after_earlier_error() {
     let table_start = "int ) ;\nint v = 1;\n";
     let source = format!(

@@ -2777,6 +2777,10 @@ static bool ts_parser__missing_token_completes_recovery(
   return false;
 }
 
+static bool ts_parser__reduce_after_missing_token(
+  TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
+);
+
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2819,12 +2823,8 @@ static bool ts_parser__insert_missing_token(
     );
     wb_ts_stack_set_unconfirmed_missing_token(self->stack, version_with_missing_tree, !require_reduction);
 
-    if (ts_parser__do_all_potential_reductions(
-      self, version_with_missing_tree,
-      ts_subtree_symbol(lookahead), any_lookahead,
-      ts_parser__repeated_reduction_limit(
-        self, version, wb_ts_stack_node_count_since_error(self->stack, version), MAX_SUMMARY_DEPTH
-      )
+    if (ts_parser__reduce_after_missing_token(
+      self, version, version_with_missing_tree, ts_subtree_symbol(lookahead), any_lookahead
     )) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
@@ -2840,6 +2840,26 @@ static bool ts_parser__insert_missing_token(
       wb_ts_stack_remove_version(self->stack, version_with_missing_tree);
     }
   } while (require_reduction);
+  return false;
+}
+
+// A missing token after which every version derived from it is back in a state that the version was already in at
+// this byte, after an earlier missing token or error, consumes no input and only adds cost. Such a version would lex
+// the same lookahead again, and recovery would insert the same zero-width construct at every error, without bound.
+static bool ts_parser__reduce_after_missing_token(
+  TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
+) {
+  if (!ts_parser__do_all_potential_reductions(
+    self, version_with_missing_tree, lookahead, any_lookahead,
+    ts_parser__repeated_reduction_limit(
+      self, version, wb_ts_stack_node_count_since_error(self->stack, version), MAX_SUMMARY_DEPTH
+    )
+  )) return false;
+  for (StackVersion v = version_with_missing_tree; v < wb_ts_stack_version_count(self->stack); v++) {
+    if (!wb_ts_stack_was_in_state_at_position(
+      self->stack, version, wb_ts_stack_state(self->stack, v), MAX_SUMMARY_DEPTH
+    )) return true;
+  }
   return false;
 }
 
