@@ -202,7 +202,7 @@ Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *, Subtree, uint32_t);
 MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);
 void wb_ts_subtree_release(SubtreePool *pool, Subtree self);
-int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
+int wb_ts_subtree_compare(Subtree left, Subtree right);
 void wb_ts_subtree_set_symbol(
   SubtreePool *pool, MutableSubtree *self, TSSymbol symbol, const TSLanguage *language
 );

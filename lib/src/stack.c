@@ -927,7 +927,7 @@ static SubtreeArray stack__materialize_reduction(
         ReductionPath a = *array_get(paths, left);
         ReductionPath b = *array_get(paths, right);
         if (a.subtree.bits != b.subtree.bits) {
-          comparison = wb_ts_subtree_compare(a.subtree, b.subtree, self->subtree_pool);
+          comparison = wb_ts_subtree_compare(a.subtree, b.subtree);
         }
         left = a.previous;
         right = b.previous;

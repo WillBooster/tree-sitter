@@ -843,15 +843,15 @@ typedef struct {
 // such items are queued instead, which can make a comparison walk more of a repetition.
 #define MAX_NESTED_REPETITION_COMPARISONS 32
 
-static int ts_subtree__compare(Subtree, Subtree, SubtreePool *, SubtreeArray *, unsigned);
-static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, SubtreeArray *, CompareScratch *, unsigned);
+static int ts_subtree__compare(Subtree, Subtree, SubtreeArray *, unsigned);
+static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreeArray *, CompareScratch *, unsigned);
 static void ts_subtree__push_pairs(SubtreeArray *, const Subtree *, const Subtree *, uint32_t);
 static bool ts_subtree__expand_larger_repetition_node(SubtreeArray *, SubtreeArray *, TSSymbol);
 static void ts_subtree__expand_repetition_node(SubtreeArray *);
 
-int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
+int wb_ts_subtree_compare(Subtree left, Subtree right) {
   SubtreeArray stack = array_new();
-  int result = ts_subtree__compare(left, right, pool, &stack, 0);
+  int result = ts_subtree__compare(left, right, &stack, 0);
   array_delete(&stack);
   return result;
 }
@@ -859,7 +859,7 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
 // Compares `left` and `right` using `stack`, which must be empty, for the pairs still to compare.
 // `depth` counts the repetition comparisons this one is nested in.
 // code-gauge-allow functionNcss -- the comparison loop owns the scratch arrays it frees on every exit
-static int ts_subtree__compare(Subtree left, Subtree right, SubtreePool *pool, SubtreeArray *stack, unsigned depth) {
+static int ts_subtree__compare(Subtree left, Subtree right, SubtreeArray *stack, unsigned depth) {
   CompareScratch scratch = {array_new(), array_new(), array_new(), array_new(), array_new()};
   array_push(stack, left);
   array_push(stack, right);
@@ -874,7 +874,7 @@ static int ts_subtree__compare(Subtree left, Subtree right, SubtreePool *pool, S
     else if (ts_subtree_symbol(left) < ts_subtree_symbol(right)) result = -1;
     else if (ts_subtree_symbol(right) < ts_subtree_symbol(left)) result = 1;
     else if (ts_subtree_is_repetition(left) && ts_subtree_is_repetition(right)) {
-      result = ts_subtree__compare_repetitions(left, right, pool, stack, &scratch, depth);
+      result = ts_subtree__compare_repetitions(left, right, stack, &scratch, depth);
     }
     else if (ts_subtree_child_count(left) < ts_subtree_child_count(right)) result = -1;
     else if (ts_subtree_child_count(right) < ts_subtree_child_count(left)) result = 1;
@@ -906,7 +906,6 @@ static int ts_subtree__compare(Subtree left, Subtree right, SubtreePool *pool, S
 static int ts_subtree__compare_repetitions(
   Subtree left,
   Subtree right,
-  SubtreePool *pool,
   SubtreeArray *stack,
   CompareScratch *scratch,
   unsigned depth
@@ -943,7 +942,7 @@ static int ts_subtree__compare_repetitions(
       decision = ts_subtree_symbol(left_top) < ts_subtree_symbol(right_top) ? -1 : 1;
     } else if (depth < MAX_NESTED_REPETITION_COMPARISONS) {
       SubtreeArray nested_stack = array_new();
-      decision = ts_subtree__compare(left_top, right_top, pool, &nested_stack, depth + 1);
+      decision = ts_subtree__compare(left_top, right_top, &nested_stack, depth + 1);
       array_delete(&nested_stack);
     } else {
       array_push(&scratch->left_items, left_top);
