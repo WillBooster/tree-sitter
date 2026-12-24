@@ -109,6 +109,7 @@ SubtreePool wb_ts_subtree_pool_new(uint32_t capacity) {
   return (SubtreePool) {
     .arena = {0},
     .tree_stack = array_new(),
+    .compare_state = {array_new(), array_new(), 0},
   };
 }
 
@@ -123,6 +124,13 @@ void wb_ts_subtree_pool_delete(SubtreePool *self) {
   wb_ts_tree_arena_slab_free_all(self->arena.head);
   self->arena = (TreeArena) {0};
   if (self->tree_stack.contents) array_delete(&self->tree_stack);
+  CompareState *compare_state = &self->compare_state;
+  for (uint32_t i = 0; i < compare_state->cursors.size; i++) {
+    array_delete(&compare_state->cursors.contents[i].left);
+    array_delete(&compare_state->cursors.contents[i].right);
+  }
+  array_delete(&compare_state->cursors);
+  array_delete(&compare_state->pairs);
 }
 
 TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self) {
@@ -831,20 +839,6 @@ void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
   }
 }
 
-// The two sides of a repetition comparison, walked in step from their ends.
-typedef struct {
-  SubtreeArray left;
-  SubtreeArray right;
-  TSSymbol symbol;
-} RepetitionCursor;
-
-// `cursors` keeps the arrays of finished cursors for reuse; only the first `active` are in use.
-typedef struct {
-  SubtreeArray pairs;
-  Array(RepetitionCursor) cursors;
-  uint32_t active;
-} CompareState;
-
 static int ts_subtree__compare_pair(CompareState *, Subtree, Subtree);
 static int ts_subtree__start_repetition_comparison(CompareState *, Subtree, Subtree);
 static int ts_subtree__advance_repetition_comparison(CompareState *);
@@ -858,25 +852,20 @@ static void ts_subtree__expand_repetition_node(SubtreeArray *, TSSymbol);
 //
 // `pairs` holds the pairs still to compare, the next on top. A pair of null subtrees stands for the
 // innermost active repetition cursor: it resumes that cursor once the pairs above it compare equal.
-int wb_ts_subtree_compare(Subtree left, Subtree right) {
+int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   if (left.bits == right.bits) return 0;
-  CompareState state = {array_new(), array_new(), 0};
-  array_push(&state.pairs, left);
-  array_push(&state.pairs, right);
+  CompareState *state = &pool->compare_state;
+  array_clear(&state->pairs);
+  state->active = 0;
+  array_push(&state->pairs, left);
+  array_push(&state->pairs, right);
 
   int result = 0;
-  while (result == 0 && state.pairs.size > 0) {
-    right = array_pop(&state.pairs);
-    left = array_pop(&state.pairs);
-    result = ts_subtree__compare_pair(&state, left, right);
+  while (result == 0 && state->pairs.size > 0) {
+    right = array_pop(&state->pairs);
+    left = array_pop(&state->pairs);
+    result = ts_subtree__compare_pair(state, left, right);
   }
-
-  for (uint32_t i = 0; i < state.cursors.size; i++) {
-    array_delete(&state.cursors.contents[i].left);
-    array_delete(&state.cursors.contents[i].right);
-  }
-  array_delete(&state.cursors);
-  array_delete(&state.pairs);
   return result;
 }
 

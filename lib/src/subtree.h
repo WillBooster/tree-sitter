@@ -141,11 +141,27 @@ typedef struct {
   void *free_bins[TREE_ARENA_BIN_COUNT];
 } TreeArena;
 
+// The two sides of a repetition comparison, walked in step from their ends.
+typedef struct {
+  SubtreeArray left;
+  SubtreeArray right;
+  TSSymbol symbol;
+} RepetitionCursor;
+
+// The work of `wb_ts_subtree_compare`, kept between calls for its capacity. `cursors` keeps the
+// arrays of finished cursors for reuse; only the first `active` are in use.
+typedef struct {
+  SubtreeArray pairs;
+  Array(RepetitionCursor) cursors;
+  uint32_t active;
+} CompareState;
+
 typedef struct {
   TSNameRoleStore *role_store;
   bool has_promoted_identifiers;
   TreeArena arena;
   MutableSubtreeArray tree_stack;
+  CompareState compare_state;
 } SubtreePool;
 
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
@@ -202,7 +218,7 @@ Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *, Subtree, uint32_t);
 MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);
 void wb_ts_subtree_release(SubtreePool *pool, Subtree self);
-int wb_ts_subtree_compare(Subtree left, Subtree right);
+int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
 void wb_ts_subtree_set_symbol(
   SubtreePool *pool, MutableSubtree *self, TSSymbol symbol, const TSLanguage *language
 );
