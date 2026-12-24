@@ -6,8 +6,9 @@
 #include "./point.h"
 #include "tree_sitter/api.h"
 
-// `extent` comes first: a 12-byte struct is passed in two registers, and with `extent` as the first
-// 8 bytes, reading it whole doesn't span both halves, which clang can't store-forward.
+// `extent` comes first: the x86-64 System V and AArch64 ABIs pass and return this 12-byte struct in
+// two registers, the first 8 bytes in one, and with `extent` as those 8 bytes, reading it whole
+// doesn't span both registers' stores, which clang can't store-forward.
 typedef struct {
   TSPoint extent;
   uint32_t bytes;
