@@ -328,6 +328,16 @@ static const uint16_t *name_role_next_op(const uint16_t *op) {
   return transfer + 1 + *transfer;
 }
 
+// Whether reducing to `symbol` can change which names are visible before the next token is shifted. Published scopes
+// become visible only with that shift.
+static bool name_role_rebinds(const TSLanguage *language, TSSymbol symbol) {
+  const uint16_t *op = name_role_ops(language, symbol);
+  for (; op && *op; op = name_role_next_op(op)) {
+    if (*op == NameRoleBind || *op == NameRoleFileBind || *op == NameRoleClose) return true;
+  }
+  return false;
+}
+
 static uint32_t name_scope_destination(TSParser *self, StackVersion version, const uint16_t *op,
                                        const uint16_t *contexts) {
   if (!op[3]) return 0;

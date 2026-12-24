@@ -9521,6 +9521,27 @@ fn test_repeated_errors_in_nested_constructs_take_linear_time() {
 }
 
 #[test]
+fn test_closing_ambiguous_nested_construct_in_vain_stays_cheap() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("ambiguous_prefix_chain"))
+        .unwrap();
+    let mut parse = |source: String, has_suffix: bool| {
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            let tree = parser.parse(&source).unwrap();
+            let root = tree.root_node();
+            assert!(!root.has_error());
+            assert_eq!(root.named_child(2).is_some(), has_suffix);
+        })
+    };
+    let chain = |count: usize| format!("{}* c", "* a b ".repeat(count));
+    parse(format!("# s {} s;", chain(100)), true);
+    let nested = parse(format!("{};", chain(1000)), false);
+    let flat = parse(format!("* {}c;", "a ".repeat(3000)), false);
+    assert!(nested < flat * 16, "nested={nested:?}, flat={flat:?}");
+}
+
+#[test]
 fn test_repair_of_long_construct_after_earlier_error() {
     let table_start = "int ) ;\nint v = 1;\n";
     let source = format!(

@@ -85,6 +85,11 @@ static const unsigned MAX_REPEATED_REDUCTION_COUNT = 256;
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
 #define DRY_RUN_MEMO_SIZE 64
+// A version that closes a long nested construct in vain, while another version continues it, would build all its trees at
+// every token. Shorter chains are cheaper to build than to check.
+static const unsigned MIN_REDUCTIONS_BEFORE_DRY_RUN = 16;
+// Bounds that check. An exhausted budget only means that the trees are built.
+static const unsigned MAX_UNWINDING_DRY_RUN_STEPS = 65536;
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -2648,6 +2653,10 @@ typedef struct {
 typedef struct {
   TSSymbol lookahead;
   unsigned remaining_steps;
+  // With a token, guarded shifts of it are checked against the names that `version` binds.
+  Subtree guarded_token;
+  StackVersion version;
+  bool rebinds_names;
   DryRunState rejected[DRY_RUN_MEMO_SIZE];
 } DryRun;
 
@@ -2845,7 +2854,8 @@ static bool ts_parser__insert_missing_token(
 
 // Follows the reductions for the lookahead in the parse table only, as if a token leading to `state` were on top of
 // `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
-// A true one is not: it ignores name-role guards and version limits, and it stands for an exhausted budget.
+// A true one is not: it ignores version limits and name-role guards (except for a guarded token whose binding no
+// reduction can have changed), and it stands for an exhausted budget.
 static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
   if (!run->remaining_steps) return true;
   array_clear(&self->dry_run_steps);
@@ -2883,14 +2893,19 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
     switch (packed & TS_PARSE_ACTION_TYPE_MASK) {
       case TSParseActionTypeReduce: {
         ReduceAction action = ts_language_reduce_action(self->language, self->table_cache.layout, packed);
+        if (run->guarded_token.ptr && name_role_rebinds(self->language, action.symbol)) run->rebinds_names = true;
         if (action.child_count > 0) {
           array_push(&self->dry_run_steps, ((DryRunStep) {node, action.child_count - 1, action.symbol}));
         }
         break;
       }
       case TSParseActionTypeShift:
-        if (!(packed & TS_PARSE_ACTION_EXTRA)) return true;
-        break;
+        if (packed & TS_PARSE_ACTION_EXTRA) break;
+        if (
+          (packed & TS_PARSE_ACTION_GUARDED_SHIFT) && run->guarded_token.ptr && !run->rebinds_names &&
+          !ts_parser__guard_allows_shift(self, run->version, packed, run->guarded_token)
+        ) break;
+        return true;
       default:
         return true;
     }
@@ -3094,10 +3109,13 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
   }
 }
 
+static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead);
+
 static bool ts_parser__advance(
   TSParser *self,
   StackVersion version
 ) {
+  unsigned reduction_count = 0;
   TSStateId state = wb_ts_stack_state(self->stack, version);
   uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
   uint32_t scanner_state_id = wb_ts_stack_external_scanner_state_id(self->stack, version);
@@ -3266,6 +3284,16 @@ reduced:
     LOG_STACK();
     state = wb_ts_stack_state(self->stack, version);
 
+    // A keyword that does not fit can still be parsed as a word.
+    if (
+      ++reduction_count == MIN_REDUCTIONS_BEFORE_DRY_RUN && lookahead.subtree.ptr && !lookahead.is_keyword &&
+      ts_parser__unwinds_in_vain(self, version, lookahead.subtree)
+    ) {
+      LOG("detect_error lookahead:%s", TREE_NAME(lookahead.subtree));
+      wb_ts_stack_pause(self->stack, version, lookahead);
+      return true;
+    }
+
     if (!lookahead.subtree.ptr && self->token_cache.token.cache_kind == CachedExtraLookahead) {
       lookahead = ts_parser__get_extra_cached_token(self, version, state, position,
         wb_ts_stack_external_scanner_state_id(self->stack, version), CachedExtraLookahead);
@@ -3274,6 +3302,31 @@ reduced:
       ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(lookahead.subtree), &table_entry);
     }
   }
+}
+
+// Pausing before the reductions differs from pausing after them only if the version is resumed, which requires that every
+// version at least as good as this one fails.
+static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead) {
+  if (self->performed_guard_repair || wb_ts_stack_extra_context(self->stack, version)) return false;
+  unsigned cost = wb_ts_stack_error_cost(self->stack, version);
+  uint32_t position = wb_ts_stack_position(self->stack, version).bytes;
+  bool has_rival = false;
+  for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack) && !has_rival; i++) {
+    has_rival = i != version && wb_ts_stack_is_active(self->stack, i) &&
+      wb_ts_stack_state(self->stack, i) != ERROR_STATE &&
+      wb_ts_stack_error_cost(self->stack, i) <= cost &&
+      wb_ts_stack_position(self->stack, i).bytes >= position;
+  }
+  if (!has_rival) return false;
+
+  DryRun run = {
+    .lookahead = ts_subtree_symbol(lookahead),
+    .remaining_steps = MAX_UNWINDING_DRY_RUN_STEPS,
+    .guarded_token = self->tree_pool.role_store ? lookahead : NULL_SUBTREE,
+    .version = version,
+  };
+  const StackNode *node = wb_ts_stack_head_node(self->stack, version);
+  return !ts_parser__dry_run_consumes_lookahead(self, &run, node, wb_ts_stack_node_state(node));
 }
 
 static bool ts_parser__compact_binding_versions(TSParser *self) {

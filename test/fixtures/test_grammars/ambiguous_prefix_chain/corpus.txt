@@ -1,0 +1,39 @@
+================================================================================
+A chain without a declared suffix
+================================================================================
+
+* a b * c;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declarator
+    (macro
+      (identifier))
+    (macro
+      (identifier))
+    (declarator
+      (declarator
+        (identifier)))))
+
+================================================================================
+A chain before a declared suffix
+================================================================================
+
+# s * a s * c s;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier))
+  (declarator
+    (macro
+      (identifier))
+    (macro
+      (identifier))
+    (declarator
+      (declarator
+        (identifier))))
+  (suffix
+    (identifier)))
