@@ -3091,11 +3091,7 @@ fn test_immediate_token_with_overlapping_external_extra_pattern() {
         for source in ["", "ab", "abab", "aab", "a"] {
             let tree = parser.parse(source).unwrap();
             let root = tree.root_node();
-            assert_eq!(
-                root.has_error(),
-                matches!(source, "aab" | "a"),
-                "{source:?}"
-            );
+            assert_eq!(root.has_error(), source == "aab", "{source:?}");
             assert_eq!(root.end_byte(), source.len(), "{source:?}");
         }
     }
@@ -8333,113 +8329,197 @@ fn test_grammars_that_should_not_compile() {
         )
         .is_err()
     );
+}
 
-    assert!(
-        generate_parser(
+#[test]
+fn test_error_recovery_with_tokens_that_match_the_empty_string() {
+    // Each grammar's only token can match the empty string, but nothing in the input.
+    for (grammar_json, input) in [
+        (
+            // The lexer reads to the end of the input before falling back to the empty match.
             r#"
-        {
-            "name": "issue_1271",
-            "rules": {
-                "source_file": { "type": "SYMBOL", "name": "identifier" },
-                "identifier": {
-                    "type": "TOKEN",
-                    "content": {
-                        "type": "REPEAT",
-                        "content": { "type": "PATTERN", "value": "a" }
+            {
+                "name": "empty_match_after_reading_ahead",
+                "rules": {
+                    "source_file": { "type": "SYMBOL", "name": "word" },
+                    "word": { "type": "PATTERN", "value": "a*b|" }
+                }
+            }
+            "#,
+            "a",
+        ),
+        (
+            r#"
+            {
+                "name": "issue_1271",
+                "rules": {
+                    "source_file": { "type": "SYMBOL", "name": "identifier" },
+                    "identifier": {
+                        "type": "TOKEN",
+                        "content": {
+                            "type": "REPEAT",
+                            "content": { "type": "PATTERN", "value": "a" }
+                        }
                     }
                 }
-            },
-        }
-        "#
-        )
-        .is_err()
-    );
-
-    assert!(
-        generate_parser(
+            }
+            "#,
+            "b",
+        ),
+        (
             r#"
-        {
-            "name": "issue_1156_expl_1",
-            "rules": {
-                "source_file": {
-                    "type": "TOKEN",
-                    "content": {
-                        "type": "REPEAT",
-                        "content": { "type": "STRING", "value": "c" }
+            {
+                "name": "issue_1156_expl_1",
+                "rules": {
+                    "source_file": {
+                        "type": "TOKEN",
+                        "content": {
+                            "type": "REPEAT",
+                            "content": { "type": "STRING", "value": "c" }
+                        }
                     }
                 }
-            },
-        }
-        "#
-        )
-        .is_err()
-    );
-
-    assert!(
-        generate_parser(
+            }
+            "#,
+            "x",
+        ),
+        (
             r#"
-        {
-            "name": "issue_1156_expl_2",
-            "rules": {
-                "source_file": {
-                    "type": "TOKEN",
-                    "content": {
-                        "type": "CHOICE",
-                        "members": [
-                            { "type": "STRING", "value": "e" },
-                            { "type": "BLANK" }
-                        ]
+            {
+                "name": "issue_1156_expl_2",
+                "rules": {
+                    "source_file": {
+                        "type": "TOKEN",
+                        "content": {
+                            "type": "CHOICE",
+                            "members": [
+                                { "type": "STRING", "value": "e" },
+                                { "type": "BLANK" }
+                            ]
+                        }
                     }
                 }
-            },
-        }
-        "#
-        )
-        .is_err()
-    );
-
-    assert!(
-        generate_parser(
+            }
+            "#,
+            "x",
+        ),
+        (
             r#"
-        {
-            "name": "issue_1156_expl_3",
-            "rules": {
-                "source_file": {
-                    "type": "IMMEDIATE_TOKEN",
-                    "content": {
-                        "type": "REPEAT",
-                        "content": { "type": "STRING", "value": "p" }
+            {
+                "name": "issue_1156_expl_3",
+                "rules": {
+                    "source_file": {
+                        "type": "IMMEDIATE_TOKEN",
+                        "content": {
+                            "type": "REPEAT",
+                            "content": { "type": "STRING", "value": "p" }
+                        }
                     }
                 }
-            },
-        }
-        "#
-        )
-        .is_err()
-    );
-
-    assert!(
-        generate_parser(
+            }
+            "#,
+            "x",
+        ),
+        (
             r#"
-        {
-            "name": "issue_1156_expl_4",
-            "rules": {
-                "source_file": {
-                    "type": "IMMEDIATE_TOKEN",
-                    "content": {
-                        "type": "CHOICE",
-                        "members": [
-                            { "type": "STRING", "value": "r" },
-                            { "type": "BLANK" }
-                        ]
+            {
+                "name": "issue_1156_expl_4",
+                "rules": {
+                    "source_file": {
+                        "type": "IMMEDIATE_TOKEN",
+                        "content": {
+                            "type": "CHOICE",
+                            "members": [
+                                { "type": "STRING", "value": "r" },
+                                { "type": "BLANK" }
+                            ]
+                        }
                     }
                 }
-            },
+            }
+            "#,
+            "x",
+        ),
+    ] {
+        let (parser_name, parser_code) = generate_parser(grammar_json).unwrap();
+        let mut parser = Parser::new();
+        parser
+            .set_language(&get_test_language(&parser_name, &parser_code, None))
+            .unwrap();
+
+        let mut progress_checks = 0;
+        let tree = parser
+            .parse_with_options(
+                &mut |offset, _| &input.as_bytes()[offset..],
+                Some(ParseOptions::new().progress_callback(&mut |_| {
+                    progress_checks += 1;
+                    if progress_checks > 100 {
+                        // error recovery should skip the input rather than the empty token
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                })),
+            )
+            .unwrap_or_else(|| panic!("{parser_name}: error recovery didn't finish"));
+        let root = tree.root_node();
+        assert_eq!(root.end_byte(), input.len(), "{parser_name}");
+        assert!(root.has_error(), "{parser_name}");
+    }
+}
+
+#[test]
+fn test_error_recovery_with_empty_tokens_across_included_range_gaps() {
+    let (parser_name, parser_code) = generate_parser(
+        r#"
+        {
+            "name": "empty_token_in_ranges",
+            "rules": {
+                "source_file": { "type": "SYMBOL", "name": "word" },
+                "word": { "type": "PATTERN", "value": "a*" }
+            }
         }
-        "#
-        )
-        .is_err()
-    );
+        "#,
+    )
+    .unwrap();
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_language(&parser_name, &parser_code, None))
+        .unwrap();
+    let range = |start: usize, end: usize| Range {
+        start_byte: start,
+        end_byte: end,
+        start_point: Point::new(0, start),
+        end_point: Point::new(0, end),
+    };
+    for (input, ranges) in [
+        ("b<%%>b", vec![range(0, 1), range(5, 6)]),
+        ("bbbbbbbbbb", vec![range(0, 1), range(3, 4)]),
+        ("bbbbbbbbbb", vec![range(0, 1), range(2, 2), range(8, 9)]),
+    ] {
+        parser.set_included_ranges(&ranges).unwrap();
+        let mut progress_checks = 0;
+        let tree = parser
+            .parse_with_options(
+                &mut |offset, _| &input.as_bytes()[offset..],
+                Some(ParseOptions::new().progress_callback(&mut |_| {
+                    progress_checks += 1;
+                    if progress_checks > 100 {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                })),
+            )
+            .unwrap_or_else(|| panic!("{input} {ranges:?}: error recovery didn't finish"));
+        let root = tree.root_node();
+        assert_eq!(
+            root.end_byte(),
+            ranges.last().unwrap().end_byte,
+            "{input} {ranges:?}"
+        );
+        assert!(root.has_error(), "{input} {ranges:?}");
+    }
 }
 
 fn chunked_input<'a>(text: &'a str, size: usize) -> impl FnMut(usize, Point) -> &'a [u8] {

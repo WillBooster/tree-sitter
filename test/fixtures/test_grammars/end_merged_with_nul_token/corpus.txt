@@ -1,0 +1,19 @@
+==========================
+Null character at the end
+==========================
+
+a n
+
+---
+
+(source_file (thing))
+
+==================
+Thing at the end
+==================
+
+b n?
+
+---
+
+(source_file (thing))

@@ -1,0 +1,8 @@
+=====================================
+Empty token before trailing whitespace
+=====================================
+
+@ 
+---
+
+(source_file (a (t)))

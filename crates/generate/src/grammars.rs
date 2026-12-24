@@ -391,6 +391,26 @@ impl VariableType {
 }
 
 impl LexicalGrammar {
+    /// The tokens that can match the empty string.
+    pub fn tokens_matching_empty(&self) -> TokenSet {
+        self.tokens_where(|start| self.nfa.can_match_empty(start))
+    }
+
+    /// The tokens that can start with exactly `'\0'`, which the lexer also matches at the end of
+    /// input, but only in a lex state without `End` (see `add_standalone_nul_eof`).
+    pub fn tokens_starting_with_nul(&self) -> TokenSet {
+        self.tokens_where(|start| self.nfa.can_start_with_standalone_nul(start))
+    }
+
+    fn tokens_where(&self, predicate: impl Fn(u32) -> bool) -> TokenSet {
+        self.variables
+            .iter()
+            .enumerate()
+            .filter(|(_, variable)| predicate(variable.start_state))
+            .map(|(index, _)| Symbol::terminal(index))
+            .collect()
+    }
+
     pub fn variable_indices_for_nfa_states<'a>(
         &'a self,
         state_ids: &'a [u32],

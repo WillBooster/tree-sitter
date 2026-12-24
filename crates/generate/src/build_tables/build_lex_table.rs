@@ -102,6 +102,7 @@ pub fn build_lex_table(
         .chain(immediate_keywords.iter())
         .filter(|&keyword| seen_keywords.insert(keyword))
         .collect();
+    let end_sensitive_tokens = EndSensitiveTokens::new(lexical_grammar);
     let indexer = SymbolIndexer::new(syntax_grammar, lexical_grammar);
     let mut entries_by_symbol = vec![None; indexer.token_count() as usize];
     let mut extra_end_states = Vec::new();
@@ -314,6 +315,7 @@ pub fn build_lex_table(
                         && merge_token_set(
                             &mut entry.tokens,
                             &tokens,
+                            &end_sensitive_tokens,
                             token_conflict_map,
                             coincident_token_index,
                         )))
@@ -654,23 +656,15 @@ impl<'a> LexTableBuilder<'a> {
                 self.word_guards.push(guard);
                 self.word_guards.len() - 1
             });
-        let accepts_separators = tokens.iter().any(|token| {
-            token.is_terminal()
-                && !self.lexical_grammar.variables[token.index as usize].is_immediate
-        });
         let mut prefer_eof_to_nul = false;
         let mut nfa_states: Vec<u32> = tokens
             .iter()
-            .filter_map(|token| {
+            .map(|token| {
                 if token.is_terminal() {
-                    Some(self.lexical_grammar.variables[token.index as usize].start_state)
+                    self.lexical_grammar.variables[token.index as usize].start_state
                 } else {
                     prefer_eof_to_nul = true;
-                    if accepts_separators {
-                        self.lexical_grammar.eof_states.clone().last()
-                    } else {
-                        self.lexical_grammar.eof_states.clone().next()
-                    }
+                    self.lexical_grammar.eof_states.end - 1
                 }
             })
             .collect();
@@ -946,10 +940,7 @@ impl<'a> LexTableBuilder<'a> {
             .copied()
             .filter(|&(id, tag)| {
                 tag.is_none()
-                    && matches!(
-                        &self.lexical_grammar.nfa.states[id as usize],
-                        NfaState::Advance { chars, is_sep: false, .. } if chars.chars().eq(['\0'])
-                    )
+                    && self.lexical_grammar.nfa.states[id as usize].is_standalone_nul_advance()
             })
             .collect::<Vec<_>>();
         let Some(mut advance) = self.advance_start_tags(&unstarted, transition, completion) else {
@@ -1167,12 +1158,85 @@ fn check_token_conflicts(
     false
 }
 
+/// The tokens that lex differently depending on what shares their lex state: those that can match
+/// the empty string and those that can start with exactly `'\0'`. They decide whether two token
+/// sets can share a lex state beyond what their pairwise token conflicts show.
+struct EndSensitiveTokens<'a> {
+    lexical_grammar: &'a LexicalGrammar,
+    empty_tokens: TokenSet,
+    nul_tokens: TokenSet,
+    separators_exist: bool,
+}
+
+impl<'a> EndSensitiveTokens<'a> {
+    fn new(lexical_grammar: &'a LexicalGrammar) -> Self {
+        let empty_tokens = lexical_grammar.tokens_matching_empty();
+        let nul_tokens = lexical_grammar.tokens_starting_with_nul();
+        // `eof_states` holds `AcceptEof` followed by the separator states, if any.
+        let separators_exist = lexical_grammar.eof_states.len() > 1;
+        Self {
+            lexical_grammar,
+            empty_tokens,
+            nul_tokens,
+            separators_exist,
+        }
+    }
+
+    /// Whether `a` and `b` sharing a lex state would change what the lexer returns for one of them.
+    /// The lexer accepts a token that can match the empty string before reading a character, so:
+    /// - when only one set has such a token, the lexer can stop before skipping separators or
+    ///   lexing the other set's tokens;
+    /// - when only one set has `End`, the other gains its end-of-input states, so after a separator
+    ///   the lexer can reach a state with no completion but an end-of-input action, and return `End`
+    ///   instead of the empty token it had accepted;
+    /// - when only one set has a token that can follow separators, the lexer prefers the completed
+    ///   empty token over the other tokens of the same precedence.
+    ///
+    /// A token starting with exactly `'\0'` matches the end of input only in a lex state without
+    /// `End`, so neither set may gain `End` when one of them has such a token.
+    fn prevent_merge(&self, a: &TokenSet, b: &TokenSet) -> bool {
+        if a.contains(Symbol::end()) != b.contains(Symbol::end())
+            && self
+                .nul_tokens
+                .iter()
+                .any(|token| a.contains(token) || b.contains(token))
+        {
+            return true;
+        }
+        let mut has_empty = false;
+        for empty in self.empty_tokens.iter() {
+            let in_a = a.contains(empty);
+            if in_a != b.contains(empty) {
+                return true;
+            }
+            has_empty |= in_a;
+        }
+        has_empty
+            && (a.contains(Symbol::end()) != b.contains(Symbol::end())
+                || self.has_separators(a) != self.has_separators(b))
+    }
+
+    /// Whether separators precede a token in `set`, as `populate_state` decides whether to prefer a
+    /// completed token: the end of input's own separators don't count.
+    fn has_separators(&self, set: &TokenSet) -> bool {
+        self.separators_exist
+            && set
+                .terminals()
+                .any(|token| !self.lexical_grammar.variables[token.index as usize].is_immediate)
+    }
+}
+
 fn merge_token_set(
     tokens: &mut TokenSet,
     other: &TokenSet,
+    end_sensitive_tokens: &EndSensitiveTokens,
     token_conflict_map: &TokenConflictMap,
     coincident_token_index: &CoincidentTokenIndex,
 ) -> bool {
+    if end_sensitive_tokens.prevent_merge(tokens, other) {
+        return false;
+    }
+
     if tokens
         .terminals()
         .filter(|terminal| !other.contains_terminal(terminal.index as usize))
