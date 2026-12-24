@@ -9256,9 +9256,8 @@ fn test_external_scanner_state_interning_and_reset_scaling() {
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
 
-    let measure_malformed = |parser: &mut Parser, count: usize| {
-        let mut source = colliding_heredocs[..count].concat();
-        source.push_str("\"\n");
+    let mut measure_malformed = |heredocs: &[String]| {
+        let source = heredocs.concat() + "\"\n";
         fastest_thread_time_per_run(Duration::from_millis(200), || {
             let tree = parser.parse(&source).unwrap();
             let root = tree.root_node();
@@ -9267,11 +9266,15 @@ fn test_external_scanner_state_interning_and_reset_scaling() {
         })
     };
 
-    let small_colliding = measure_malformed(&mut parser, 1_000);
-    let large_colliding = measure_malformed(&mut parser, 10_000);
+    // The same amount of work except for the collisions, so that neither the caches nor a coarse clock affect the ratio.
+    let ordinary_heredocs = (0..colliding_heredocs.len())
+        .map(|index| format!("cat <<X{index:011}\nhello\nX{index:011}\n"))
+        .collect::<Vec<_>>();
+    let ordinary = measure_malformed(&ordinary_heredocs);
+    let colliding = measure_malformed(&colliding_heredocs);
     assert!(
-        large_colliding < small_colliding * 25,
-        "small: {small_colliding:?}, large: {large_colliding:?}"
+        colliding < ordinary * 2,
+        "ordinary: {ordinary:?}, colliding: {colliding:?}"
     );
 
     let measure_small_heredocs = |parser: &mut Parser| {
