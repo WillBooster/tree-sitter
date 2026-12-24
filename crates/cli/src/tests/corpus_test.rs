@@ -1,6 +1,13 @@
-use std::{collections::HashMap, env, fs};
+use std::{
+    collections::HashMap,
+    env, fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+};
 
 use anyhow::Context;
+use tree_sitter::Language;
 use tree_sitter_proc_macro::test_with_seed;
 
 use crate::{
@@ -281,89 +288,139 @@ pub fn test_language_corpus(
 #[test]
 fn test_feature_corpus_files() {
     let test_grammars_dir = fixtures_dir().join("test_grammars");
+    let mut test_paths = fs::read_dir(test_grammars_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.metadata().unwrap().is_dir())
+        .map(|entry| entry.path())
+        .filter(|path| {
+            LANGUAGE_FILTER
+                .as_ref()
+                .is_none_or(|filter| path.file_name().unwrap() == filter.as_str())
+        })
+        .collect::<Vec<_>>();
+    test_paths.sort();
+
+    // Building the parsers takes most of the time, so they are built in parallel. The checks run in
+    // order afterwards, so that their output is not interleaved.
+    let next_index = AtomicUsize::new(0);
+    let worker_count = thread::available_parallelism().map_or(1, usize::from);
+    let mut grammars = thread::scope(|scope| {
+        let workers = (0..worker_count)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut grammars = Vec::new();
+                    loop {
+                        let index = next_index.fetch_add(1, Ordering::Relaxed);
+                        let Some(test_path) = test_paths.get(index) else {
+                            break grammars;
+                        };
+                        grammars.push((index, prepare_feature_grammar(test_path)));
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    grammars.sort_by_key(|(index, _)| *index);
 
     let mut failure_count = 0;
-    for entry in fs::read_dir(test_grammars_dir).unwrap() {
-        let entry = entry.unwrap();
-        if !entry.metadata().unwrap().is_dir() {
-            continue;
-        }
-        let language_name = entry.file_name();
-        let language_name = language_name.to_str().unwrap();
-
-        if let Some(filter) = LANGUAGE_FILTER.as_ref()
-            && language_name != filter
-        {
-            continue;
-        }
-
-        let test_path = entry.path();
-        let mut grammar_path = test_path.join("grammar.js");
-        if !grammar_path.exists() {
-            grammar_path = test_path.join("grammar.json");
-        }
-        let error_message_path = test_path.join("expected_error.txt");
-        let grammar_json = tree_sitter_generate::load_grammar_file(&grammar_path, None)
-            .with_context(|| {
-                format!(
-                    "Could not load grammar file for test language '{language_name}' at {}",
-                    grammar_path.display()
-                )
-            })
-            .unwrap();
-        let generate_result = generate_parser(&grammar_json);
-
-        if error_message_path.exists() {
-            if EXAMPLE_INCLUDE.is_some() || EXAMPLE_EXCLUDE.is_some() {
-                continue;
-            }
-
-            eprintln!("test language: {language_name:?}");
-
-            let expected_message = fs::read_to_string(&error_message_path)
-                .unwrap()
-                .replace("\r\n", "\n");
-            if let Err(e) = generate_result {
-                let actual_message = e.to_string().replace("\r\n", "\n");
-                if expected_message != actual_message {
-                    eprintln!(
-                        "Unexpected error message.\n\nExpected:\n\n`{expected_message}`\nActual:\n\n`{actual_message}`\n",
-                    );
-                    failure_count += 1;
+    for (index, grammar) in grammars {
+        let test_path = &test_paths[index];
+        let language_name = test_path.file_name().unwrap().to_str().unwrap();
+        match grammar {
+            FeatureGrammar::ExpectedError {
+                error_message_path,
+                actual,
+            } => {
+                if EXAMPLE_INCLUDE.is_some() || EXAMPLE_EXCLUDE.is_some() {
+                    continue;
                 }
-            } else {
-                eprintln!("Expected error message but got none for test grammar '{language_name}'");
-                failure_count += 1;
-            }
-        } else {
-            if let Err(e) = &generate_result {
-                eprintln!("Unexpected error for test grammar '{language_name}':\n{e}");
-                failure_count += 1;
-                continue;
-            }
-
-            let corpus_path = test_path.join("corpus.txt");
-            let c_code = generate_result.unwrap().1;
-            let language = get_test_language(language_name, &c_code, Some(&test_path));
-            let test = parse_tests(&corpus_path).unwrap();
-            let tests = flatten_tests(test, EXAMPLE_INCLUDE.as_ref(), EXAMPLE_EXCLUDE.as_ref());
-
-            if !tests.is_empty() {
+                let expected = fs::read_to_string(&error_message_path)
+                    .unwrap()
+                    .replace("\r\n", "\n");
                 eprintln!("test language: {language_name:?}");
+                match actual {
+                    Some(actual) if actual == expected => {}
+                    Some(actual) => {
+                        eprintln!(
+                            "Unexpected error message.\n\nExpected:\n\n`{expected}`\nActual:\n\n`{actual}`\n",
+                        );
+                        failure_count += 1;
+                    }
+                    None => {
+                        eprintln!(
+                            "Expected error message but got none for test grammar '{language_name}'"
+                        );
+                        failure_count += 1;
+                    }
+                }
             }
-
-            for test in tests {
-                eprintln!("  example: {:?}", test.name);
-
-                let passed =
-                    allocations::record(|| test.check_initial_parse(&language, &test.name, true));
-
-                if !passed {
-                    failure_count += 1;
+            FeatureGrammar::GenerationFailed(message) => {
+                eprintln!("Unexpected error for test grammar '{language_name}':\n{message}");
+                failure_count += 1;
+            }
+            FeatureGrammar::Built(language) => {
+                let test = parse_tests(&test_path.join("corpus.txt")).unwrap();
+                let tests = flatten_tests(test, EXAMPLE_INCLUDE.as_ref(), EXAMPLE_EXCLUDE.as_ref());
+                if !tests.is_empty() {
+                    eprintln!("test language: {language_name:?}");
+                }
+                for test in tests {
+                    eprintln!("  example: {:?}", test.name);
+                    let passed = allocations::record(|| {
+                        test.check_initial_parse(&language, &test.name, true)
+                    });
+                    if !passed {
+                        failure_count += 1;
+                    }
                 }
             }
         }
     }
 
     assert!(failure_count == 0, "{failure_count} corpus tests failed");
+}
+
+enum FeatureGrammar {
+    ExpectedError {
+        error_message_path: PathBuf,
+        actual: Option<String>,
+    },
+    GenerationFailed(String),
+    Built(Language),
+}
+
+fn prepare_feature_grammar(test_path: &Path) -> FeatureGrammar {
+    let language_name = test_path.file_name().unwrap().to_str().unwrap();
+    let mut grammar_path = test_path.join("grammar.js");
+    if !grammar_path.exists() {
+        grammar_path = test_path.join("grammar.json");
+    }
+    let grammar_json = tree_sitter_generate::load_grammar_file(&grammar_path, None)
+        .with_context(|| {
+            format!(
+                "Could not load grammar file for test language '{language_name}' at {}",
+                grammar_path.display()
+            )
+        })
+        .unwrap();
+    let generate_result =
+        generate_parser(&grammar_json).map_err(|error| error.to_string().replace("\r\n", "\n"));
+    let error_message_path = test_path.join("expected_error.txt");
+    if error_message_path.exists() {
+        return FeatureGrammar::ExpectedError {
+            error_message_path,
+            actual: generate_result.err(),
+        };
+    }
+    match generate_result {
+        Err(message) => FeatureGrammar::GenerationFailed(message),
+        Ok((_, c_code)) => {
+            FeatureGrammar::Built(get_test_language(language_name, &c_code, Some(test_path)))
+        }
+    }
 }
