@@ -3491,6 +3491,22 @@ fn fastest_thread_time_per_run(window: Duration, mut run: impl FnMut()) -> Durat
 }
 
 #[test]
+fn test_closing_blocks_before_trailing_whitespace_stays_linear() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("scanner_state_at_block_end"))
+        .unwrap();
+    let mut parse = |depth: usize| {
+        let source = format!("{}a();{}", "{".repeat(depth), "\n".repeat(100 * depth));
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
+            assert!(parser.parse(&source).unwrap().root_node().has_error());
+        })
+    };
+    let (short, long) = (parse(400), parse(1600));
+    assert!(long < short * 8, "short={short:?}, long={long:?}");
+}
+
+#[test]
 fn test_recovery_before_malformed_nonterminal_extra() {
     let mut parser = Parser::new();
     parser

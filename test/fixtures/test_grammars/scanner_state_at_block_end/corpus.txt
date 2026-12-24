@@ -1,0 +1,18 @@
+==================
+Unclosed blocks
+==================
+
+{ a(); { b();
+
+
+---
+
+(program
+  (block
+    (body
+      (call (word))
+      (block
+        (body
+          (call (word))
+          (MISSING "}")))
+      (MISSING "}"))))
