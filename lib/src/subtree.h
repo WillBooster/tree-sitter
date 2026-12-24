@@ -366,8 +366,8 @@ static inline Length ts_subtree_padding(Subtree self) {
   if (ts_subtree_is_inline(self)) {
     uint64_t raw = ts_subtree_inline_raw(self.bits);
     Length result = {
-      (uint32_t)((raw >> SUBTREE_INLINE_PAD_BYTES_SHIFT) & SUBTREE_INLINE_PAD_BYTES_MASK),
-      {
+      .bytes = (uint32_t)((raw >> SUBTREE_INLINE_PAD_BYTES_SHIFT) & SUBTREE_INLINE_PAD_BYTES_MASK),
+      .extent = {
         (uint32_t)((raw >> SUBTREE_INLINE_PAD_ROWS_SHIFT) & SUBTREE_INLINE_PAD_ROWS_MASK),
         (uint32_t)((raw >> SUBTREE_INLINE_PAD_COLS_SHIFT) & SUBTREE_INLINE_PAD_COLS_MASK),
       },
@@ -381,7 +381,7 @@ static inline Length ts_subtree_padding(Subtree self) {
 static inline Length ts_subtree_size(Subtree self) {
   if (ts_subtree_is_inline(self)) {
     uint32_t bytes = (uint32_t)((ts_subtree_inline_raw(self.bits) >> SUBTREE_INLINE_SIZE_SHIFT) & SUBTREE_INLINE_SIZE_MASK);
-    Length result = {bytes, {0, bytes}};
+    Length result = {.bytes = bytes, .extent = {0, bytes}};
     return result;
   }
   return self.ptr->size;

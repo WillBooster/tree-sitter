@@ -76,7 +76,7 @@ static inline NodeChildIterator ts_node_iterate_children(const TSNode *node) {
   return (NodeChildIterator) {
     .tree = node->tree,
     .parent = subtree,
-    .position = {wb_ts_node_start_byte(*node), wb_ts_node_start_point(*node)},
+    .position = {.bytes = wb_ts_node_start_byte(*node), .extent = wb_ts_node_start_point(*node)},
     .child_index = 0,
     .structural_child_index = 0,
     .alias_sequence = alias_sequence,
@@ -385,7 +385,7 @@ static inline bool ts_node__length_matches(Length a, Length b, bool use_points) 
 }
 
 static inline bool ts_node__starts_at(TSNode self, Length position, bool use_points) {
-  Length start = {wb_ts_node_start_byte(self), wb_ts_node_start_point(self)};
+  Length start = {.bytes = wb_ts_node_start_byte(self), .extent = wb_ts_node_start_point(self)};
   return ts_node__length_matches(start, position, use_points);
 }
 
@@ -398,7 +398,7 @@ static TSNode ts_node__first_empty_child_at_end(
 ) {
   TSNode node = self;
   uint32_t child_index = 0;
-  Length end = {wb_ts_node_end_byte(self), wb_ts_node_end_point(self)};
+  Length end = {.bytes = wb_ts_node_end_byte(self), .extent = wb_ts_node_end_point(self)};
   bool did_descend = true;
 
   while (did_descend) {
