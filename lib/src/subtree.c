@@ -819,13 +819,23 @@ void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
   }
 }
 
-static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, SubtreeArray *, SubtreeArray *, SubtreeArray *);
+typedef struct {
+  SubtreeArray left_stack;
+  SubtreeArray right_stack;
+  SubtreeArray left_items;
+  SubtreeArray right_items;
+  Array(int) decisions;
+} CompareScratch;
+
+static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, CompareScratch *);
 static void ts_subtree__push_pairs(SubtreePool *, const Subtree *, const Subtree *, uint32_t);
-static void ts_subtree__append_repetition_items(Subtree, SubtreeArray *, SubtreeArray *);
+static bool ts_subtree__expand_larger_repetition_node(SubtreeArray *, SubtreeArray *, TSSymbol);
+static inline bool ts_subtree__is_repetition_node(Subtree, TSSymbol);
+static void ts_subtree__expand_repetition_node(SubtreeArray *);
 
 // code-gauge-allow functionNcss -- the comparison loop owns the scratch arrays it frees on every exit
 int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
-  SubtreeArray left_items = array_new(), right_items = array_new(), stack = array_new();
+  CompareScratch scratch = {array_new(), array_new(), array_new(), array_new(), array_new()};
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left));
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right));
 
@@ -833,12 +843,13 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   while (result == 0 && pool->tree_stack.size > 0) {
     right = ts_subtree_from_mut(array_pop(&pool->tree_stack));
     left = ts_subtree_from_mut(array_pop(&pool->tree_stack));
-    if (left.bits == right.bits) continue;
-
-    if (ts_subtree_symbol(left) < ts_subtree_symbol(right)) result = -1;
+    // A pair of null subtrees marks where a repetition comparison's pending decision applies.
+    if (!left.bits && !right.bits) result = array_pop(&scratch.decisions);
+    else if (left.bits == right.bits) continue;
+    else if (ts_subtree_symbol(left) < ts_subtree_symbol(right)) result = -1;
     else if (ts_subtree_symbol(right) < ts_subtree_symbol(left)) result = 1;
     else if (ts_subtree_is_repetition(left) && ts_subtree_is_repetition(right)) {
-      result = ts_subtree__compare_repetitions(left, right, pool, &left_items, &right_items, &stack);
+      result = ts_subtree__compare_repetitions(left, right, pool, &scratch);
     }
     else if (ts_subtree_child_count(left) < ts_subtree_child_count(right)) result = -1;
     else if (ts_subtree_child_count(right) < ts_subtree_child_count(left)) result = 1;
@@ -846,34 +857,101 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   }
 
   array_clear(&pool->tree_stack);
-  array_delete(&left_items);
-  array_delete(&right_items);
-  array_delete(&stack);
+  array_delete(&scratch.left_stack);
+  array_delete(&scratch.right_stack);
+  array_delete(&scratch.left_items);
+  array_delete(&scratch.right_items);
+  array_delete(&scratch.decisions);
   return result;
 }
 
 // Compares two repetitions of the same symbol by their items, independently of how they are
-// grouped, which depends on where extras landed: first by how many items there are, then by
-// queueing the items on the pool's stack to be compared in order.
+// grouped, which depends on where extras landed: item by item in order, and a repetition that the
+// other one continues sorts first.
+//
+// The two sides are walked in step, expanding nested nodes of the repetition only when needed,
+// the larger one first, so that a subtree both share comes to the top of both stacks and is
+// skipped without being expanded. The alternatives of a tie usually share all but their last
+// items, so this keeps a comparison proportional to the part where they differ. The walk stops at
+// the first pair of items with different symbols, or at the end of either side. Earlier pairs of
+// distinct items with the same symbol are queued on the pool's stack to be compared first, and the
+// decision of the walk applies only if they all compare equal.
+// code-gauge-allow functionCognitiveComplexity -- the in-step walk keeps both stacks and the queued pairs together
+// code-gauge-allow functionNcss -- the in-step walk keeps both stacks and the queued pairs together
 static int ts_subtree__compare_repetitions(
   Subtree left,
   Subtree right,
   SubtreePool *pool,
-  SubtreeArray *left_items,
-  SubtreeArray *right_items,
-  SubtreeArray *stack
+  CompareScratch *scratch
 ) {
-  // A repetition that starts with the other one has more items.
-  if (ts_subtree_children(left)[0].bits == right.bits) return 1;
-  if (ts_subtree_children(right)[0].bits == left.bits) return -1;
-  array_clear(left_items);
-  array_clear(right_items);
-  ts_subtree__append_repetition_items(left, left_items, stack);
-  ts_subtree__append_repetition_items(right, right_items, stack);
-  if (left_items->size < right_items->size) return -1;
-  if (right_items->size < left_items->size) return 1;
-  ts_subtree__push_pairs(pool, left_items->contents, right_items->contents, left_items->size);
+  TSSymbol symbol = ts_subtree_symbol(left);
+  SubtreeArray *left_stack = &scratch->left_stack, *right_stack = &scratch->right_stack;
+  array_clear(left_stack);
+  array_clear(right_stack);
+  array_clear(&scratch->left_items);
+  array_clear(&scratch->right_items);
+  array_push(left_stack, left);
+  array_push(right_stack, right);
+  int decision = 0;
+  while (left_stack->size > 0 && right_stack->size > 0) {
+    Subtree left_top = *array_back(left_stack), right_top = *array_back(right_stack);
+    if (left_top.bits == right_top.bits) {
+      left_stack->size--;
+      right_stack->size--;
+      continue;
+    }
+    if (ts_subtree__expand_larger_repetition_node(left_stack, right_stack, symbol)) continue;
+    if (ts_subtree_symbol(left_top) != ts_subtree_symbol(right_top)) {
+      decision = ts_subtree_symbol(left_top) < ts_subtree_symbol(right_top) ? -1 : 1;
+      break;
+    }
+    left_stack->size--;
+    right_stack->size--;
+    array_push(&scratch->left_items, left_top);
+    array_push(&scratch->right_items, right_top);
+  }
+  // Every pending subtree holds at least one item.
+  if (!decision && left_stack->size > 0) decision = 1;
+  if (!decision && right_stack->size > 0) decision = -1;
+  if (scratch->left_items.size == 0) return decision;
+  array_push(&scratch->decisions, decision);
+  array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(NULL_SUBTREE));
+  array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(NULL_SUBTREE));
+  ts_subtree__push_pairs(pool, scratch->left_items.contents, scratch->right_items.contents, scratch->left_items.size);
   return 0;
+}
+
+// Expands the top of each stack that is a node of the repetition `symbol`, only the larger one when
+// both are. Returns whether either was.
+static bool ts_subtree__expand_larger_repetition_node(
+  SubtreeArray *left_stack,
+  SubtreeArray *right_stack,
+  TSSymbol symbol
+) {
+  Subtree left_top = *array_back(left_stack), right_top = *array_back(right_stack);
+  bool left_is_node = ts_subtree__is_repetition_node(left_top, symbol);
+  bool right_is_node = ts_subtree__is_repetition_node(right_top, symbol);
+  uint32_t left_bytes = ts_subtree_total_bytes(left_top), right_bytes = ts_subtree_total_bytes(right_top);
+  if (left_is_node && (!right_is_node || left_bytes >= right_bytes)) {
+    ts_subtree__expand_repetition_node(left_stack);
+  }
+  if (right_is_node && (!left_is_node || right_bytes >= left_bytes)) {
+    ts_subtree__expand_repetition_node(right_stack);
+  }
+  return left_is_node || right_is_node;
+}
+
+// Whether `tree` groups items of the repetition `symbol` instead of being one of its items.
+static inline bool ts_subtree__is_repetition_node(Subtree tree, TSSymbol symbol) {
+  return ts_subtree_symbol(tree) == symbol && ts_subtree_child_count(tree) > 0;
+}
+
+// Replaces the node on top of `stack` by its children, so that the first child is on top.
+static void ts_subtree__expand_repetition_node(SubtreeArray *stack) {
+  Subtree node = array_pop(stack);
+  for (uint32_t i = ts_subtree_child_count(node); i > 0; i--) {
+    array_push(stack, ts_subtree_children(node)[i - 1]);
+  }
 }
 
 // Queues `count` pairs of subtrees on the pool's stack, so that the first pair is compared first.
@@ -881,24 +959,6 @@ static void ts_subtree__push_pairs(SubtreePool *pool, const Subtree *left, const
   for (uint32_t i = count; i > 0; i--) {
     array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(left[i - 1]));
     array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(right[i - 1]));
-  }
-}
-
-// Appends the items of the repetition `tree` to `items`: its children, with each child of the same
-// symbol replaced by its own items.
-static void ts_subtree__append_repetition_items(Subtree tree, SubtreeArray *items, SubtreeArray *stack) {
-  TSSymbol symbol = ts_subtree_symbol(tree);
-  array_clear(stack);
-  array_push(stack, tree);
-  while (stack->size > 0) {
-    Subtree node = array_pop(stack);
-    if (ts_subtree_symbol(node) == symbol && ts_subtree_child_count(node) > 0) {
-      for (uint32_t i = ts_subtree_child_count(node); i > 0; i--) {
-        array_push(stack, ts_subtree_children(node)[i - 1]);
-      }
-    } else {
-      array_push(items, node);
-    }
   }
 }
 
