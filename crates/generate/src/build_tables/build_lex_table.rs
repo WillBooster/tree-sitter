@@ -1204,10 +1204,10 @@ impl<'a> EmptyTokens<'a> {
     /// The lexer accepts a token that can match the empty string before reading a character, so:
     /// - when only one set has such a token, the lexer can stop before skipping separators or
     ///   lexing the other set's tokens;
-    /// - when only one set has `End`, the lexer returns `End` instead of such a token at the end
-    ///   of input;
-    /// - when only one set has separators, the lexer prefers such a token over the other tokens of
-    ///   the same precedence.
+    /// - when only one set has `End`, the lexer returns such a token, never `End`, at the end of
+    ///   input, because a lex state with a completed token has no end-of-input action;
+    /// - when only one set has a token that can follow separators, the lexer prefers such a token
+    ///   over the other tokens of the same precedence.
     fn prevent_merge(&self, a: &TokenSet, b: &TokenSet) -> bool {
         let mut has_empty = false;
         for empty in self.tokens.iter() {
@@ -1222,14 +1222,13 @@ impl<'a> EmptyTokens<'a> {
                 || self.has_separators(a) != self.has_separators(b))
     }
 
-    /// Whether the lexer can skip separators before a token in `set`: separators precede every
-    /// token that isn't immediate, and the end of input.
+    /// Whether separators precede a token in `set`, as `populate_state` decides whether to prefer a
+    /// completed token: the end of input's own separators don't count.
     fn has_separators(&self, set: &TokenSet) -> bool {
         self.separators_exist
-            && (set.contains(Symbol::end())
-                || set.terminals().any(|token| {
-                    !self.lexical_grammar.variables[token.index as usize].is_immediate
-                }))
+            && set
+                .terminals()
+                .any(|token| !self.lexical_grammar.variables[token.index as usize].is_immediate)
     }
 }
 
