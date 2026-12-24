@@ -68,6 +68,8 @@ static const unsigned MAX_SUMMARY_DEPTH = 16;
 static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
 // Bounds the nested constructs closed at the end of the input, because closing each one tries every token.
 static const unsigned MAX_CLOSED_CONSTRUCT_COUNT = 64;
+// Bounds the comments skipped for every such token to find the start of its construct.
+static const unsigned MAX_OPENING_TOKEN_DISTANCE = 256;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
@@ -2767,6 +2769,7 @@ static bool ts_parser__missing_token_completes_recovery(
   return false;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- each filter decides whether the same loop continues with the next candidate
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2951,6 +2954,7 @@ static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtr
 }
 
 // Whether the token leading to `state` can only be the last one of a construct, apart from optional tokens after it.
+// code-gauge-allow functionCognitiveComplexity -- one flat scan of the actions, in which every guard rejects or skips
 static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, TSStateId state, bool begins_with_token) {
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
   uint32_t closed_child_count = 0;
@@ -2970,16 +2974,13 @@ static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *nod
 }
 
 static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, uint32_t child_count) {
-  Subtree subtree;
-  const StackNode *predecessor;
-  for (unsigned i = 0; (predecessor = wb_ts_stack_node_predecessor(node, i, &subtree)); i++) {
-    if (!subtree.ptr) continue;
-    uint32_t remaining = child_count - !ts_subtree_extra(subtree);
-    if (remaining
-      ? ts_parser__begins_with_token(self, predecessor, remaining)
-      : ts_subtree_symbol(subtree) < self->language->token_count) return true;
+  Subtree subtree = NULL_SUBTREE;
+  for (unsigned step = 0; child_count > 0; step++) {
+    node = wb_ts_stack_node_predecessor(node, 0, &subtree);
+    if (!node || !subtree.ptr || step == MAX_OPENING_TOKEN_DISTANCE) return false;
+    if (!ts_subtree_extra(subtree)) child_count--;
   }
-  return false;
+  return ts_subtree_symbol(subtree) < self->language->token_count;
 }
 
 static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {

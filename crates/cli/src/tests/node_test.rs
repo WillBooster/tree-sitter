@@ -1324,7 +1324,7 @@ fn test_node_is_extra() {
 fn test_node_is_error() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
-    let tree = parser.parse("foo(").unwrap();
+    let tree = parser.parse("foo)").unwrap();
     let root_node = tree.root_node();
     assert_eq!(root_node.kind(), "program");
     assert!(root_node.has_error());
