@@ -8336,6 +8336,19 @@ fn test_error_recovery_with_tokens_that_match_the_empty_string() {
     // Each grammar's only token can match the empty string, but nothing in the input.
     for (grammar_json, input) in [
         (
+            // The lexer reads to the end of the input before falling back to the empty match.
+            r#"
+            {
+                "name": "empty_match_after_reading_ahead",
+                "rules": {
+                    "source_file": { "type": "SYMBOL", "name": "word" },
+                    "word": { "type": "PATTERN", "value": "a*b|" }
+                }
+            }
+            "#,
+            "a",
+        ),
+        (
             r#"
             {
                 "name": "issue_1271",
