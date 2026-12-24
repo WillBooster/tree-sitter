@@ -66,7 +66,8 @@ static const unsigned MAX_SUMMARY_DEPTH = 16;
 // parse table's reductions never reach one. A chain that does reach one grows with the nesting depth of the input (about
 // four reductions per level of nested Kotlin if-expressions), so the bound must stay far above realistic nesting.
 static const unsigned MAX_CHAINED_REDUCTION_COUNT = 4096;
-// Bounds the stack nodes that the dry runs of all missing tokens at one error visit. Beyond it, tokens are inserted for real.
+// Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
+// inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
 #define DRY_RUN_MEMO_SIZE 64
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
