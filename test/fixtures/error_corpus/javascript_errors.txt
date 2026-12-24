@@ -242,3 +242,55 @@ function f() {
           (expression_statement (call_expression (identifier) (arguments)))
           (MISSING "}")))
       (MISSING "}"))))
+
+===============================================
+Unclosed call before an automatic semicolon
+===============================================
+
+foo(1, "x"
+
+---
+
+(program
+  (expression_statement
+    (call_expression
+      (identifier)
+      (arguments (number) (string (string_fragment)) (MISSING ")")))))
+
+===============================================
+Unclosed array before an automatic semicolon in an unclosed block
+===============================================
+
+if (a) {
+  b = [1, 2
+
+---
+
+(program
+  (if_statement
+    (parenthesized_expression (identifier))
+    (statement_block
+      (expression_statement
+        (assignment_expression
+          (identifier)
+          (array (number) (number) (MISSING "]"))))
+      (MISSING "}"))))
+
+===============================================
+Unclosed method after a complete declaration
+===============================================
+
+let a;
+class A {
+  b() {
+    c();
+
+---
+
+(program
+  (lexical_declaration (variable_declarator (identifier)))
+  (ERROR
+    (identifier)
+    (property_identifier)
+    (formal_parameters)
+    (expression_statement (call_expression (identifier) (arguments)))))

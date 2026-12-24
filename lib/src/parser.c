@@ -2648,13 +2648,21 @@ static unsigned ts_parser__repeated_reduction_limit(
   unsigned window
 );
 
+typedef enum {
+  FollowedByLookahead,
+  // The empty token, such as an automatic semicolon, that the external scanner returns at the end of input in the state
+  // after the missing token.
+  FollowedByTerminator,
+  FollowedByAnyToken,
+} MissingTokenFollower;
+
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
   Subtree lookahead,
   Length position,
   bool require_reduction,
-  bool any_lookahead
+  MissingTokenFollower follower
 );
 
 static bool ts_parser__missing_token_completes_recovery(TSParser *self, StackVersion version, StackVersion first_candidate);
@@ -2662,6 +2670,8 @@ static bool ts_parser__missing_token_completes_recovery(TSParser *self, StackVer
 typedef struct {
   TSSymbol lookahead;
   unsigned remaining_steps;
+  // Shifting the lookahead on top of this node does not count, because the missing token would only start a construct.
+  const StackNode *incomplete_node;
 } DryRun;
 
 static void ts_dry_run_memo_clear(DryRunMemo *self);
@@ -2749,9 +2759,11 @@ static bool ts_parser__insert_missing_token_completing_input(
   Subtree lookahead,
   Length position
 ) {
-  for (StackVersion v = version; v < version_count;) {
-    if (ts_parser__insert_missing_token(self, v, lookahead, position, true, false)) return true;
-    v = (v == version) ? previous_version_count : v + 1;
+  for (MissingTokenFollower follower = FollowedByLookahead; follower <= FollowedByTerminator; follower++) {
+    for (StackVersion v = version; v < version_count;) {
+      if (ts_parser__insert_missing_token(self, v, lookahead, position, true, follower)) return true;
+      v = (v == version) ? previous_version_count : v + 1;
+    }
   }
   return false;
 }
@@ -2766,10 +2778,11 @@ static bool ts_parser__try_insert_missing_token(
 ) {
   // At the end of input, a missing token only needs some token to be able to follow it, so that
   // nested constructs are closed one missing token at a time.
-  bool any_lookahead = ts_subtree_symbol(lookahead) == ts_builtin_sym_end;
+  MissingTokenFollower follower =
+    ts_subtree_symbol(lookahead) == ts_builtin_sym_end ? FollowedByAnyToken : FollowedByLookahead;
   for (unsigned pass = 0; pass < 2; pass++) {
     for (StackVersion v = version; v < version_count;) {
-      if (ts_parser__insert_missing_token(self, v, lookahead, position, pass == 0, any_lookahead)) {
+      if (ts_parser__insert_missing_token(self, v, lookahead, position, pass == 0, follower)) {
         return true;
       }
       v = (v == version) ? previous_version_count : v + 1;
@@ -2791,6 +2804,8 @@ static bool ts_parser__missing_token_completes_recovery(
   return false;
 }
 
+static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion version, TSStateId state);
+static bool ts_parser__reduces_several_children(TSParser *self, const TableEntry *entry);
 static bool ts_parser__reduce_after_missing_token(
   TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
 );
@@ -2801,21 +2816,30 @@ static bool ts_parser__insert_missing_token(
   Subtree lookahead,
   Length position,
   bool require_reduction,
-  bool any_lookahead
+  MissingTokenFollower follower
 ) {
   TSStateId state = wb_ts_stack_state(self->stack, version);
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
   DryRun dry_run = {.lookahead = ts_subtree_symbol(lookahead), .remaining_steps = MAX_DRY_RUN_STEPS};
   ts_dry_run_memo_clear(&self->dry_run_memo);
+  bool any_lookahead = follower == FollowedByAnyToken;
   uint32_t cursor = 1;
   do {
     MissingToken token = require_reduction
       ? ts_parser__next_missing_token(self, &iter, &cursor)
       : ts_parser__sole_missing_token(&iter);
     if (!token.state) return false;
+    if (follower == FollowedByTerminator) {
+      TSSymbol terminator = ts_parser__empty_token_at_end(self, version, token.state);
+      if (!terminator) continue;
+      if (terminator != dry_run.lookahead) ts_dry_run_memo_clear(&self->dry_run_memo);
+      dry_run.lookahead = terminator;
+      dry_run.incomplete_node = wb_ts_stack_head_node(self->stack, version);
+    }
     TableEntry entry;
-    ts_table_cache_entry(self->table_cache, self->language, token.state, ts_subtree_symbol(lookahead), &entry);
+    ts_table_cache_entry(self->table_cache, self->language, token.state, dry_run.lookahead, &entry);
     if (!entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
+    if (any_lookahead && require_reduction && !ts_parser__reduces_several_children(self, &entry)) continue;
 
     if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
       self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
@@ -2839,7 +2863,7 @@ static bool ts_parser__insert_missing_token(
     wb_ts_stack_set_unconfirmed_missing_token(self->stack, version_with_missing_tree, !require_reduction);
 
     if (ts_parser__reduce_after_missing_token(
-      self, version, version_with_missing_tree, ts_subtree_symbol(lookahead), any_lookahead
+      self, version, version_with_missing_tree, dry_run.lookahead, any_lookahead
     )) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
@@ -2855,6 +2879,26 @@ static bool ts_parser__insert_missing_token(
       wb_ts_stack_remove_version(self->stack, version_with_missing_tree);
     }
   } while (require_reduction);
+  return false;
+}
+
+static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion version, TSStateId state) {
+  if (!wb_ts_language_lex_mode_for_state(self->language, state).external_lex_state) return 0;
+  Subtree token = ts_parser__lex(self, version, state).subtree;
+  if (!token.ptr) return 0;
+  bool is_empty = ts_subtree_has_external_tokens(token) && !ts_subtree_size(token).bytes && !ts_subtree_extra(token);
+  TSSymbol symbol = is_empty ? ts_subtree_symbol(token) : 0;
+  wb_ts_subtree_release(&self->tree_pool, token);
+  return symbol;
+}
+
+// A missing token that is reduced alone, such as the `;` of an empty statement, closes nothing.
+static bool ts_parser__reduces_several_children(TSParser *self, const TableEntry *entry) {
+  for (unsigned i = 0; i < entry->action_count; i++) {
+    uint32_t packed = entry->actions[i];
+    if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
+    if (ts_language_reduce_action(self->language, self->table_cache.layout, packed).child_count > 1) return true;
+  }
   return false;
 }
 
@@ -2931,7 +2975,7 @@ static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNod
         break;
       }
       case TSParseActionTypeShift:
-        if (!(packed & TS_PARSE_ACTION_EXTRA)) return true;
+        if (!(packed & TS_PARSE_ACTION_EXTRA) && node != run->incomplete_node) return true;
         break;
       default:
         return true;
