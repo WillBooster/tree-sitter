@@ -50,12 +50,20 @@ uint32_t wb_ts_stack_halted_version_count(Stack *self);
 // empty, this returns the initial state, 1.
 TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);
 
+typedef struct StackNode StackNode;
+
 typedef struct {
   TSSymbol symbol;
   Subtree shared_leaf;
-  const struct StackNode *shared_node;
+  const StackNode *shared_node;
   Length start;
 } StackPredecessor;
+
+const StackNode *wb_ts_stack_head_node(const Stack *self, StackVersion version);
+TSStateId wb_ts_stack_node_state(const StackNode *node);
+
+// Get the node below the given link, or NULL after the last link.
+const StackNode *wb_ts_stack_node_predecessor(const StackNode *node, unsigned index, bool *is_extra);
 
 bool wb_ts_stack_predecessor(const Stack *self, StackVersion version, StackPredecessor *result);
 bool wb_ts_stack_predecessor_link(const StackPredecessor *, unsigned, Subtree *, TSStateId *);
