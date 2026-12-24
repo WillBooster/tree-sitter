@@ -385,7 +385,6 @@ fn test_feature_corpus_files() {
     assert!(failure_count == 0, "{failure_count} corpus tests failed");
 }
 
-// A fixture with `expected_error.txt` must fail to generate with that message; any other is built.
 enum FeatureGrammar {
     ExpectedError {
         error_message_path: PathBuf,
