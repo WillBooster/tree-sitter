@@ -2791,6 +2791,10 @@ static bool ts_parser__missing_token_completes_recovery(
   return false;
 }
 
+static bool ts_parser__reduce_after_missing_token(
+  TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
+);
+
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2833,12 +2837,8 @@ static bool ts_parser__insert_missing_token(
     );
     wb_ts_stack_set_unconfirmed_missing_token(self->stack, version_with_missing_tree, !require_reduction);
 
-    if (ts_parser__do_all_potential_reductions(
-      self, version_with_missing_tree,
-      ts_subtree_symbol(lookahead), any_lookahead,
-      ts_parser__repeated_reduction_limit(
-        self, version, wb_ts_stack_node_count_since_error(self->stack, version), MAX_SUMMARY_DEPTH
-      )
+    if (ts_parser__reduce_after_missing_token(
+      self, version, version_with_missing_tree, ts_subtree_symbol(lookahead), any_lookahead
     )) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
@@ -2857,10 +2857,30 @@ static bool ts_parser__insert_missing_token(
   return false;
 }
 
+// A missing token after which every version derived from it is back in a state that the version was already in at
+// this byte, after an earlier missing token or error, consumes no input and only adds cost. Such a version would lex
+// the same lookahead again, and recovery would insert the same zero-width construct at every error, without bound.
+static bool ts_parser__reduce_after_missing_token(
+  TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
+) {
+  if (!ts_parser__do_all_potential_reductions(
+    self, version_with_missing_tree, lookahead, any_lookahead,
+    ts_parser__repeated_reduction_limit(
+      self, version, wb_ts_stack_node_count_since_error(self->stack, version), MAX_SUMMARY_DEPTH
+    )
+  )) return false;
+  for (StackVersion v = version_with_missing_tree; v < wb_ts_stack_version_count(self->stack); v++) {
+    if (!wb_ts_stack_was_in_state_at_position(
+      self->stack, version, wb_ts_stack_state(self->stack, v), MAX_SUMMARY_DEPTH
+    )) return true;
+  }
+  return false;
+}
+
 // Follows the reductions for the lookahead in the parse table only, from `node` in its own `state`, or else as if a token
-// leading to `state` were on top of `node`, because building the reduced trees of every candidate token dominated error recovery. A false result is exact.
-// A true one is not: it ignores version limits and name-role guards (except for a guarded token whose binding no
-// reduction can have changed), and it stands for an exhausted budget.
+// leading to `state` were on top of `node`, because building the reduced trees of every candidate token dominated error
+// recovery. A false result is exact. A true one is not: it ignores version limits and name-role guards (except for a
+// guarded token whose binding no reduction can have changed), and it stands for an exhausted budget.
 static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node) {
   if (!run->remaining_steps) return true;
   array_clear(&self->dry_run_steps);

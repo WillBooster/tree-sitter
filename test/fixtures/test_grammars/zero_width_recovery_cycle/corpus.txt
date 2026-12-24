@@ -1,0 +1,14 @@
+================
+Commands in a block
+================
+
+{-t
+$(a)<<
+}
+
+---
+
+(program
+  (block
+    (command (word))
+    (redirection (command (substitution (command (word)))))))
