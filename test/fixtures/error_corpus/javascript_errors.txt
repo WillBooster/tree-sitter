@@ -86,7 +86,7 @@ if ({a: 'b'} {c: 'd'}) {
         (function_expression (formal_parameters (identifier)) (statement_block (expression_statement (identifier))))))))
 
 ===================================================
-Extra tokens at the end of the file
+Missing value at the end of the file
 ===================================================
 
 // skip the equals sign
@@ -95,7 +95,10 @@ a.b =
 
 (program
   (comment)
-  (ERROR (member_expression (identifier) (property_identifier))))
+  (expression_statement
+    (assignment_expression
+      (member_expression (identifier) (property_identifier))
+      (MISSING identifier))))
 
 ===================================================
 Errors after a sequence of function declarations
@@ -133,7 +136,10 @@ var x = !!!
   (function_declaration (identifier) (formal_parameters) (statement_block))
   (function_declaration (identifier) (formal_parameters) (statement_block))
   (function_declaration (identifier) (formal_parameters) (statement_block))
-  (ERROR (identifier)))
+  (variable_declaration
+    (variable_declarator
+      (identifier)
+      (unary_expression (unary_expression (unary_expression (MISSING identifier)))))))
 
 =========================================================
 Errors inside of a template string substitution

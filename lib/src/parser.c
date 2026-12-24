@@ -2805,7 +2805,7 @@ static bool ts_parser__missing_token_completes_recovery(
 }
 
 static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion version, TSStateId state);
-static bool ts_parser__reduces_several_children(TSParser *self, const TableEntry *entry);
+static bool ts_parser__only_starts_construct(TSParser *self, TSSymbol symbol, const TableEntry *entry);
 static bool ts_parser__reduce_after_missing_token(
   TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
 );
@@ -2839,7 +2839,7 @@ static bool ts_parser__insert_missing_token(
     TableEntry entry;
     ts_table_cache_entry(self->table_cache, self->language, token.state, dry_run.lookahead, &entry);
     if (!entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
-    if (any_lookahead && require_reduction && !ts_parser__reduces_several_children(self, &entry)) continue;
+    if (any_lookahead && require_reduction && ts_parser__only_starts_construct(self, token.symbol, &entry)) continue;
 
     if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
       self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
@@ -2892,14 +2892,16 @@ static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion versi
   return symbol;
 }
 
-// A missing token that is reduced alone, such as the `;` of an empty statement, closes nothing.
-static bool ts_parser__reduces_several_children(TSParser *self, const TableEntry *entry) {
+// An anonymous token that is reduced alone, such as the `;` of an empty statement, closes nothing. A named one can be
+// the value that an unfinished construct needs.
+static bool ts_parser__only_starts_construct(TSParser *self, TSSymbol symbol, const TableEntry *entry) {
+  if (wb_ts_language_symbol_metadata(self->language, symbol).named) return false;
   for (unsigned i = 0; i < entry->action_count; i++) {
     uint32_t packed = entry->actions[i];
     if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
-    if (ts_language_reduce_action(self->language, self->table_cache.layout, packed).child_count > 1) return true;
+    if (ts_language_reduce_action(self->language, self->table_cache.layout, packed).child_count > 1) return false;
   }
-  return false;
+  return true;
 }
 
 // A missing token after which every version derived from it is back in a state that the version was already in at

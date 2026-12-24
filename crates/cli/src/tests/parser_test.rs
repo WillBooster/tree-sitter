@@ -5906,7 +5906,13 @@ fn test_parsing_utf16_code_with_errors_at_the_end_of_an_included_range() {
         }])
         .unwrap();
     let tree = parser.parse_utf16_le(&utf16_source_code).unwrap();
-    assert_eq!(tree.root_node().to_sexp(), "(program (ERROR (identifier)))");
+    assert_eq!(
+        tree.root_node().to_sexp(),
+        concat!(
+            "(program (expression_statement (member_expression ",
+            "object: (identifier) property: (MISSING property_identifier))))"
+        )
+    );
 }
 
 #[test]
@@ -8037,8 +8043,14 @@ fn test_parsing_truncated_indentation_blocks() {
         .unwrap();
     for (source, expected) in [
         ("\ndo a", "(ERROR (identifier))"),
-        ("\ndo a\n  ", "(ERROR (block (identifier)))"),
-        ("\ndo a\n   ", "(ERROR (block (identifier)))"),
+        (
+            "\ndo a\n  ",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)))",
+        ),
+        (
+            "\ndo a\n   ",
+            "(block (do_expression (block (identifier)) (MISSING _dedent)))",
+        ),
         ("\ndo a\n   e", "(ERROR (identifier) (identifier))"),
     ] {
         let tree = parser.parse(source).unwrap();
