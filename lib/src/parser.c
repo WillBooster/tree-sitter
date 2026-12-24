@@ -85,6 +85,7 @@ static const unsigned MAX_REPEATED_REDUCTION_COUNT = 256;
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
 #define DRY_RUN_MEMO_SIZE 128
+static const unsigned DRY_RUN_MEMO_PROBES = 4;
 static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // A recovery stays provisional, which protects it and its competitors from pruning, until an error-containing reduction
 // reaches the root. Inside a construct spanning the rest of the file (a C++ namespace, a C include guard), that happens
@@ -2892,8 +2893,13 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 }
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
-  DryRunState *rejected = &run->rejected[(wb_ts_stack_node_hash(node) ^ state) % DRY_RUN_MEMO_SIZE];
-  if (rejected->node == node && rejected->state == state) return false;
+  uint32_t slot = wb_ts_stack_node_hash(node) ^ state;
+  DryRunState *rejected;
+  for (unsigned i = 0; i < DRY_RUN_MEMO_PROBES; i++) {
+    rejected = &run->rejected[(slot + i) % DRY_RUN_MEMO_SIZE];
+    if (!rejected->node) break;
+    if (rejected->node == node && rejected->state == state) return false;
+  }
   *rejected = (DryRunState) {node, state};
 
   TableEntry entry;
