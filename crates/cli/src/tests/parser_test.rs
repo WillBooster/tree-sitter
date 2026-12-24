@@ -8057,6 +8057,20 @@ fn test_parsing_truncated_external_words() {
 }
 
 #[test]
+fn test_closing_as_many_constructs_as_the_limit_allows() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("javascript")).unwrap();
+    for (depth, has_error_node) in [(64, false), (65, true)] {
+        let tree = parser.parse("[".repeat(depth) + "1").unwrap();
+        assert_eq!(
+            tree.root_node().to_sexp().contains("(ERROR"),
+            has_error_node,
+            "{depth}"
+        );
+    }
+}
+
+#[test]
 fn test_parsing_truncated_indentation_blocks() {
     let mut parser = Parser::new();
     parser

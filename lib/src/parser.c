@@ -3000,9 +3000,9 @@ static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter) {
 static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first) {
   uint32_t outer_reserved_version_count = self->reserved_version_count;
   bool completes_input = false;
-  for (unsigned i = 0; i < MAX_CLOSED_CONSTRUCT_COUNT; i++) {
+  for (unsigned inserted_count = 0;; inserted_count++) {
     completes_input = ts_parser__reaches_end(self, first);
-    if (completes_input) break;
+    if (completes_input || inserted_count == MAX_CLOSED_CONSTRUCT_COUNT) break;
     uint32_t count = wb_ts_stack_version_count(self->stack);
     ts_parser__insert_in_readings(self, first, count, MissingTokenCloser);
     ts_parser__insert_in_readings(self, first, count, MissingTokenTerminator);
