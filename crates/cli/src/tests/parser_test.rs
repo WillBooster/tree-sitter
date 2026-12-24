@@ -9545,6 +9545,24 @@ fn test_unclosed_long_chain_after_earlier_error_keeps_next_function() {
 }
 
 #[test]
+fn test_resuming_paused_long_chain_reduces_it_first() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("python")).unwrap();
+    let chain = format!("{}c : 1", "- ".repeat(17));
+    let source = format!("f(;\n{chain}\ndef tail():\n  return 0\n");
+    let tree = parser.parse(&source).unwrap();
+    let root = tree.root_node();
+    let error = root.child_with_descendant(root.descendant_for_byte_range(4, 5).unwrap());
+    assert_eq!(error.unwrap().byte_range(), 4..4 + chain.len());
+    assert_eq!(
+        root.named_child(root.named_child_count() - 1)
+            .unwrap()
+            .kind(),
+        "function_definition"
+    );
+}
+
+#[test]
 fn test_recovery_does_not_repeat_zero_width_constructs() {
     // At the start of the second line, the scanner returns `<<` where a statement begins, but a word
     // there after a missing word. Inserting a missing word and then a missing newline returns to the
