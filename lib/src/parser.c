@@ -679,6 +679,7 @@ typedef struct {
   int32_t first_error_character;
   Length error_start_position;
   Length error_end_position;
+  Length error_token_end_position;
 } LexLoopState;
 
 static bool ts_parser__eof_token_is_usable(TSParser *, StackVersion, TSSymbol);
@@ -1063,12 +1064,9 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   if (!st->skipped_error) {
     LOG("skip_unrecognized_character");
     st->skipped_error = true;
-    // An ignored empty token can end before the lexing start, at the end of an earlier included
-    // range; an error starting there would overlap the previous lookahead.
-    st->error_start_position = self->lexer.token_start_position.bytes < st->start_position.bytes
-      ? st->start_position
-      : self->lexer.token_start_position;
+    st->error_start_position = self->lexer.token_start_position;
     st->error_end_position = st->error_start_position;
+    st->error_token_end_position = st->error_start_position;
     st->first_error_character = self->lexer.data.lookahead;
   }
   if (self->lexer.current_position.bytes == st->error_end_position.bytes) {
@@ -1080,6 +1078,7 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
     if (self->exceeded_max_operations) return false;
   }
   st->error_end_position = self->lexer.current_position;
+  st->error_token_end_position = wb_ts_lexer_current_end(&self->lexer);
   return false;
 }
 
@@ -1093,7 +1092,7 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
     Length padding = length_sub(st->error_start_position, st->start_position);
-    Length size = length_sub(st->error_end_position, st->error_start_position);
+    Length size = length_sub(st->error_token_end_position, st->error_start_position);
     result.subtree = wb_ts_subtree_new_error(
       &self->tree_pool, st->first_error_character, padding, size, self->language
     );
@@ -1111,6 +1110,10 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
     !st->found_external_token &&
     self->lexer.token_has_decode_error &&
     result_symbol != ts_builtin_sym_end;
+  // An empty token at the start of an included range ends at the end of the previous range.
+  if (TS_UNLIKELY(self->lexer.token_end_position.bytes < self->lexer.token_start_position.bytes)) {
+    self->lexer.token_start_position = self->lexer.token_end_position;
+  }
   Length padding = length_sub(self->lexer.token_start_position, st->start_position);
   Length size = length_sub(self->lexer.token_end_position, self->lexer.token_start_position);
 
