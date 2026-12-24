@@ -8073,6 +8073,22 @@ fn test_closing_as_many_constructs_as_the_limit_allows() {
 }
 
 #[test]
+fn test_closing_deeply_nested_constructs_without_other_tokens() {
+    let mut parser = Parser::new();
+    for (language, prefix, repeated, suffix, missing_count) in [
+        ("rust", "fn f() { ", "loop { ", "x = b[1", 42),
+        ("javascript", "", "function f() { ", "x = [1", 41),
+        ("c", "void f() { ", "if (a) { x; } else ", "if (a) { x;", 2),
+    ] {
+        parser.set_language(&get_language(language)).unwrap();
+        let source = prefix.to_string() + &repeated.repeat(40) + suffix;
+        let sexp = parser.parse(source).unwrap().root_node().to_sexp();
+        assert!(!sexp.contains("(ERROR"), "{language}");
+        assert_eq!(sexp.matches("MISSING").count(), missing_count, "{language}");
+    }
+}
+
+#[test]
 fn test_parsing_truncated_indentation_blocks() {
     let mut parser = Parser::new();
     parser
