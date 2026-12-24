@@ -2905,7 +2905,7 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
   DryRunMemo *memo = &self->dry_run_memo;
-  uint32_t slot = ((uint32_t)((uintptr_t)node >> 4) ^ state) * UINT32_C(0x9E3779B1) >> 16;
+  uint32_t slot = ((uint32_t)((uintptr_t)node >> 4) ^ state) * 0x9E3779B1u >> 16;
   DryRunState *rejected;
   while ((rejected = &memo->entries[slot++ % DRY_RUN_MEMO_SIZE])->generation == memo->generation) {
     if (rejected->node == node && rejected->state == state) return false;
