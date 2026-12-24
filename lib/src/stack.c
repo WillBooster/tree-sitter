@@ -1902,6 +1902,8 @@ void wb_ts_stack_halt(Stack *self, StackVersion version) {
 void wb_ts_stack_pause(Stack *self, StackVersion version, LookaheadToken lookahead) {
   StackHead *head = array_get(&self->heads, version);
   head->status = StackStatusPaused;
+  unsigned node_count = wb_ts_stack_node_count_since_error(self, version);
+  lookahead.node_count_since_error = node_count < UINT16_MAX ? node_count : UINT16_MAX;
   head->lookahead_when_paused = lookahead;
   head->node_count_at_last_error = head->node->node_count;
 }
