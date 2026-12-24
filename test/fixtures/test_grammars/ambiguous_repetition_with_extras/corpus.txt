@@ -7,9 +7,8 @@ a b c d e f
 ---
 
 (source_file
-  (pair (word) (word))
-  (pair (word) (word))
-  (pair (word) (word)))
+  (triple (word) (word) (word))
+  (triple (word) (word) (word)))
 
 ================================================================================
 six words with a comment after the third
@@ -21,6 +20,6 @@ d e f
 ---
 
 (source_file
-  (pair (word) (word))
-  (pair (word) (comment) (word))
-  (pair (word) (word)))
+  (triple (word) (word) (word))
+  (comment)
+  (triple (word) (word) (word)))

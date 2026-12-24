@@ -73,6 +73,9 @@ typedef struct {
       uint32_t visible_child_count;
       uint32_t named_child_count;
       uint32_t visible_descendant_count;
+      // The items of the repetition this node groups: its children other than extras, with each
+      // child of the same symbol counted by its own items.
+      uint32_t repetition_item_count;
       union {
         TSRoleRank dynamic_precedence;
         uint32_t stack_link_count;

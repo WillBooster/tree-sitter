@@ -616,6 +616,11 @@ static inline void ts_subtree__summarize_ends(
   }
 }
 
+// Whether `tree` groups items of the repetition `symbol` instead of being one of its items.
+static inline bool ts_subtree__is_repetition_node(Subtree tree, TSSymbol symbol) {
+  return ts_subtree_symbol(tree) == symbol && ts_subtree_child_count(tree) > 0;
+}
+
 static void ts_subtree__reset_child_summary_fields(SubtreeHeapData *node) {
   node->scanner_state_id = 0;
   node->named_child_count = 0;
@@ -651,8 +656,14 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
   };
 
   const Subtree *children = ts_subtree_children(self);
+  uint32_t repetition_item_count = 0;
   for (uint32_t i = 0; i < self.ptr->child_count; i++) {
     Subtree child = children[i];
+    if (ts_subtree__is_repetition_node(child, self.ptr->symbol)) {
+      repetition_item_count += child.ptr->repetition_item_count;
+    } else if (!ts_subtree_extra(child)) {
+      repetition_item_count++;
+    }
     if (ts_subtree_is_inline(child)) {
       ts_subtree__summarize_inline_child(self.ptr, &summary, child, i == 0);
     } else {
@@ -661,6 +672,7 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
     if (!ts_subtree_extra(child)) summary.structural_index++;
   }
 
+  self.ptr->repetition_item_count = repetition_item_count;
   if (charges_error_extent) {
     self.ptr->error_cost += ts_subtree__error_extent_cost(self.ptr->size);
   }
@@ -830,8 +842,6 @@ typedef struct {
 static int ts_subtree__compare_repetitions(Subtree, Subtree, SubtreePool *, CompareScratch *);
 static void ts_subtree__push_pairs(SubtreePool *, const Subtree *, const Subtree *, uint32_t);
 static bool ts_subtree__expand_larger_repetition_node(SubtreeArray *, SubtreeArray *, TSSymbol);
-static inline bool ts_subtree__is_repetition_node(Subtree, TSSymbol);
-static bool ts_subtree__holds_item(const SubtreeArray *);
 static void ts_subtree__expand_repetition_node(SubtreeArray *);
 
 // code-gauge-allow functionNcss -- the comparison loop owns the scratch arrays it frees on every exit
@@ -866,15 +876,16 @@ int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool) {
   return result;
 }
 
-// Compares two repetitions of the same symbol by their items, independently of how they are
-// grouped, which depends on where extras landed: item by item in order, leaving out extras, and a
-// repetition that the other one continues sorts first.
+// Compares two repetitions of the same symbol by their items, leaving out extras, independently of
+// how they are grouped, which depends on where extras landed: first by how many items there are,
+// then item by item from the last one.
 //
-// The two sides are walked in step, expanding nested nodes of the repetition only when needed,
-// the larger one first, so that a subtree both share comes to the top of both stacks and is
-// skipped without being expanded. The alternatives of a tie usually share all but their last
-// items, so this keeps a comparison proportional to the part where they differ. The walk stops at
-// the first pair of items with different symbols, or at the end of either side. Earlier pairs of
+// For equal counts, the two sides are walked in step from their ends, expanding nested nodes of
+// the repetition only when needed, the larger one first, so that a subtree both share comes to the
+// top of both stacks and is skipped without being expanded. The alternatives of a tie usually
+// differ only in their last items, and a repetition being parsed leans left, so its last items are
+// near its root: starting from the end keeps a comparison proportional to the part where they
+// differ. The walk stops at the first pair of items with different symbols. Earlier pairs of
 // distinct items with the same symbol are queued on the pool's stack to be compared first, and the
 // decision of the walk applies only if they all compare equal.
 // code-gauge-allow functionCognitiveComplexity -- the in-step walk keeps both stacks and the queued pairs together
@@ -885,6 +896,8 @@ static int ts_subtree__compare_repetitions(
   SubtreePool *pool,
   CompareScratch *scratch
 ) {
+  uint32_t left_count = left.ptr->repetition_item_count, right_count = right.ptr->repetition_item_count;
+  if (left_count != right_count) return left_count < right_count ? -1 : 1;
   TSSymbol symbol = ts_subtree_symbol(left);
   SubtreeArray *left_stack = &scratch->left_stack, *right_stack = &scratch->right_stack;
   array_clear(left_stack);
@@ -918,8 +931,6 @@ static int ts_subtree__compare_repetitions(
     array_push(&scratch->left_items, left_top);
     array_push(&scratch->right_items, right_top);
   }
-  if (!decision && ts_subtree__holds_item(left_stack)) decision = 1;
-  if (!decision && ts_subtree__holds_item(right_stack)) decision = -1;
   if (scratch->left_items.size == 0) return decision;
   array_push(&scratch->decisions, decision);
   array_push(&pool->tree_stack, ts_subtree_to_mut_unsafe(NULL_SUBTREE));
@@ -948,25 +959,11 @@ static bool ts_subtree__expand_larger_repetition_node(
   return left_is_node || right_is_node;
 }
 
-// Whether the pending subtrees of a repetition walk hold an item: anything but an extra, since a
-// node of the repetition comes from a reduction and so holds an item itself.
-static bool ts_subtree__holds_item(const SubtreeArray *stack) {
-  for (uint32_t i = 0; i < stack->size; i++) {
-    if (!ts_subtree_extra(stack->contents[i])) return true;
-  }
-  return false;
-}
-
-// Whether `tree` groups items of the repetition `symbol` instead of being one of its items.
-static inline bool ts_subtree__is_repetition_node(Subtree tree, TSSymbol symbol) {
-  return ts_subtree_symbol(tree) == symbol && ts_subtree_child_count(tree) > 0;
-}
-
-// Replaces the node on top of `stack` by its children, so that the first child is on top.
+// Replaces the node on top of `stack` by its children, so that the last child is on top.
 static void ts_subtree__expand_repetition_node(SubtreeArray *stack) {
   Subtree node = array_pop(stack);
-  for (uint32_t i = ts_subtree_child_count(node); i > 0; i--) {
-    array_push(stack, ts_subtree_children(node)[i - 1]);
+  for (uint32_t i = 0; i < ts_subtree_child_count(node); i++) {
+    array_push(stack, ts_subtree_children(node)[i]);
   }
 }
 
