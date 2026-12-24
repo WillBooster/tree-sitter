@@ -2620,6 +2620,13 @@ static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter);
 static bool ts_parser__token_ends_construct(TSParser *self, const StackNode *node, MissingToken token, bool begins_with_token);
 static bool ts_parser__begins_with_token(TSParser *self, const StackNode *node, uint32_t child_count);
 static bool ts_parser__close_open_constructs(TSParser *self, StackVersion first, Subtree lookahead, Length position);
+static bool ts_parser__close_after_terminator(
+  TSParser *self,
+  StackVersion first,
+  TSStateId previous_state,
+  Subtree lookahead,
+  Length position
+);
 static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtree lookahead, Length position, MissingTokenRole role);
 
 static unsigned ts_parser__insertion_chain_limit(TSParser *self, StackVersion version);
@@ -2825,8 +2832,7 @@ static bool ts_parser__insert_missing_token(
       self, version_with_missing_tree,
       ts_subtree_symbol(lookahead), any_lookahead, ts_parser__insertion_chain_limit(self, version)
     ) && (role != MissingTokenTerminator ||
-          ts_parser__close_construct(self, version_with_missing_tree, lookahead, position, MissingTokenBeforeLookahead) ||
-          ts_parser__close_construct(self, version_with_missing_tree, lookahead, position, MissingTokenCloser))) {
+          ts_parser__close_after_terminator(self, version_with_missing_tree, state, lookahead, position))) {
       LOG(
         "recover_with_missing symbol:%s, state:%u",
         SYM_NAME(token.symbol),
@@ -2957,6 +2963,21 @@ static bool ts_parser__close_construct(TSParser *self, StackVersion first, Subtr
   for (; count > first; count--) wb_ts_stack_remove_version(self->stack, first);
   self->closed_input |= completes_input;
   return true;
+}
+
+static bool ts_parser__close_after_terminator(
+  TSParser *self,
+  StackVersion first,
+  TSStateId previous_state,
+  Subtree lookahead,
+  Length position
+) {
+  // A token that leaves the parser in the state from before it, such as `--` after an expression, terminates nothing.
+  for (StackVersion v = first; v < wb_ts_stack_version_count(self->stack); v++) {
+    if (wb_ts_stack_state(self->stack, v) == previous_state) return false;
+  }
+  return ts_parser__close_construct(self, first, lookahead, position, MissingTokenBeforeLookahead) ||
+         ts_parser__close_construct(self, first, lookahead, position, MissingTokenCloser);
 }
 
 // Whether the token leading to `state` can only be the last one of a construct, apart from optional tokens after it.

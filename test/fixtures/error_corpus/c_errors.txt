@@ -232,3 +232,19 @@ struct S { float
       (field_declaration (primitive_type) (MISSING ";"))
       (MISSING "}")))
   (MISSING ";"))
+
+=============================================
+Function pointer without a semicolon at end of input
+=============================================
+
+T *(*f)(void)
+
+---
+
+(translation_unit
+  (ERROR
+    (binary_expression
+      (identifier)
+      (call_expression
+        (parenthesized_expression (pointer_expression (identifier)))
+        (argument_list (identifier))))))
