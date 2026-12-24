@@ -1028,10 +1028,6 @@ TSStateId wb_ts_stack_node_state(const StackNode *node) {
   return node->state;
 }
 
-uint32_t wb_ts_stack_node_hash(const StackNode *node) {
-  return node->position.bytes ^ node->state;
-}
-
 static bool stack_node__was_in_state_after_error(
   const StackNode *node, TSStateId state, bool after_error, unsigned *remaining_visits
 ) {

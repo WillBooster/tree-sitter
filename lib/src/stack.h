@@ -62,9 +62,6 @@ typedef struct {
 const StackNode *wb_ts_stack_head_node(const Stack *self, StackVersion version);
 TSStateId wb_ts_stack_node_state(const StackNode *node);
 
-// Does not depend on the node's address, which would make budgets spent on collisions differ between runs.
-uint32_t wb_ts_stack_node_hash(const StackNode *node);
-
 // Whether a node below the head of the version, at the same byte position and below a subtree that contains an error or
 // a missing token, is in the given state. At most `max_visits` nodes are visited.
 bool wb_ts_stack_was_in_state_at_position(const Stack *self, StackVersion version, TSStateId state, unsigned max_visits);
