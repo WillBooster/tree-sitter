@@ -438,6 +438,21 @@ fn test_next_sibling_before_zero_width_node() {
 }
 
 #[test]
+fn test_next_sibling_with_root_offset() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("python")).unwrap();
+    let tree = parser.parse("a\n\nb\n").unwrap();
+
+    for offset in [1, 3, 100] {
+        let root = tree.root_node_with_offset(offset, Point::new(0, offset));
+        let first = root.child(0).unwrap();
+        let second_id = root.child(1).unwrap().id();
+        assert_eq!(first.next_sibling().unwrap().id(), second_id);
+        assert_eq!(first.next_named_sibling().unwrap().id(), second_id);
+    }
+}
+
+#[test]
 fn test_first_child_for_offset() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
