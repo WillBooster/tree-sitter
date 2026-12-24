@@ -300,3 +300,22 @@ class A {
     (property_identifier)
     (formal_parameters)
     (expression_statement (call_expression (identifier) (arguments)))))
+
+===============================================
+Loop without a body in an unclosed block
+===============================================
+
+function f() { for (;;)
+
+---
+
+(program
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (statement_block
+      (for_statement
+        (empty_statement)
+        (empty_statement)
+        (empty_statement (MISSING ";")))
+      (MISSING "}"))))

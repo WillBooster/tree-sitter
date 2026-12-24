@@ -2657,6 +2657,8 @@ typedef enum {
   // The empty token, such as an automatic semicolon, that the external scanner returns at the end of input in the state
   // after the missing token.
   FollowedByTerminator,
+  // Prefers a missing token that closes a construct to one that only forms one, such as the `;` of an empty statement.
+  FollowedByAnyTokenAfterClosing,
   FollowedByAnyToken,
 } MissingTokenFollower;
 
@@ -2798,13 +2800,13 @@ static bool ts_parser__try_insert_missing_token(
 ) {
   // At the end of input, a missing token only needs some token to be able to follow it, so that
   // nested constructs are closed one missing token at a time.
-  MissingTokenFollower follower = at_end ? FollowedByAnyToken : FollowedByLookahead;
   Length position = wb_ts_stack_position(self->stack, version);
-  for (unsigned pass = 0; pass < 2; pass++) {
+  MissingTokenFollower follower = at_end ? FollowedByAnyTokenAfterClosing : FollowedByLookahead;
+  // The last pass is for an unfinished construct that needs one of the tokens that the first pass skips.
+  for (unsigned pass = 0; pass < (at_end ? 3 : 2); pass++) {
+    if (pass == 2) follower = FollowedByAnyToken;
     for (StackVersion v = version; v < version_count;) {
-      if (ts_parser__insert_missing_token(self, v, lookahead, position, pass == 0, follower)) {
-        return true;
-      }
+      if (ts_parser__insert_missing_token(self, v, lookahead, position, pass != 1, follower)) return true;
       v = (v == version) ? previous_version_count : v + 1;
     }
   }
@@ -2842,7 +2844,7 @@ static bool ts_parser__insert_missing_token(
   LookaheadIterator iter = ts_language_lookaheads(self->language, state);
   DryRun dry_run = {.lookahead = ts_subtree_symbol(lookahead), .remaining_steps = MAX_DRY_RUN_STEPS};
   ts_dry_run_memo_clear(&self->dry_run_memo);
-  bool any_lookahead = follower == FollowedByAnyToken;
+  bool any_lookahead = follower >= FollowedByAnyTokenAfterClosing;
   uint32_t cursor = 1;
   do {
     MissingToken token = require_reduction
@@ -2859,7 +2861,7 @@ static bool ts_parser__insert_missing_token(
     TableEntry entry;
     ts_table_cache_entry(self->table_cache, self->language, token.state, dry_run.lookahead, &entry);
     if (!entry.action_count || ts_table_entry_has_reduce_action(&entry) != require_reduction) continue;
-    if (any_lookahead && require_reduction && ts_parser__only_starts_construct(self, token.symbol, &entry)) continue;
+    if (follower == FollowedByAnyTokenAfterClosing && ts_parser__only_starts_construct(self, token.symbol, &entry)) continue;
 
     if (!any_lookahead && !ts_parser__dry_run_consumes_lookahead(
       self, &dry_run, wb_ts_stack_head_node(self->stack, version), token.state
