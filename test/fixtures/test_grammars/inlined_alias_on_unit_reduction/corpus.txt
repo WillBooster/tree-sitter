@@ -1,0 +1,12 @@
+===================================
+Aliased and unaliased unit rule
+===================================
+
+a ! b
+
+---
+
+(source
+  (wrapper
+    (word))
+  (word))

@@ -209,3 +209,36 @@ y.
     (ERROR))
   (comment)
   (ERROR (identifier)))
+
+==============================
+Unclosed block at end of input
+==============================
+
+{
+
+---
+
+(program
+  (statement_block (MISSING "}")))
+
+======================================
+Unclosed nested blocks at end of input
+======================================
+
+function f() {
+  if (x) {
+    g();
+
+---
+
+(program
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (statement_block
+      (if_statement
+        (parenthesized_expression (identifier))
+        (statement_block
+          (expression_statement (call_expression (identifier) (arguments)))
+          (MISSING "}")))
+      (MISSING "}"))))
