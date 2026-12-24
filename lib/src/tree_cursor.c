@@ -311,6 +311,9 @@ static inline int64_t ts_tree_cursor_goto_first_child_for_byte_and_point(
     }
   } while (did_descend);
 
+  // The hidden child that reaches the goal can end in text that is no node. The next visible child is after the goal.
+  if (self->stack.size > initial_size && wb_ts_tree_cursor_goto_next_sibling(_self)) return visible_child_index;
+
   self->stack.size = initial_size;
   return -1;
 }

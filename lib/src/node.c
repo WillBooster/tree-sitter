@@ -20,6 +20,7 @@ typedef struct {
 } NodeAncestry;
 
 static inline bool ts_node__is_relevant(TSNode self, bool include_anonymous);
+static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant);
 static TSNode ts_node__first_child_without_fields(TSNode self);
 static TSNode ts_node__child_with_descendant_unchecked(TSNode self, TSNode descendant);
 static TSNode ts_node__child_with_descendant_checked(TSNode self, TSNode descendant);
@@ -276,65 +277,47 @@ static inline TSNode ts_node__prev_sibling(TSNode self, bool include_anonymous) 
   return ts_node__null();
 }
 
-// code-gauge-allow functionCognitiveComplexity -- cursor-free sibling ascent tracks candidate nodes across hidden wrappers
-// code-gauge-allow functionNcss -- cursor-free sibling ascent tracks candidate nodes across hidden wrappers
+// code-gauge-allow functionCognitiveComplexity -- descends to the node through hidden siblings while tracking the candidate after it
 static inline TSNode ts_node__next_sibling(TSNode self, bool include_anonymous) {
-  uint32_t target_end_byte = wb_ts_node_end_byte(self);
-
   TSNode node = wb_ts_node_parent(self);
   TSNode later_node = ts_node__null();
-  bool later_node_is_relevant = false;
+  bool found_self = false;
 
-  while (!wb_ts_node_is_null(node)) {
-    TSNode later_child = ts_node__null();
-    bool later_child_is_relevant = false;
-    TSNode child_containing_target = ts_node__null();
-
+  while (!found_self) {
+    if (wb_ts_node_is_null(node)) return ts_node__null();
+    TSNode hidden_ancestor = ts_node__null();
     TSNode child;
     NodeChildIterator iterator = ts_node_iterate_children(&node);
     while (ts_node_child_iterator_next(&iterator, &child)) {
-      if (iterator.position.bytes <= target_end_byte) continue;
-      uint32_t start_byte = wb_ts_node_start_byte(self);
-      uint32_t child_start_byte = wb_ts_node_start_byte(child);
-
-      bool is_empty = start_byte == target_end_byte;
-      bool contains_target = is_empty ?
-        child_start_byte < start_byte :
-        child_start_byte <= start_byte;
-
-      if (contains_target) {
-        if (child.id != self.id) {
-          child_containing_target = child;
-        }
-      } else if (ts_node__is_relevant(child, include_anonymous)) {
-        later_child = child;
-        later_child_is_relevant = true;
-        break;
-      } else if (ts_node__relevant_child_count(child, include_anonymous) > 0) {
-        later_child = child;
-        later_child_is_relevant = false;
+      if (child.id == self.id) {
+        found_self = true;
+      } else if (!found_self && wb_ts_node_is_null(hidden_ancestor)) {
+        if (ts_node__is_hidden_ancestor(child, self)) hidden_ancestor = child;
+      } else if (
+        ts_node__is_relevant(child, include_anonymous) ||
+        ts_node__relevant_child_count(child, include_anonymous) > 0
+      ) {
+        later_node = child;
         break;
       }
     }
-
-    if (!wb_ts_node_is_null(child_containing_target)) {
-      if (!wb_ts_node_is_null(later_child)) {
-        later_node = later_child;
-        later_node_is_relevant = later_child_is_relevant;
-      }
-      node = child_containing_target;
-    } else if (later_child_is_relevant) {
-      return later_child;
-    } else if (!wb_ts_node_is_null(later_child)) {
-      node = later_child;
-    } else if (later_node_is_relevant) {
-      return later_node;
-    } else {
-      node = later_node;
-    }
+    node = hidden_ancestor;
   }
 
-  return ts_node__null();
+  if (wb_ts_node_is_null(later_node) || ts_node__is_relevant(later_node, include_anonymous)) return later_node;
+  return ts_node__child(later_node, 0, include_anonymous);
+}
+
+static inline bool ts_node__is_hidden_ancestor(TSNode self, TSNode descendant) {
+  uint32_t start_byte = wb_ts_node_start_byte(descendant);
+  uint32_t end_byte = wb_ts_node_end_byte(descendant);
+  if (
+    ts_node__is_relevant(self, true) ||
+    wb_ts_node_start_byte(self) > start_byte ||
+    wb_ts_node_end_byte(self) < end_byte
+  ) return false;
+  // An empty node can also touch the range of a sibling that does not contain it.
+  return start_byte != end_byte || !wb_ts_node_is_null(ts_node__find_descendant(self, descendant, true).parent);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- retains pending sibling iterators while descending hidden children

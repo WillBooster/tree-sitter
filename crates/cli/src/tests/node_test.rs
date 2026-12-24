@@ -422,6 +422,22 @@ fn test_next_sibling_of_zero_width_node() {
 }
 
 #[test]
+fn test_next_sibling_before_zero_width_node() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("python")).unwrap();
+    let tree = parser.parse("def dupa(foo):").unwrap();
+
+    let function = tree.root_node().child(0).unwrap();
+    let colon = function.child(3).unwrap();
+    let block = function.child(4).unwrap();
+    assert_eq!(colon.kind(), ":");
+    assert_eq!((block.kind(), block.byte_range()), ("block", 14..14));
+
+    assert_eq!(colon.next_sibling(), Some(block));
+    assert_eq!(colon.next_named_sibling(), Some(block));
+}
+
+#[test]
 fn test_first_child_for_offset() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
