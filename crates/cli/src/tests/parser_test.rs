@@ -8333,7 +8333,6 @@ fn test_grammars_that_should_not_compile() {
         )
         .is_err()
     );
-
 }
 
 #[test]
@@ -8459,7 +8458,6 @@ fn test_error_recovery_with_tokens_that_match_the_empty_string() {
         assert!(root.has_error(), "{parser_name}");
     }
 }
-
 
 fn chunked_input<'a>(text: &'a str, size: usize) -> impl FnMut(usize, Point) -> &'a [u8] {
     move |offset, _| &text.as_bytes()[offset..text.len().min(offset + size)]
