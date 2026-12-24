@@ -249,9 +249,6 @@ static inline void ts_lexer_finish_fast(Lexer *self) {
   if (TS_UNLIKELY(length_is_undefined(self->token_end_position))) {
     wb_ts_lexer_mark_end(self);
   }
-  if (TS_UNLIKELY(self->token_end_position.bytes < self->token_start_position.bytes)) {
-    self->token_start_position = self->token_end_position;
-  }
 }
 
 static inline void ts_lexer_begin_external_scan(Lexer *self) {

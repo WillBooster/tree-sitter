@@ -5767,6 +5767,47 @@ fn test_empty_token_at_later_included_range_start_ends_at_previous_range_end() {
 }
 
 #[test]
+fn test_skipped_errors_stay_inside_their_included_ranges() {
+    let mut parser = Parser::new();
+    let mut error_and_next_range = |language, source: &str, first_end, second_start, end| {
+        parser.set_language(&language).unwrap();
+        let position = |byte: usize| {
+            let line_start = source[..byte].rfind('\n').map_or(0, |i| i + 1);
+            Point::new(source[..byte].matches('\n').count(), byte - line_start)
+        };
+        let range = |start_byte, end_byte| Range {
+            start_byte,
+            end_byte,
+            start_point: position(start_byte),
+            end_point: position(end_byte),
+        };
+        parser
+            .set_included_ranges(&[range(0, first_end), range(second_start, end)])
+            .unwrap();
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert_eq!(root.child_count(), 2, "{}", root.to_sexp());
+        [root.child(0).unwrap(), root.child(1).unwrap()].map(|node| {
+            assert_eq!(node.start_position(), position(node.start_byte()));
+            assert_eq!(node.end_position(), position(node.end_byte()));
+            node.byte_range()
+        })
+    };
+
+    // The error ends with the first range. The scanner then returns an empty token at the start of the second one.
+    let scanner_language = get_test_fixture_language("external_unicode_column_alignment");
+    assert_eq!(
+        error_and_next_range(scanner_language, "x\n-", 1, 2, 3),
+        [0..1, 1..3]
+    );
+    // Only a separator precedes the error in the first range.
+    assert_eq!(
+        error_and_next_range(get_language("json"), " \n/* gap */\n@1", 1, 12, 14),
+        [12..13, 13..14]
+    );
+}
+
+#[test]
 fn test_parsing_with_included_range_containing_mismatched_positions() {
     let source_code = "<div>test</div>{_ignore_this_part_}";
 
