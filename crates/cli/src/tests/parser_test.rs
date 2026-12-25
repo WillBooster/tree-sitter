@@ -1324,6 +1324,8 @@ fn test_recovery_lexer_preserves_keyword_tokens() {
 /// Parses `source` with states merged according to `mergeable`, and returns the number of parse
 /// states and the tree. Both `optional_marker` and the end of `question_statement` are a `?`. With
 /// `internal_marker`, the lexer also reads a `!!` as `optional_marker`.
+/// The `\.+` of `plain_statement` and the `..` of `question_statement` keep their states apart, so
+/// only `optional_statement` can merge with either.
 fn parse_with_mergeable_externals(
     name: &str,
     mergeable: &serde_json::Value,
@@ -1359,10 +1361,10 @@ bool tree_sitter_NAME_external_scanner_scan(void *payload, TSLexer *lexer, const
                     {"type": "SYMBOL", "name": "optional_statement"},
                     {"type": "SYMBOL", "name": "question_statement"},
                 ]}},
-                "plain_statement": {"type": "SEQ", "members": [
-                    {"type": "STRING", "value": "let"},
+                "question_statement": {"type": "SEQ", "members": [
+                    {"type": "STRING", "value": "ask"},
                     {"type": "SYMBOL", "name": "expression"},
-                    {"type": "STRING", "value": ";"},
+                    {"type": "CHOICE", "members": [{"type": "STRING", "value": "?"}, {"type": "STRING", "value": ".."}]},
                 ]},
                 "optional_statement": {"type": "SEQ", "members": [
                     {"type": "STRING", "value": "var"},
@@ -1370,10 +1372,10 @@ bool tree_sitter_NAME_external_scanner_scan(void *payload, TSLexer *lexer, const
                     {"type": "CHOICE", "members": [{"type": "SYMBOL", "name": "optional_marker"}, {"type": "BLANK"}]},
                     {"type": "STRING", "value": ";"},
                 ]},
-                "question_statement": {"type": "SEQ", "members": [
-                    {"type": "STRING", "value": "ask"},
+                "plain_statement": {"type": "SEQ", "members": [
+                    {"type": "STRING", "value": "let"},
                     {"type": "SYMBOL", "name": "expression"},
-                    {"type": "STRING", "value": "?"},
+                    {"type": "CHOICE", "members": [{"type": "STRING", "value": ";"}, {"type": "PATTERN", "value": "\\.+"}]},
                 ]},
                 "expression": {"type": "SEQ", "members": [
                     {"type": "SYMBOL", "name": "identifier"},
@@ -1407,55 +1409,38 @@ bool tree_sitter_NAME_external_scanner_scan(void *payload, TSLexer *lexer, const
 
 #[test]
 fn test_mergeable_externals_merge_states_without_changing_trees() {
-    let source = "let a + b; var c + d ?; var e; let f + g + h;";
-    let (separate_states, separate_tree) = parse_with_mergeable_externals(
-        "unmergeable_externals",
-        &serde_json::json!([]),
-        false,
-        source,
-    );
-    assert!(!separate_tree.contains("ERROR"), "{separate_tree}");
-    // No state that differs from another only in `optional_marker` accepts `let`.
-    for (name, mergeable) in [
-        (
-            "mergeable_externals",
-            serde_json::json!(["optional_marker"]),
-        ),
-        (
-            "guarded_mergeable_externals",
-            serde_json::json!([optional_marker_unless("let")]),
-        ),
-    ] {
-        let (merged_states, merged_tree) =
-            parse_with_mergeable_externals(name, &mergeable, false, source);
-        assert!(
-            merged_states < separate_states,
-            "{name}: {merged_states} >= {separate_states}"
-        );
-        assert_eq!(merged_tree, separate_tree, "{name}");
-    }
-}
-
-#[test]
-fn test_mergeable_externals_stay_out_of_states_accepting_an_excluded_token() {
-    let source = "ask a + b? var c + d ?; let e;";
+    let source = "let a + b; ask a + b? var c + d ?; var e; let f + g + h;";
     for internal_marker in [false, true] {
         let parse = |name: &str, mergeable: serde_json::Value| {
             let name = format!("{name}_{internal_marker}");
-            parse_with_mergeable_externals(&name, &mergeable, internal_marker, source).1
+            parse_with_mergeable_externals(&name, &mergeable, internal_marker, source)
         };
-        let separate_tree = parse("unguarded_externals", serde_json::json!([]));
+        let (separate_states, separate_tree) =
+            parse("unmergeable_externals", serde_json::json!([]));
         assert!(!separate_tree.contains("ERROR"), "{separate_tree}");
+        for (name, mergeable) in [
+            (
+                "guarded_externals",
+                serde_json::json!([optional_marker_unless("?")]),
+            ),
+            (
+                "extended_externals",
+                serde_json::json!([optional_marker_unless("?"), optional_marker_unless("let")]),
+            ),
+        ] {
+            let (states, tree) = parse(name, mergeable);
+            assert!(
+                states < separate_states,
+                "{name}: {states} >= {separate_states}"
+            );
+            assert_eq!(tree, separate_tree, "{name}");
+        }
+        let (_, clashing_tree) =
+            parse("clashing_externals", serde_json::json!(["optional_marker"]));
         assert_ne!(
-            parse("clashing_externals", serde_json::json!(["optional_marker"])),
-            separate_tree,
+            clashing_tree, separate_tree,
             "the merge that the guard prevents must matter"
         );
-        let guarded = serde_json::json!([optional_marker_unless("?")]);
-        assert_eq!(parse("guarded_externals", guarded), separate_tree);
-        let extended =
-            serde_json::json!([optional_marker_unless("?"), optional_marker_unless("let")]);
-        assert_eq!(parse("extended_externals", extended), separate_tree);
     }
 }
 
