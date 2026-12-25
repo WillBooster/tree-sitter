@@ -26,17 +26,14 @@ size_t wb_ts_format_args(char *buffer, size_t capacity, const char *format, va_l
   // An array type, as `va_list` is on some platforms, decays in a parameter, so only a copy has a portable address.
   va_list remaining_args;
   va_copy(remaining_args, args);
-  while (*format) {
-    size_t literal_size = strcspn(format, "%");
-    ts_format__write(&writer, format, literal_size);
-    format += literal_size;
-    if (!*format) break;
-    if (!ts_format__write_directive(&writer, format[1], &remaining_args)) {
-      ts_format__write(&writer, format, strlen(format));
-      break;
-    }
+  const char *directive;
+  while ((directive = strchr(format, '%'))) {
+    ts_format__write(&writer, format, (size_t)(directive - format));
+    format = directive;
+    if (!ts_format__write_directive(&writer, directive[1], &remaining_args)) break;
     format += 2;
   }
+  ts_format__write(&writer, format, strlen(format));
   va_end(remaining_args);
   if (capacity > 0) buffer[writer.size < capacity ? writer.size : capacity - 1] = '\0';
   return writer.size;
