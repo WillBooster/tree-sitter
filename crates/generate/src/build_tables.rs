@@ -8,7 +8,10 @@ mod minimize_parse_table;
 mod reserved_word_fallback;
 mod token_conflicts;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use build_parse_table::BuildTableResult;
 pub use build_parse_table::ParseTableBuilderError;
@@ -876,55 +879,40 @@ fn report_state_info<'a>(
     report_symbol_name: &'a str,
 ) {
     let mut all_state_indices = BTreeSet::new();
-    let mut symbols_with_state_indices = (0..syntax_grammar.variables.len())
-        .map(|i| (Symbol::non_terminal(i), BTreeSet::new()))
-        .collect::<Vec<_>>();
+    // A rule and the ends split from it have the same name.
+    let mut state_indices_by_name = syntax_grammar
+        .variables
+        .iter()
+        .map(|variable| (str_pool.resolve(variable.name), BTreeSet::new()))
+        .collect::<BTreeMap<_, _>>();
 
     for (i, state) in states.iter().enumerate() {
         all_state_indices.insert(i);
         for &id in &state.item_sets {
             for entry in &parse_state_info.item_set(id).entries {
                 if !entry.item.is_augmented() {
-                    symbols_with_state_indices[entry.item.variable_index as usize]
-                        .1
+                    let variable = &syntax_grammar.variables[entry.item.variable_index as usize];
+                    state_indices_by_name
+                        .get_mut(str_pool.resolve(variable.name))
+                        .unwrap()
                         .insert(i);
                 }
             }
         }
     }
 
-    symbols_with_state_indices.sort_unstable_by_key(|(_, states)| -(states.len() as i32));
-
-    let max_symbol_name_length = syntax_grammar
-        .variables
-        .iter()
-        .map(|v| str_pool.resolve(v.name).len())
-        .max()
-        .unwrap();
-    for (symbol, states) in &symbols_with_state_indices {
-        info!(
-            "{:width$}\t{}",
-            str_pool.resolve(syntax_grammar.variables[symbol.index as usize].name),
-            states.len(),
-            width = max_symbol_name_length
-        );
+    let mut rows = state_indices_by_name.iter().collect::<Vec<_>>();
+    rows.sort_by_key(|(_, states)| Reverse(states.len()));
+    let max_name_length = rows.iter().map(|(name, _)| name.len()).max().unwrap();
+    for (name, states) in rows {
+        info!("{name:max_name_length$}\t{}", states.len());
     }
     info!("");
 
     let state_indices = if report_symbol_name == "*" {
         Some(&all_state_indices)
     } else {
-        symbols_with_state_indices
-            .iter()
-            .find_map(|(symbol, state_indices)| {
-                if str_pool.resolve(syntax_grammar.variables[symbol.index as usize].name)
-                    == report_symbol_name
-                {
-                    Some(state_indices)
-                } else {
-                    None
-                }
-            })
+        state_indices_by_name.get(report_symbol_name)
     };
 
     if let Some(state_indices) = state_indices {
