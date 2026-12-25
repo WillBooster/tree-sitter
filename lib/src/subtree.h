@@ -165,12 +165,12 @@ typedef struct {
   TreeArena arena;
   MutableSubtreeArray tree_stack;
   CompareState compare_state;
-  // An estimate of the work since the parse started: the child links of created nodes, the paths that each step of a stack
-  // traversal extends, and the extras that merges take out of their groups.
+  // An estimate of the work since the parse started: the child links of created nodes, the iterators at each step of a
+  // stack traversal, and the extras taken out of their groups.
   uint64_t work;
-  // Several stack versions can keep histories that span one long construct, and process them again at every later error.
-  // While `work` exceeds its budget, histories that contain errors stop branching, so that recovery takes time linear in
-  // the input size.
+  // Whether `work` exceeded its budget at the last condensation. Several stack versions can keep histories that span one
+  // long construct, and process them again at every later error. While this is set, condensing and merging keep only the
+  // first of the competing versions that contain errors, so that recovery takes time linear in the input size.
   bool exceeds_work_budget;
 } SubtreePool;
 

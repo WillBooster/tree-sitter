@@ -3758,7 +3758,7 @@ static bool ts_parser__prune_versions(TSParser *self) {
     if (is_affordable) {
       ts_parser__log_version_limit(self, "condense", i, true);
     } else {
-      LOG("work_budget version:%u, work:%" PRIu64 ", budget:%" PRIu64, i, self->tree_pool.work, self->work_budget);
+      LOG("work_budget version:%u", i);
     }
     wb_ts_stack_remove_version(self->stack, i);
     made_changes = true;
