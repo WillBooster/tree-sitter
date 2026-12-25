@@ -37,6 +37,10 @@ unless they are used only as the grammar's start rule.
     NonExternalMergeableExternal(String),
     #[error("`unless` of a mergeable external must list tokens, but '{0}' is none")]
     NonTokenMergeBlocker(String),
+    #[error(
+        "`{0}` in `unless` of a mergeable external is also in `extras`. The lexer skips it in states that do not accept it as a token, so it can not protect them. Leave the external token out of `mergeableExternals`"
+    )]
+    SeparatorMergeBlocker(String),
 }
 
 #[derive(Debug, Error, Serialize, Deserialize, PartialEq, Eq)]
@@ -370,7 +374,7 @@ pub(super) fn extract_tokens(
         }
     }
 
-    let mergeable = merge_blockers(g, interned, &extractor, &replace_symbol)?;
+    let mergeable = merge_blockers(g, interned, &extractor, &replace_symbol, &separator_roots)?;
     let mut external_tokens = Vec::with_capacity(g.external_roots.len());
     for ((&root, &(name, kind)), merge_blockers) in g
         .external_roots
@@ -460,6 +464,7 @@ fn merge_blockers(
     interned: &InternedGrammarMeta,
     extractor: &TokenExtractor,
     replace_symbol: &impl Fn(Symbol) -> Symbol,
+    separator_roots: &[RuleId],
 ) -> ExtractTokensResult<Vec<Option<Vec<Symbol>>>> {
     let mut blockers: Vec<Option<Vec<Symbol>>> = vec![None; interned.external_tokens.len()];
     for MergeableExternal {
@@ -482,6 +487,16 @@ fn merge_blockers(
                     .map_err(ExtractTokensError::NonTokenMergeBlocker),
             })
             .collect::<ExtractTokensResult<Vec<_>>>()?;
+        for &root in separator_roots {
+            if let Rule::Pattern(text, _) = g.pool.node(root)
+                && let Some(i) = extractor.find(&mut g.pool, root)
+                && symbols.contains(&Symbol::terminal(i as usize))
+            {
+                Err(ExtractTokensError::SeparatorMergeBlocker(
+                    g.pool.resolve(text).to_string(),
+                ))?;
+            }
+        }
         blockers[index].get_or_insert_default().extend(symbols);
     }
     Ok(blockers)

@@ -191,8 +191,9 @@ export interface Grammar<
    * but not `token`, is never merged with a state that accepts `token`. List
    * the tokens that can start with the same text, and those that the scanner
    * scans differently depending on the validity of `token`. The grammar must
-   * use each of them. If several entries name the same `token`, all their
-   * `unless` lists apply.
+   * use each of them, and none may be a pattern in `extras`, which the lexer
+   * skips in states that do not accept it. If several entries name the same
+   * `token`, all their `unless` lists apply.
    *
    * @param $ grammar rules
    * @param previous array of mergeable externals from the base grammar
