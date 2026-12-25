@@ -24,7 +24,6 @@ fn main() {
     let rust_binding_version = read_rust_binding_version(&crate_dir);
     println!("cargo:rustc-env=RUST_BINDING_VERSION={rust_binding_version}");
 
-    println!("cargo:rustc-check-cfg=cfg(sanitizing)");
     println!("cargo:rustc-check-cfg=cfg(TREE_SITTER_EMBED_WASM_BINDING)");
 
     if web_binding_files_present() {
