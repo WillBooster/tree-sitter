@@ -786,6 +786,7 @@ static StackSliceArray stack__iter(
       break;
     }
     stack__skip_idle_steps(self);
+    self->subtree_pool->work += self->iterators.size;
     // Coalescing bounds summary-only traversal. The order-dependent summary callback
     // can change candidate selection when duplicate visits are removed.
     if (!include_subtrees) {
@@ -1787,7 +1788,9 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
                                   StackMerge merge, StackVersion *discarded) {
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
-  if (merge.preferred) {
+  bool keeps_one_history = head1->node->error_cost &&
+    ts_subtree_pool_exceeds_work_budget(self->subtree_pool, head1->node->position.bytes);
+  if (merge.preferred || keeps_one_history) {
     if (discarded) *discarded = merge.preferred > 0 ? version1 : version2;
     if (merge.preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
     wb_ts_stack_remove_version(self, version2);
@@ -2146,6 +2149,7 @@ static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
     while (ts_subtree_stack_link_count(link->subtree) > 1) {
       ts_assert(ts_subtree_child_count(link->subtree) == 2);
       ts_assert(link->node->state == node->state);
+      stack->subtree_pool->work++;
       stack__invalidate_extra_chains(stack, node);
       Subtree group = link->subtree;
       const Subtree *children = ts_subtree_children(group);

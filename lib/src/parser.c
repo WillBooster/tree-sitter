@@ -103,6 +103,9 @@ static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // version has pushed this many more nodes counts as confirmed; on the C and C++ example corpora, smaller bounds leave
 // more C files with additional ERROR nodes.
 static const unsigned MAX_PROVISIONAL_RECOVERY_NODE_COUNT = 300;
+// Bounds the reductions in a row of a version that contains errors, while the parse exceeds its work budget and another
+// version can continue.
+static const unsigned MAX_REDUCTION_COUNT_OVER_BUDGET = 64;
 static const unsigned OP_COUNT_PER_PARSER_CALLBACK_CHECK = 100;
 
 typedef struct {
@@ -3262,6 +3265,8 @@ static void ts_parser__prepare_competing_recovery(TSParser *self, StackVersion v
 }
 
 static bool ts_parser__unwinds_in_vain(TSParser *self, StackVersion version, Subtree lookahead, unsigned *operations);
+static bool ts_parser__is_dispensable_over_budget(TSParser *self, StackVersion version);
+static bool ts_parser__exceeds_work_budget(TSParser *self, StackVersion version);
 
 static bool ts_parser__advance(
   TSParser *self,
@@ -3436,9 +3441,16 @@ reduced:
     LOG_STACK();
     state = wb_ts_stack_state(self->stack, version);
 
+    reduction_count++;
+    if (reduction_count >= MAX_REDUCTION_COUNT_OVER_BUDGET && ts_parser__is_dispensable_over_budget(self, version)) {
+      if (lookahead.subtree.ptr) wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
+      wb_ts_stack_halt(self->stack, version);
+      return true;
+    }
+
     // A keyword that does not fit can still be parsed as a word.
     if (
-      ++reduction_count == MIN_REDUCTIONS_BEFORE_DRY_RUN && lookahead.subtree.ptr && !lookahead.is_keyword
+      reduction_count == MIN_REDUCTIONS_BEFORE_DRY_RUN && lookahead.subtree.ptr && !lookahead.is_keyword
     ) {
       unsigned operations = 0;
       bool in_vain = ts_parser__unwinds_in_vain(self, version, lookahead.subtree, &operations);
@@ -3459,6 +3471,18 @@ reduced:
       ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(lookahead.subtree), &table_entry);
     }
   }
+}
+
+static bool ts_parser__is_dispensable_over_budget(TSParser *self, StackVersion version) {
+  if (!wb_ts_stack_error_cost(self->stack, version) || !ts_parser__exceeds_work_budget(self, version)) return false;
+  for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
+    if (i != version && wb_ts_stack_is_active(self->stack, i)) return true;
+  }
+  return false;
+}
+
+static bool ts_parser__exceeds_work_budget(TSParser *self, StackVersion version) {
+  return ts_subtree_pool_exceeds_work_budget(&self->tree_pool, wb_ts_stack_position(self->stack, version).bytes);
 }
 
 // Pausing before the reductions differs from pausing after them only if the version is resumed. Outside of an unconfirmed
@@ -3537,6 +3561,8 @@ static bool ts_parser__complete_paused_version(TSParser *self, StackVersion firs
   return false;
 }
 
+static bool ts_parser__prune_versions(TSParser *self);
+
 static unsigned ts_parser__condense_stack(TSParser *self) {
   if (
     wb_ts_stack_version_count(self->stack) == 1 &&
@@ -3611,16 +3637,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     }
   }
 
-  // Descending removal leaves indices of all still-unexamined heads stable.
-  array_clear(&self->budget_choices);
-  for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > MAX_VERSION_COUNT;) {
-    if (wb_ts_stack_is_first_viable_version_in_state(
-      self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, &self->budget_choices
-    )) continue;
-    ts_parser__log_version_limit(self, "condense", i, true);
-    wb_ts_stack_remove_version(self->stack, i);
-    made_changes = true;
-  }
+  if (ts_parser__prune_versions(self)) made_changes = true;
 
   // Resuming every paused path can absorb valid declarations into ERROR nodes. Dropping them
   // all can lose a declaration that only a paused path retained. Alongside active paths, normally
@@ -3701,6 +3718,22 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   return min_error_cost;
+}
+
+static bool ts_parser__prune_versions(TSParser *self) {
+  bool made_changes = false;
+  // Descending removal leaves indices of all still-unexamined heads stable.
+  array_clear(&self->budget_choices);
+  for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > 1;) {
+    bool is_affordable = !wb_ts_stack_error_cost(self->stack, i) || !ts_parser__exceeds_work_budget(self, i);
+    if (is_affordable && (i < MAX_VERSION_COUNT || wb_ts_stack_is_first_viable_version_in_state(
+      self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, &self->budget_choices
+    ))) continue;
+    ts_parser__log_version_limit(self, "condense", i, true);
+    wb_ts_stack_remove_version(self->stack, i);
+    made_changes = true;
+  }
+  return made_changes;
 }
 
 static bool ts_parser__compress_subtree(TSParser *self, MutableSubtree tree) {
@@ -4099,6 +4132,7 @@ TSTree *wb_ts_parser_parse(
     LOG("resume_parsing");
     if (self->canceled_balancing) goto balance;
   } else {
+    self->tree_pool.work = 0;
     self->pending_reductions_byte = UINT32_MAX;
     self->end_scan_bytes = 0;
     self->missing_token_byte = UINT32_MAX;

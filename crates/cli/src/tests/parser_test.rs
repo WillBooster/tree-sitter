@@ -9531,6 +9531,19 @@ fn test_repeated_errors_in_nested_constructs_take_linear_time() {
 }
 
 #[test]
+fn test_histories_spanning_long_constructs_take_linear_time() {
+    for (language, unit) in [
+        ("cpp", "a += ;"),
+        ("go", "]\n}\nok :\n"),
+        ("javascript", ": a\n="),
+        ("python", ",\n        a= "),
+        ("ruby", "a)\n  ,\n< "),
+    ] {
+        assert_recovery_is_linear(language, unit, 200);
+    }
+}
+
+#[test]
 fn test_closing_ambiguous_nested_construct_in_vain_stays_cheap() {
     let mut parser = Parser::new();
     parser
