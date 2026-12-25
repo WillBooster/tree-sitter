@@ -40,6 +40,9 @@ impl Generator {
         let mut words = vec![0; 4];
         words.extend(encode(&terminals, self.token_count, 2));
         drop(terminals);
+        if words.len() + lookaheads.len() >= sparse_words {
+            return None;
+        }
         let goto_start = words.len() as u32;
         words[..2].copy_from_slice(&[goto_start as u16, (goto_start >> 16) as u16]);
         let mut successors = vec![0; states.len() * gotos];
