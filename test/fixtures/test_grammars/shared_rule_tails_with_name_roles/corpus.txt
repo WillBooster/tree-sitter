@@ -22,3 +22,23 @@ use T;
   (use
     (value_use
       (name))))
+
+================================
+Name bound through an inlined rule
+================================
+
+type T;
+let & const restrict volatile atomic T [ ];
+use T;
+
+---
+
+(program
+  (type_definition
+    name: (name))
+  (declaration
+    declarator: (reference
+      declarator: (name)))
+  (use
+    (value_use
+      (name))))

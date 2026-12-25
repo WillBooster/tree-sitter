@@ -1,5 +1,5 @@
 // The runtime finds the name that a declaration binds through direct fields only, so the generator must
-// not move the field of `pointer` into a hidden rule.
+// not move the field of `pointer` into a hidden rule, nor the inlined rule that adds the field of `reference`.
 export default grammar({
   name: 'shared_rule_tails_with_name_roles',
 
@@ -12,6 +12,8 @@ export default grammar({
     ],
   },
 
+  inline: $ => [$._referenced],
+
   conflicts: $ => [[$.value_use, $.type_use]],
 
   rules: {
@@ -19,7 +21,7 @@ export default grammar({
 
     type_definition: $ => seq('type', field('name', $.name), ';'),
 
-    declaration: $ => seq('let', field('declarator', choice($.pointer, $.name)), ';'),
+    declaration: $ => seq('let', field('declarator', choice($.pointer, $.reference, $.name)), ';'),
 
     pointer: $ => seq(
       '*',
@@ -29,6 +31,18 @@ export default grammar({
       optional('atomic'),
       field('declarator', choice($.pointer, $.name)),
     ),
+
+    reference: $ => seq(
+      '&',
+      optional('const'),
+      optional('restrict'),
+      optional('volatile'),
+      optional('atomic'),
+      $._referenced,
+      '[',
+      ']',
+    ),
+    _referenced: $ => field('declarator', choice($.pointer, $.name)),
 
     use: $ => seq('use', choice($.value_use, $.type_use), ';'),
     value_use: $ => $.name,

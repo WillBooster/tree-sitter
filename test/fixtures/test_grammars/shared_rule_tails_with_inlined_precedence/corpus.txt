@@ -1,0 +1,11 @@
+================================
+Dynamic precedence of an inlined rule
+================================
+
+public static volatile atomic use T();
+
+---
+
+(program
+  (other
+    (name)))

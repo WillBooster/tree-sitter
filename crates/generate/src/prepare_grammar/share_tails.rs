@@ -26,7 +26,7 @@ struct Tail {
     edges: Vec<TailEdge>,
     /// The number of steps in the tree without sharing.
     step_count: usize,
-    has_role_field: bool,
+    has_pinned_step: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,6 +59,8 @@ pub(super) fn share_tails(
     let original_count = variables.len();
     let unsplit = unsplit_rules(g, meta);
     let role_fields = role_fields(g);
+    let pinned_inlines = pinned_inlines(meta, &variables, &role_fields);
+    let is_pinned = |step: &ProductionStep| is_pinned(step, &pinned_inlines, &role_fields);
     let mut index = 0;
     while index < variables.len() {
         let symbol = Symbol::non_terminal(index);
@@ -72,7 +74,7 @@ pub(super) fn share_tails(
             }
             let mut heads = group.productions.clone();
             while let Some((new_heads, tails)) =
-                split_best_tail(&heads, Symbol::non_terminal(variables.len()), &role_fields)
+                split_best_tail(&heads, Symbol::non_terminal(variables.len()), &is_pinned)
             {
                 heads = new_heads;
                 let owner = owners.get(&symbol).copied().unwrap_or(symbol);
@@ -154,15 +156,58 @@ fn role_fields(g: &mut InputGrammar) -> FxHashSet<StrId> {
         .collect()
 }
 
+/// The inlined rules that give more than steps to the production that uses them: a field of `role_fields`,
+/// a dynamic precedence or the need for the end of the input. Inlining runs later and gives these to the
+/// production with the step, so that production must still be the original one.
+fn pinned_inlines(
+    meta: &ExtractedGrammarMeta,
+    variables: &[Vec<ProductionGroup>],
+    role_fields: &FxHashSet<StrId>,
+) -> FxHashSet<Symbol> {
+    let mut pinned = FxHashSet::default();
+    // An inlined rule can use another one.
+    loop {
+        let previous_count = pinned.len();
+        for &symbol in &meta.inline {
+            let is_affected = variables[symbol.index as usize].iter().any(|group| {
+                group.dynamic_precedence != 0
+                    || group.requires_eof_lookahead
+                    || group
+                        .productions
+                        .iter()
+                        .flatten()
+                        .any(|step| is_pinned(step, &pinned, role_fields))
+            });
+            if is_affected {
+                pinned.insert(symbol);
+            }
+        }
+        if pinned.len() == previous_count {
+            return pinned;
+        }
+    }
+}
+
+fn is_pinned(
+    step: &ProductionStep,
+    pinned_inlines: &FxHashSet<Symbol>,
+    role_fields: &FxHashSet<StrId>,
+) -> bool {
+    pinned_inlines.contains(&step.symbol())
+        || step
+            .field()
+            .is_some_and(|field| role_fields.contains(&field))
+}
+
 /// Replace the tail that removes the most parse states by `tail_symbol`. Returns the changed
 /// productions and those of the tail.
 fn split_best_tail(
     productions: &[Steps],
     tail_symbol: Symbol,
-    role_fields: &FxHashSet<StrId>,
+    is_pinned: &impl Fn(&ProductionStep) -> bool,
 ) -> Option<(Vec<Steps>, Vec<Steps>)> {
     let mut tree = TailTree::default();
-    let root = tree.insert(productions.iter().map(Vec::as_slice).collect(), role_fields);
+    let root = tree.insert(productions.iter().map(Vec::as_slice).collect(), is_pinned);
     let mut path_counts = vec![0; tree.tails.len()];
     let mut pending = vec![root];
     while let Some(tail) = pending.pop() {
@@ -178,7 +223,9 @@ fn split_best_tail(
             ((path_count - 1) * tail.step_count).saturating_sub(path_count)
         })
         .enumerate()
-        .filter(|&(tail, removed)| removed >= MIN_REMOVED_STEPS && !tree.tails[tail].has_role_field)
+        .filter(|&(tail, removed)| {
+            removed >= MIN_REMOVED_STEPS && !tree.tails[tail].has_pinned_step
+        })
         .max_by_key(|&(tail, removed)| (removed, Reverse(tail)))?;
 
     let mut heads = Vec::new();
@@ -215,7 +262,7 @@ impl TailTree {
     fn insert(
         &mut self,
         suffixes: Vec<&[ProductionStep]>,
-        role_fields: &FxHashSet<StrId>,
+        is_pinned: &impl Fn(&ProductionStep) -> bool,
     ) -> usize {
         let mut by_first_step = BTreeMap::<_, (bool, Vec<_>)>::new();
         for suffix in suffixes {
@@ -233,7 +280,7 @@ impl TailTree {
             .map(|(step, (is_end, rests))| TailEdge {
                 step,
                 is_end,
-                tail: self.insert(rests, role_fields),
+                tail: self.insert(rests, is_pinned),
             })
             .collect::<Vec<_>>();
         if let Some(&id) = self.ids.get(&edges) {
@@ -246,13 +293,9 @@ impl TailTree {
                 .iter()
                 .map(|edge| 1 + self.tails[edge.tail].step_count)
                 .sum(),
-            has_role_field: edges.iter().any(|edge| {
-                self.tails[edge.tail].has_role_field
-                    || edge
-                        .step
-                        .field()
-                        .is_some_and(|field| role_fields.contains(&field))
-            }),
+            has_pinned_step: edges
+                .iter()
+                .any(|edge| self.tails[edge.tail].has_pinned_step || is_pinned(&edge.step)),
             edges,
         });
         id
