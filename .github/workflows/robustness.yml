@@ -26,7 +26,6 @@ jobs:
             library: ubsan
           - sanitizer: address
             library: asan
-            rustflags: --cfg sanitizing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +43,7 @@ jobs:
         env:
           ASAN_OPTIONS: verify_asan_link_order=0
           CFLAGS: -fsanitize=${{ matrix.sanitizer }} -fno-sanitize-recover=all
-          RUSTFLAGS: -l${{ matrix.library }} ${{ matrix.rustflags }}
+          RUSTFLAGS: -l${{ matrix.library }}
   # lib/binding_rust/bindings.rs is generated from lib/include/tree_sitter/api.h and must match it.
   bindgen:
     runs-on: ubuntu-latest
