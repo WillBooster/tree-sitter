@@ -608,6 +608,10 @@ fn with_shared_tails<T>(
         let unshared = generate(input_grammar, TailSharing::Disabled, diagnostics)?;
         // The rest of the error shows productions that the grammar does not contain.
         let rules = error.undeclared_conflict().to_vec();
+        if !rules.is_empty() {
+            // Only sharing can need a declared conflict, so this build cannot tell that it is unnecessary.
+            diagnostics.retain(|entry| !matches!(entry, Diagnostic::UnnecessaryConflicts(_)));
+        }
         diagnostics.push(Diagnostic::UnsharedTails { rules });
         return Ok(unshared);
     }
