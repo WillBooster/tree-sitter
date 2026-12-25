@@ -955,11 +955,12 @@ impl Minimizer<'_> {
     /// token. The parser retries such a keyword as the word token when a guard rejects it, so a
     /// merged state must not reserve it either.
     fn collect_contextual_keywords(&self, state: &ParseState, keywords: &mut TokenSet) {
-        let accepts_word = self
-            .syntax_grammar
+        let grammar = self.syntax_grammar;
+        let reserves_words = !grammar.reserved_word_sets.iter().all(TokenSet::is_empty);
+        let accepts_word = grammar
             .word_token
             .is_some_and(|word| state.terminal_entries.contains_key(word));
-        if accepts_word && !self.syntax_grammar.reserved_word_sets.is_empty() {
+        if reserves_words && accepts_word {
             for &token in state.terminal_entries.keys() {
                 if !state.reserved_words.contains(token) {
                     keywords.insert(token);
