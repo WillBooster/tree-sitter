@@ -9753,15 +9753,17 @@ fn test_recovery_does_not_repeat_zero_width_constructs() {
 
 #[test]
 fn test_recovery_does_not_depend_on_the_encoding() {
-    let source = "\nwithh (x) { }\n";
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
-    let utf8 = parser.parse(source).unwrap();
-    let utf16 = parser
-        .parse_utf16_le(source.encode_utf16().map(u16::to_le).collect::<Vec<_>>())
-        .unwrap();
-    assert!(utf8.root_node().has_error());
-    assert_eq!(utf8.root_node().to_sexp(), utf16.root_node().to_sexp());
+    let long_end = format!("class A class A[ async a \n . if\n{}", "\n".repeat(18_389));
+    for source in ["\nwithh (x) { }\n", &long_end] {
+        let utf8 = parser.parse(source).unwrap();
+        let utf16 = parser
+            .parse_utf16_le(source.encode_utf16().map(u16::to_le).collect::<Vec<_>>())
+            .unwrap();
+        assert!(utf8.root_node().has_error());
+        assert_eq!(utf8.root_node().to_sexp(), utf16.root_node().to_sexp());
+    }
 }
 
 #[test]

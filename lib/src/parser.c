@@ -85,9 +85,9 @@ static const unsigned MAX_REPEATED_REDUCTION_COUNT = 256;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
-// Bounds the bytes that recovery reads after the last token of the input. It closes nested constructs one at a time, and
-// a scanner can read all trailing whitespace again for each of them.
-static const uint32_t MAX_END_SCAN_BYTES = 1 << 20;
+// Bounds the code units that recovery reads after the last token of the input. It closes nested constructs one at a
+// time, and a scanner can read all trailing whitespace again for each of them.
+static const uint32_t MAX_END_SCAN_CODE_UNITS = 1 << 20;
 #define DRY_RUN_MEMO_SIZE 1024
 static const unsigned DRY_RUN_MEMO_LIMIT = DRY_RUN_MEMO_SIZE * 3 / 4;
 // A version that closes a long nested construct in vain, while another version continues it, would build all its trees at
@@ -228,7 +228,7 @@ struct TSParser {
   SubtreeArray scratch_trees;
   StackBudgetChoices budget_choices;
   Array(DryRunStep) dry_run_steps;
-  uint32_t end_scan_bytes;
+  uint32_t end_scan_code_units;
   uint32_t budgeted_position;
   uint32_t budgeted_range_index;
   // Where the last missing token was inserted. UINT32_MAX if there is none.
@@ -2704,14 +2704,15 @@ static void ts_parser__reduce_before_recovery(TSParser *self, StackVersion versi
 static bool ts_parser__is_at_end(TSParser *self, Subtree lookahead, Length position) {
   if (ts_subtree_symbol(lookahead) == ts_builtin_sym_end) return true;
   if (!ts_subtree_has_external_tokens(lookahead) || ts_subtree_size(lookahead).bytes) return false;
-  if (self->end_scan_bytes >= MAX_END_SCAN_BYTES) return false;
+  if (self->end_scan_code_units >= MAX_END_SCAN_CODE_UNITS) return false;
   TSLexer *lexer = &self->lexer.data;
   Length token_position = length_add(position, ts_subtree_padding(lookahead));
   wb_ts_lexer_goto_dead_end(&self->lexer, token_position);
   while (!lexer->eof(lexer) && (lexer->lookahead == ' ' || (lexer->lookahead >= '\t' && lexer->lookahead <= '\r'))) {
     lexer->advance(lexer, true);
   }
-  self->end_scan_bytes += self->lexer.current_position.bytes - token_position.bytes;
+  self->end_scan_code_units +=
+    (self->lexer.current_position.bytes - token_position.bytes) >> self->tree_pool.code_unit_shift;
   return lexer->eof(lexer);
 }
 
@@ -2902,14 +2903,15 @@ static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion versi
   TSStateId lex_states[] = {state, ERROR_STATE};
   for (unsigned i = 0; i < 2; i++) {
     TSLexerMode lex_mode = wb_ts_language_lex_mode_for_state(self->language, lex_states[i]);
-    if (lex_mode.lex_state == (uint16_t)-1 || self->end_scan_bytes >= MAX_END_SCAN_BYTES) return 0;
+    if (lex_mode.lex_state == (uint16_t)-1 || self->end_scan_code_units >= MAX_END_SCAN_CODE_UNITS) return 0;
     LexLoopState st;
     ts_parser__init_lex_loop(self, version, lex_states[i], lex_mode, &st);
     if (!st.lex_mode.external_lex_state) continue;
     wb_ts_lexer_reset(&self->lexer, st.start_position);
     bool found_token = false;
     if (ts_parser__run_ext_scan(self, st.start_position, &st, &found_token) < 0) return 0;
-    self->end_scan_bytes += self->lexer.current_position.bytes - st.start_position.bytes;
+    self->end_scan_code_units +=
+      (self->lexer.current_position.bytes - st.start_position.bytes) >> self->tree_pool.code_unit_shift;
     if (!found_token) continue;
     // An empty token can follow skipped whitespace.
     bool is_empty = self->lexer.token_end_position.bytes <= self->lexer.token_start_position.bytes;
@@ -4099,7 +4101,7 @@ TSTree *wb_ts_parser_parse(
     self->budgeted_position = 0;
     self->budgeted_range_index = 0;
     self->pending_reductions_byte = UINT32_MAX;
-    self->end_scan_bytes = 0;
+    self->end_scan_code_units = 0;
     self->missing_token_byte = UINT32_MAX;
     ts_parser__external_scanner_create(self);
     if (self->has_scanner_error) goto exit;
