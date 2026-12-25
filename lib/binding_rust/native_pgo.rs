@@ -6,6 +6,8 @@ use std::{
 
 const ENABLE: &str = "TREE_SITTER_NATIVE_PGO";
 const PROFDATA: &str = "LLVM_PROFDATA";
+// Inlining only the call sites that make up most of the profile keeps the runtime close to the size of `-O2`.
+const INLINING: [&str; 2] = ["-profile-summary-cutoff-hot=850000", "-inline-threshold=0"];
 
 pub fn compile(config: &mut cc::Build, source: &Path, out_dir: &Path) -> bool {
     println!("cargo:rerun-if-env-changed={ENABLE}");
@@ -99,6 +101,7 @@ fn build_object(
         .opt_level_str("s")
         .flag(&profile_flag)
         .flag("-flto")
+        .flags(INLINING.iter().flat_map(|option| ["-mllvm", option]))
         .get_compiler();
     run(optimized
         .to_command()
@@ -108,6 +111,8 @@ fn build_object(
         .arg(&bitcode))?;
 
     let mut link = optimized.to_command();
+    // The linker optimizes again and does not inherit the options of the compiler.
+    link.args(INLINING.map(|option| format!("-Wl,-mllvm,{option}")));
     if os == "macos" {
         // Darwin's relocatable link preserves bitcode; capture the machine object
         // from a dylib link instead. Keep the Rust-only FFI symbols outside api.h.

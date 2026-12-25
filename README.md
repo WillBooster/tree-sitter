@@ -93,11 +93,14 @@ Add `--profile <output.json>` before `native` or `wasm` to record frequencies fr
 
 `build --optimization` selects `2`, `3`, `s`, or `z` for native or Wasm builds. The defaults are native `2` and Wasm `z`. Compare build time, artifact size, and parsing time for the target compiler and runtime.
 
-### Native runtime profile
+### Runtime compiler profile
 
-The bundled compiler profile (`lib/binding_rust/native-pgo.proftext`) is separate from grammar-generation profiles.
-The current profile was trained with 1,167 inputs across all 33 WillBooster grammar variants. Use a representative mix
-of production code and keep a separate evaluation set when refreshing the profile after runtime changes.
+The bundled compiler profile (`lib/binding_rust/native-pgo.proftext`) is separate from grammar-generation profiles. The
+native build and the release build of `@willbooster/web-tree-sitter` both use it.
+The current profile was trained with 938 inputs across all 33 WillBooster grammar variants. The training parses each
+input as UTF-8 and UTF-16LE, valid and damaged, and walks its trees. Use a representative mix
+of production code and keep a separate evaluation set when refreshing the profile. Clang ignores the profile of every
+function whose control flow has changed since the training, so refresh the profile after runtime changes.
 
 Run `script/train-native-pgo <manifest.json>` with Clang and its matching `llvm-profdata` (set `LLVM_PROFDATA` to
 the executable if needed). The manifest is a JSON array of entries with paths relative to the current directory:
@@ -113,7 +116,8 @@ the executable if needed). The manifest is a JSON array of entries with paths re
 ```
 
 Use the generated parser's language symbol suffix for `language`. Include several grammar variants and files in a
-real training manifest, then compare `TREE_SITTER_NATIVE_PGO=1` and `TREE_SITTER_NATIVE_PGO=0` release builds.
+real training manifest, then compare `TREE_SITTER_NATIVE_PGO=1` and `TREE_SITTER_NATIVE_PGO=0` release builds, and the
+size of `web-tree-sitter.wasm`.
 
 ## Scoped name roles
 

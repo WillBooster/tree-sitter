@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -73,9 +74,11 @@ def train(rows, clang, profdata, output, directory):
         grammar = directory / f"grammar-{index}.so"
         sources = [src / "parser.c", *src.glob("scanner.c")]
         run([clang, "-O2", "-shared", "-fPIC", "-I", src, *sources, "-o", grammar])
+        samples = directory / f"samples-{index}"
+        samples.mkdir()
         profile = directory / f"grammar-{index}.profraw"
         run(
-            [trainer, grammar, f'tree_sitter_{row["language"]}', *inputs],
+            [trainer, grammar, f'tree_sitter_{row["language"]}', *write_samples(inputs, samples)],
             env={**os.environ, "LLVM_PROFILE_FILE": str(profile)},
         )
         profiles.append(profile)
@@ -83,6 +86,24 @@ def train(rows, clang, profdata, output, directory):
     text_profile = directory / "merged.proftext"
     run([profdata, "merge", "-text", "-o", text_profile, *profiles])
     output.write_text(text_profile.read_text().rstrip() + "\n")
+
+
+def write_samples(inputs, directory):
+    """Write each input as UTF-8 for native users and UTF-16LE for the Web binding, valid and damaged."""
+    samples = []
+    for index, path in enumerate(inputs):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for kind, source in (("valid", text), ("damaged", damage(text))):
+            for encoding, extension in (("utf-8", "utf8"), ("utf-16-le", "utf16le")):
+                sample = directory / f"{index}-{kind}.{extension}"
+                sample.write_bytes(source.encode(encoding))
+                samples.append(sample)
+    return samples
+
+
+def damage(text):
+    """Blank a few characters every 2,000, so that error recovery is trained without dominating the profile."""
+    return re.sub(r"(?s)(.{1992})[^\n]{1,8}", r"\1 ", text)
 
 
 def run(args, **kwargs):
