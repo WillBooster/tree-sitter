@@ -46,9 +46,18 @@ pub struct InputGrammar {
     pub conflict_owner_names: FxHashMap<StrId, StrId>,
     pub conflict_names: Vec<Vec<StrId>>,
     pub inline_names: Vec<StrId>,
-    pub mergeable_external_names: Vec<StrId>,
+    pub mergeable_externals: Vec<MergeableExternal>,
     pub word_name: Option<StrId>,
     pub precedence_orderings: Vec<Vec<PrecedenceEntry>>,
+}
+
+/// An entry of the grammar's `mergeable_externals`.
+#[derive(Clone)]
+pub struct MergeableExternal {
+    pub name: StrId,
+    /// The tokens that a state lacking the external token must not accept to be merged with a
+    /// state accepting it.
+    pub blocker_roots: Vec<RuleId>,
 }
 
 #[derive(Clone)]
@@ -304,9 +313,9 @@ pub struct ExternalToken {
     pub name: StrId,
     pub kind: VariableType,
     pub corresponding_internal_token: Option<Symbol>,
-    /// Listed in the grammar's `mergeable_externals`: parse states may be merged even if
-    /// only one of them accepts this token.
-    pub is_mergeable: bool,
+    /// Set if the grammar's `mergeable_externals` lists this token: parse states may be merged
+    /// even if only one of them accepts it, unless the other accepts one of these tokens.
+    pub merge_blockers: Option<Vec<Symbol>>,
 }
 
 #[derive(Debug, Default)]

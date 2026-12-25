@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use crate::{
     Diagnostic,
-    grammars::{InputGrammar, PrecedenceEntry, ReservedWordContext, Variable},
+    grammars::{InputGrammar, MergeableExternal, PrecedenceEntry, ReservedWordContext, Variable},
     rules::{Precedence, Rule, RuleId, RulePool},
     strpool::StrId,
 };
@@ -94,6 +94,13 @@ enum PrecedenceValueJSON {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum MergeableExternalJSON {
+    Always(String),
+    Unless { name: String, unless: Vec<RuleJSON> },
+}
+
+#[derive(Deserialize)]
 pub struct GrammarJSON {
     #[serde(default)]
     name_roles: Option<crate::name_roles::NameRoles>,
@@ -114,7 +121,7 @@ pub struct GrammarJSON {
     #[serde(default)]
     supertypes: Vec<String>,
     #[serde(default)]
-    mergeable_externals: Vec<String>,
+    mergeable_externals: Vec<MergeableExternalJSON>,
     #[serde(default)]
     word: Option<String>,
     #[serde(default)]
@@ -135,6 +142,10 @@ pub enum ParseGrammarError {
     InvalidReservedWordSet,
     #[error("Grammar Error: Unexpected rule `{0}` in `token()` call")]
     UnexpectedRule(String),
+    #[error(
+        "Rule `{0}` in `unless` of a mergeable external is unused. List the token as the rules that accept it write it"
+    )]
+    UnusedMergeBlocker(String),
 }
 
 impl From<serde_json::Error> for ParseGrammarError {
@@ -151,7 +162,7 @@ impl InputGrammar {
     /// A variable is "used" if it is the start rule, the word token, named in
     /// `extras`/`externals`, or transitively reachable via rule references from
     /// any of the above.
-    fn normalize(mut self) -> Self {
+    fn normalize(mut self) -> ParseGrammarResult<Self> {
         // Compute the used set via forward DFS from the implicit roots
         // (start rule, word_token, refs in extras and externals).
         //
@@ -219,9 +230,21 @@ impl InputGrammar {
                 set.roots
                     .retain(|&r| !pool.rule_is_referenced(r, name, false));
             }
+            // Pruning a blocker would permit the merges it forbids: a rule can write the same token
+            // inline.
+            if self
+                .mergeable_externals
+                .iter()
+                .flat_map(|external| &external.blocker_roots)
+                .any(|&root| pool.rule_is_referenced(root, name, false))
+            {
+                Err(ParseGrammarError::UnusedMergeBlocker(
+                    pool.resolve(name).to_string(),
+                ))?;
+            }
         }
 
-        self
+        Ok(self)
     }
 }
 
@@ -314,11 +337,23 @@ pub(crate) fn parse_grammar(
         .map(|c| c.iter().map(|n| pool.intern(n)).collect())
         .collect();
     let inline_names = grammar_json.inline.iter().map(|n| pool.intern(n)).collect();
-    let mergeable_external_names = grammar_json
+    let mergeable_externals = grammar_json
         .mergeable_externals
-        .iter()
-        .map(|n| pool.intern(n))
-        .collect();
+        .into_iter()
+        .map(|entry| {
+            let (name, blockers) = match entry {
+                MergeableExternalJSON::Always(name) => (name, Vec::new()),
+                MergeableExternalJSON::Unless { name, unless } => (name, unless),
+            };
+            Ok(MergeableExternal {
+                name: pool.intern(&name),
+                blocker_roots: blockers
+                    .into_iter()
+                    .map(|rule| pool.parse_rule(rule, false, diagnostics))
+                    .collect::<ParseGrammarResult<_>>()?,
+            })
+        })
+        .collect::<ParseGrammarResult<Vec<_>>>()?;
     let word_name = grammar_json.word.as_deref().map(|w| pool.intern(w));
     let name = pool.intern(&grammar_json.name);
 
@@ -335,11 +370,11 @@ pub(crate) fn parse_grammar(
         conflict_names,
         conflict_owner_names,
         inline_names,
-        mergeable_external_names,
+        mergeable_externals,
         word_name,
         precedence_orderings,
     }
-    .normalize();
+    .normalize()?;
     Ok(grammar)
 }
 

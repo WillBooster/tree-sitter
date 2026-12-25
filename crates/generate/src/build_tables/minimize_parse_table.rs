@@ -119,6 +119,14 @@ pub(super) fn minimize_parse_table(
             tokens.insert_all_terminals(&lexical_grammar.tokens_starting_with_nul());
             tokens
         },
+        internal_merge_blockers: syntax_grammar
+            .external_tokens
+            .iter()
+            .filter_map(|external| {
+                let blockers = external.merge_blockers.as_deref()?;
+                (!blockers.is_empty()).then_some((external.corresponding_internal_token?, blockers))
+            })
+            .collect(),
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -269,7 +277,7 @@ impl ConflictBits {
 
         let mut internal_external = vec![0u64; row_words];
         for external in &minimizer.syntax_grammar.external_tokens {
-            if !external.is_mergeable
+            if external.merge_blockers.is_none()
                 && let Some(index) = external
                     .corresponding_internal_token
                     .and_then(Symbol::terminal_index)
@@ -937,6 +945,9 @@ struct Minimizer<'a> {
     /// exactly `'\0'` matches the end of input only in a lex state without `End` (see
     /// `add_standalone_nul_eof`). `End` conflicts with these and with no other token.
     end_sensitive_tokens: TokenSet,
+    /// The nonempty [`ExternalToken::merge_blockers`] of tokens that are both internal and
+    /// external, by their internal token.
+    internal_merge_blockers: FxHashMap<Symbol, &'a [Symbol]>,
 }
 
 impl Minimizer<'_> {
@@ -1453,9 +1464,13 @@ impl Minimizer<'_> {
             SymbolType::EndOfNonTerminalExtra => return Some(Conflict::EndOfNonTerminalExtra),
             // Do not add external tokens, as they could conflict lexically with
             // any of the state's existing lookahead tokens, unless the grammar declares
-            // that the scanner never confuses them with other tokens.
+            // that the scanner doesn't confuse them with the tokens of this state.
             SymbolType::External => {
-                return (!self.syntax_grammar.external_tokens[symbol.index as usize].is_mergeable)
+                let external = &self.syntax_grammar.external_tokens[symbol.index as usize];
+                return external
+                    .merge_blockers
+                    .as_ref()
+                    .is_none_or(|blockers| accepts_any(right_state, blockers))
                     .then_some(Conflict::ExternalToken);
             }
             SymbolType::End => {
@@ -1479,6 +1494,13 @@ impl Minimizer<'_> {
         // Do not add tokens which are both internal and external. Their validity could
         // influence the behavior of the external scanner.
         if bits.internal_external[new_token_index / 64] & (1 << (new_token_index % 64)) != 0 {
+            return Some(Conflict::InternalExternalToken);
+        }
+        if self
+            .internal_merge_blockers
+            .get(&symbol)
+            .is_some_and(|blockers| accepts_any(right_state, blockers))
+        {
             return Some(Conflict::InternalExternalToken);
         }
 
@@ -1687,6 +1709,12 @@ impl Minimizer<'_> {
         self.parse_table
             .remap_terminal_references(|id| new_ids_by_old_id[id as usize]);
     }
+}
+
+fn accepts_any(state: &ParseState, tokens: &[Symbol]) -> bool {
+    tokens
+        .iter()
+        .any(|token| state.terminal_entries.contains_key(token))
 }
 
 /// One bitset of terminals for each list of symbols, flattened like [`ConflictBits`]'s.

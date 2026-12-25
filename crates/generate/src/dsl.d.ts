@@ -82,6 +82,8 @@ export type RuleBuilders<RuleName extends string, BaseGrammarRuleName extends st
   [name in RuleName]: RuleBuilder<RuleName | BaseGrammarRuleName>;
 };
 
+export type MergeableExternal = SymbolRule<string> | { token: SymbolRule<string>; unless: RuleOrLiteral[] };
+
 export interface Grammar<
   RuleName extends string,
   BaseGrammarRuleName extends string = never,
@@ -184,13 +186,23 @@ export interface Grammar<
    * every listed token meets both conditions; trees of invalid input may
    * change, because error recovery sees the merged states.
    *
+   * An entry `{ token, unless }` weakens both conditions to the states that
+   * accept none of the tokens in `unless`: a state that accepts one of them,
+   * but not `token`, is never merged with a state that accepts `token`. List
+   * the tokens that can start with the same text, and those that the scanner
+   * scans differently depending on the validity of `token`. The grammar must
+   * use each of them, and none may be a pattern in `extras` that the lexer
+   * skips as a separator, because it skips it even in states that do not
+   * accept it. If several entries name the same `token`, all their `unless`
+   * lists apply.
+   *
    * @param $ grammar rules
    * @param previous array of mergeable externals from the base grammar
    */
   mergeableExternals?: (
     $: GrammarSymbols<RuleName | BaseGrammarRuleName>,
-    previous: SymbolRule<string>[],
-  ) => SymbolRule<string>[];
+    previous: MergeableExternal[],
+  ) => MergeableExternal[];
 
   /**
    * A list of hidden rule names that should be considered supertypes in the
@@ -245,7 +257,7 @@ export type GrammarSchema<RuleName extends string> = {
     extras: Rule[];
     inline: string[];
     supertypes: string[];
-    mergeable_externals?: string[];
+    mergeable_externals?: (string | { name: string; unless: Rule[] })[];
     case_insensitive_keywords?: boolean;
     word: string | undefined;
     reserved: Record<string, Rule[]>;
