@@ -170,7 +170,15 @@ pub fn build_tables(
         .iter()
         .any(|&(_, other)| lexical_grammar.variables[other.index as usize].is_nonkeyword)
     {
-        for keyword in immediate_keywords.iter() {
+        for keyword in immediate_keywords.iter().chain(
+            unbounded_keywords(
+                syntax_grammar,
+                lexical_grammar,
+                &keywords,
+                &token_conflict_map,
+            )
+            .iter(),
+        ) {
             conflict_free_keywords.remove(keyword);
         }
         conflict_free_keywords
@@ -278,6 +286,45 @@ pub fn build_tables(
         main_lex_table: lex_tables.main_lex_table,
         keyword_lex_table: lex_tables.keyword_lex_table,
     })
+}
+
+/// The keywords that some lexer states can match even where a longer word continues, because of
+/// another token that a merge can add to the state: a reserved one with the same spelling, or an
+/// overlapping one that opted out of being a keyword.
+fn unbounded_keywords(
+    syntax_grammar: &SyntaxGrammar,
+    lexical_grammar: &LexicalGrammar,
+    keywords: &TokenSet,
+    conflicts: &TokenConflictMap,
+) -> TokenSet {
+    let is_reserved = |token| {
+        let sets = &syntax_grammar.reserved_word_sets;
+        sets.iter().any(|set| set.contains(token))
+    };
+    let others = lexical_grammar
+        .variables
+        .iter()
+        .enumerate()
+        .filter_map(|(index, variable)| {
+            let token = Symbol::terminal(index);
+            let is_other = !keywords.contains(token) && syntax_grammar.word_token != Some(token);
+            (is_other && (variable.is_nonkeyword || is_reserved(token)))
+                .then_some((index, variable.is_nonkeyword))
+        })
+        .collect::<Vec<_>>();
+    keywords
+        .iter()
+        .filter(|keyword| {
+            let keyword = keyword.index as usize;
+            others.iter().any(|&(other, is_nonkeyword)| {
+                conflicts.does_match_same_string(keyword, other)
+                    || conflicts.does_match_same_string(other, keyword)
+                    || (is_nonkeyword
+                        && (conflicts.does_overlap(keyword, other)
+                            || conflicts.does_overlap(other, keyword)))
+            })
+        })
+        .collect()
 }
 
 #[cfg(feature = "load")]
