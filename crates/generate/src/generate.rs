@@ -428,25 +428,8 @@ where
     let input_grammar = parse_grammar(&grammar_json, diagnostics)?;
 
     if !generate_parser {
-        let prepared =
-            prepare_node_types_grammar(input_grammar, TailSharing::Disabled, diagnostics)?;
-        let surviving_productions = build_tables::surviving_productions(
-            &prepared.syntax_grammar,
-            &prepared.lexical_grammar,
-            &prepared.variable_info,
-            &prepared.inlines,
-            &prepared.str_pool,
-            diagnostics,
-        )?;
-        let node_types_json = node_types::generate_node_types_json(
-            &prepared.syntax_grammar,
-            &prepared.inlines,
-            &prepared.lexical_grammar,
-            &prepared.simple_aliases,
-            &prepared.variable_info,
-            &prepared.str_pool,
-            &surviving_productions,
-        )?;
+        let node_types_json =
+            with_shared_tails(input_grammar, diagnostics, generate_node_types_for_grammar)?;
         write_file(&src_path.join("node-types.json"), node_types_json)?;
         return Ok(());
     }
@@ -562,31 +545,69 @@ fn generate_parser_for_grammar_with_opts(
     diagnostics: &mut Vec<Diagnostic>,
     profile: Option<&GenerationProfile>,
 ) -> GenerateResult<GeneratedParser> {
+    with_shared_tails(
+        input_grammar,
+        diagnostics,
+        |grammar, tail_sharing, diagnostics| {
+            generate_parser_with_tail_sharing(
+                grammar,
+                tail_sharing,
+                semantic_version,
+                report_symbol_name,
+                optimizations,
+                diagnostics,
+                profile,
+            )
+        },
+    )
+}
+
+/// Generate with hidden rules for shared tails, or without them if building the tables fails.
+///
+/// A hidden rule can split a declared conflict into one that the grammar does not declare, and errors
+/// must show the productions of the grammar.
+fn with_shared_tails<T>(
+    input_grammar: InputGrammar,
+    diagnostics: &mut Vec<Diagnostic>,
+    generate: impl Fn(InputGrammar, TailSharing, &mut Vec<Diagnostic>) -> GenerateResult<T>,
+) -> GenerateResult<T> {
     let mut shared_diagnostics = Vec::new();
-    let result = generate_parser_with_tail_sharing(
+    let result = generate(
         input_grammar.clone(),
         TailSharing::Enabled,
-        semantic_version,
-        report_symbol_name,
-        optimizations,
         &mut shared_diagnostics,
-        profile,
     );
-    // A hidden rule can split a declared conflict into one that the grammar does not declare, and errors
-    // must show the productions of the grammar.
     if matches!(result, Err(GenerateError::BuildTables(_))) {
-        return generate_parser_with_tail_sharing(
-            input_grammar,
-            TailSharing::Disabled,
-            semantic_version,
-            report_symbol_name,
-            optimizations,
-            diagnostics,
-            profile,
-        );
+        return generate(input_grammar, TailSharing::Disabled, diagnostics);
     }
     diagnostics.append(&mut shared_diagnostics);
     result
+}
+
+#[cfg(feature = "load")]
+fn generate_node_types_for_grammar(
+    input_grammar: InputGrammar,
+    tail_sharing: TailSharing,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> GenerateResult<String> {
+    let prepared = prepare_node_types_grammar(input_grammar, tail_sharing, diagnostics)?;
+    let surviving_productions = build_tables::surviving_productions(
+        &prepared.syntax_grammar,
+        &prepared.lexical_grammar,
+        &prepared.variable_info,
+        &prepared.inlines,
+        &prepared.str_pool,
+        diagnostics,
+    )?;
+    Ok(node_types::generate_node_types_json(
+        &prepared.syntax_grammar,
+        &prepared.inlines,
+        &prepared.lexical_grammar,
+        &prepared.simple_aliases,
+        &prepared.variable_info,
+        &prepared.str_pool,
+        &surviving_productions,
+    )?)
 }
 
 fn generate_parser_with_tail_sharing(
