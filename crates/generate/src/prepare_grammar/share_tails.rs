@@ -168,7 +168,8 @@ fn pinned_inlines(
     // An inlined rule can use another one.
     loop {
         let previous_count = pinned.len();
-        for &symbol in &meta.inline {
+        // A token in `inline` is an error that inlining reports.
+        for &symbol in meta.inline.iter().filter(|s| s.is_non_terminal()) {
             let is_affected = variables[symbol.index as usize].iter().any(|group| {
                 group.dynamic_precedence != 0
                     || group.requires_eof_lookahead
