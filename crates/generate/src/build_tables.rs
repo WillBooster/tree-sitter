@@ -297,29 +297,31 @@ fn directly_matched_keywords(
     keywords: &TokenSet,
     conflicts: &TokenConflictMap,
 ) -> TokenSet {
-    let word = syntax_grammar.word_token;
-    let others = |is_relevant: &dyn Fn(Symbol) -> bool| {
-        (0..lexical_grammar.variables.len())
-            .filter(|&index| {
-                let token = Symbol::terminal(index);
-                word != Some(token) && !keywords.contains(token) && is_relevant(token)
-            })
-            .collect::<Vec<_>>()
-    };
-    let reserved = others(&|token| {
+    let is_reserved = |token| {
         let sets = &syntax_grammar.reserved_word_sets;
         sets.iter().any(|set| set.contains(token))
-    });
-    let opted_out = others(&|token| lexical_grammar.variables[token.index as usize].is_nonkeyword);
+    };
+    let others = lexical_grammar
+        .variables
+        .iter()
+        .enumerate()
+        .filter_map(|(index, variable)| {
+            let token = Symbol::terminal(index);
+            let is_other = !keywords.contains(token) && syntax_grammar.word_token != Some(token);
+            (is_other && (variable.is_nonkeyword || is_reserved(token)))
+                .then_some((index, variable.is_nonkeyword))
+        })
+        .collect::<Vec<_>>();
     keywords
         .iter()
         .filter(|keyword| {
             let keyword = keyword.index as usize;
-            reserved.iter().any(|&other| {
+            others.iter().any(|&(other, is_nonkeyword)| {
                 conflicts.does_match_same_string(keyword, other)
                     || conflicts.does_match_same_string(other, keyword)
-            }) || opted_out.iter().any(|&other| {
-                conflicts.does_overlap(keyword, other) || conflicts.does_overlap(other, keyword)
+                    || (is_nonkeyword
+                        && (conflicts.does_overlap(keyword, other)
+                            || conflicts.does_overlap(other, keyword)))
             })
         })
         .collect()
