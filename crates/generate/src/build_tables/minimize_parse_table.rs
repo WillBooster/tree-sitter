@@ -1709,13 +1709,13 @@ impl Minimizer<'_> {
     }
 }
 
-/// One bitset of terminals for each list of symbols, flattened like [`ConflictBits`]'s.
 fn accepts_any(state: &ParseState, tokens: &[Symbol]) -> bool {
     tokens
         .iter()
         .any(|token| state.terminal_entries.contains_key(token))
 }
 
+/// One bitset of terminals for each list of symbols, flattened like [`ConflictBits`]'s.
 fn terminal_rows(
     row_words: usize,
     lists: impl IntoIterator<Item = impl Iterator<Item = Symbol>>,
