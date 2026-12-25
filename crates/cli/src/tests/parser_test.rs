@@ -1531,6 +1531,30 @@ fn test_tokens_after_optional_parts_share_parse_states() {
 }
 
 #[test]
+fn test_warning_about_unshared_tails() {
+    let warnings = |fixture: &str| {
+        let path = fixtures_dir().join("test_grammars").join(fixture);
+        let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();
+        let mut diagnostics = Vec::new();
+        tree_sitter_generate::generate_parser_for_grammar(
+            &grammar,
+            None,
+            tree_sitter_generate::OptLevel::default(),
+            &mut diagnostics,
+        )
+        .unwrap();
+        diagnostics
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(warnings("shared_rule_tails"), [""; 0]);
+    let warnings = warnings("shared_rule_tails_with_ambiguous_fields");
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("Add a conflict for these rules: `declaration`"));
+}
+
+#[test]
 fn test_recovery_accepts_keywords_as_command_names() {
     let path = fixtures_dir().join("test_grammars/keyword_reuse");
     let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();

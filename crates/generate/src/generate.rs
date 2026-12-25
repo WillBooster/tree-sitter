@@ -262,10 +262,21 @@ impl Default for OptLevel {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Diagnostic {
     UnnecessaryConflicts(Vec<Vec<String>>),
-    UnaryChoice { name: Option<String> },
-    UnarySeq { name: Option<String> },
-    UnsupportedRegexFlag { flag: char, pattern: String },
-    SupertypeInlined { name: String },
+    UnaryChoice {
+        name: Option<String>,
+    },
+    UnarySeq {
+        name: Option<String>,
+    },
+    UnsupportedRegexFlag {
+        flag: char,
+        pattern: String,
+    },
+    SupertypeInlined {
+        name: String,
+    },
+    /// The parser was generated without shared parse states because of the contained error.
+    UnsharedTails(String),
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -297,6 +308,12 @@ impl std::fmt::Display for Diagnostic {
                     f,
                     "rule {} contains a `seq` rule with a single element. this is unnecessary.",
                     name.as_deref().unwrap_or("<ANONYMOUS>")
+                )?;
+            }
+            Self::UnsharedTails(error) => {
+                write!(
+                    f,
+                    "the parser is larger than usual, because sharing the ends of rules fails. {error}"
                 )?;
             }
             Self::UnsupportedRegexFlag { flag, pattern } => {
@@ -577,8 +594,10 @@ fn with_shared_tails<T>(
         TailSharing::Enabled,
         &mut shared_diagnostics,
     );
-    if matches!(result, Err(GenerateError::BuildTables(_))) {
-        return generate(input_grammar, TailSharing::Disabled, diagnostics);
+    if let Err(GenerateError::BuildTables(error)) = &result {
+        let unshared = generate(input_grammar, TailSharing::Disabled, diagnostics)?;
+        diagnostics.push(Diagnostic::UnsharedTails(error.to_string()));
+        return Ok(unshared);
     }
     diagnostics.append(&mut shared_diagnostics);
     result
