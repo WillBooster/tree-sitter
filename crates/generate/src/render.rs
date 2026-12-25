@@ -538,15 +538,12 @@ impl Generator {
             .symbols
             .iter()
             .filter(|symbol| {
-                if symbol.is_terminal() || symbol.is_eof() {
-                    true
-                } else if symbol.is_external() {
-                    self.syntax_grammar.external_tokens[symbol.index as usize]
-                        .corresponding_internal_token
-                        .is_none()
-                } else {
-                    false
-                }
+                symbol.is_terminal()
+                    || symbol.is_eof()
+                    || (symbol.is_external()
+                        && self.syntax_grammar.external_tokens[symbol.index as usize]
+                            .corresponding_internal_token
+                            .is_none())
             })
             .count()
     }
