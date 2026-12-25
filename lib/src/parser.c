@@ -106,8 +106,9 @@ static const unsigned MAX_PROVISIONAL_RECOVERY_NODE_COUNT = 300;
 // The example corpora of the WillBooster grammars and files broken on purpose need at most 11 units of work per byte.
 static const unsigned WORK_BUDGET_PER_BYTE = 32;
 static const unsigned INITIAL_WORK_BUDGET = 20000;
-// Bounds the reductions in a row of a version that contains errors, while the parse exceeds its work budget and another
-// version can continue.
+// Bounds the reductions at one position of a version that contains errors, while the parse exceeds its work budget and
+// another version can continue. Zero-width tokens do not end the count, because a grammar can close every level of a
+// nested construct with one.
 static const unsigned MAX_REDUCTION_COUNT_OVER_BUDGET = 64;
 static const unsigned OP_COUNT_PER_PARSER_CALLBACK_CHECK = 100;
 
@@ -3447,7 +3448,8 @@ reduced:
     state = wb_ts_stack_state(self->stack, version);
 
     reduction_count++;
-    if (reduction_count >= MAX_REDUCTION_COUNT_OVER_BUDGET && ts_parser__is_dispensable_over_budget(self, version)) {
+    if (ts_parser__is_dispensable_over_budget(self, version) &&
+        wb_ts_stack_count_reduction(self->stack, version) >= MAX_REDUCTION_COUNT_OVER_BUDGET) {
       if (lookahead.subtree.ptr) wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
       wb_ts_stack_halt(self->stack, version);
       return true;
