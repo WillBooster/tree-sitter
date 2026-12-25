@@ -213,6 +213,11 @@ static inline TSInputEncoding ts_lexer_encoding(const Lexer *self) {
 #endif
 }
 
+static inline uint8_t ts_lexer_code_unit_shift(const Lexer *self) {
+  TSInputEncoding encoding = ts_lexer_encoding(self);
+  return encoding == TSInputEncodingUTF16LE || encoding == TSInputEncodingUTF16BE;
+}
+
 static inline void ts_lexer_reset_fast(Lexer *self, Length position) {
   if (TS_UNLIKELY(position.bytes != self->current_position.bytes)) {
     wb_ts_lexer_reset(self, position);
