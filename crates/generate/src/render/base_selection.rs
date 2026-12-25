@@ -14,9 +14,8 @@ type Entries = Vec<(usize, u32)>;
 struct Row {
     /// The words of the row when it is stored in full.
     words: i64,
-    /// Hot rows are never based on others.
     is_open: bool,
-    is_fixed: bool,
+    is_never_based: bool,
     /// The words of the row when it is based on another one, smallest first, if they are fewer than `words`.
     based_words: Vec<(i64, usize)>,
     /// The rows that could be based on this one, and their words.
@@ -68,13 +67,13 @@ impl Generator {
                 rows.push(Row {
                     words: words as i64,
                     is_open: true,
-                    is_fixed: false,
+                    is_never_based: false,
                     based_words: Vec::new(),
                     dependents: Vec::new(),
                 });
                 rows.len() - 1
             });
-            rows[id].is_fixed |= !is_cold;
+            rows[id].is_never_based |= !is_cold;
             state_rows[state_id] = Some(id);
         }
         for (entries, &id) in &ids {
@@ -147,7 +146,7 @@ fn open_and_close(rows: &mut [Row]) {
         let mut changed = false;
         for id in 0..rows.len() {
             let row = &rows[id];
-            if row.is_fixed {
+            if row.is_never_based {
                 continue;
             }
             let saved = words_without(rows, id, id) - row.words
@@ -178,7 +177,7 @@ mod tests {
         let mut rows = [40, 40, 40, 40].map(|words| Row {
             words,
             is_open: true,
-            is_fixed: false,
+            is_never_based: false,
             based_words: Vec::new(),
             dependents: Vec::new(),
         });
