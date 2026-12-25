@@ -476,9 +476,10 @@ fn merge_blockers(
             })?;
         let symbols = blocker_roots
             .into_iter()
-            .map(|root| {
-                resolve_token(g, extractor, replace_symbol, root)
-                    .map_err(ExtractTokensError::NonTokenMergeBlocker)
+            .map(|root| match g.pool.node(root) {
+                Rule::Eof => Ok(Symbol::end()),
+                _ => resolve_token(g, extractor, replace_symbol, root)
+                    .map_err(ExtractTokensError::NonTokenMergeBlocker),
             })
             .collect::<ExtractTokensResult<Vec<_>>>()?;
         blockers[index].get_or_insert_default().extend(symbols);

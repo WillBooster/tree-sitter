@@ -1427,6 +1427,10 @@ fn test_mergeable_externals_merge_states_without_changing_trees() {
                 "extended_externals",
                 serde_json::json!([optional_marker_unless("?"), optional_marker_unless("let")]),
             ),
+            (
+                "reversed_externals",
+                serde_json::json!([optional_marker_unless("let"), optional_marker_unless("?")]),
+            ),
         ] {
             let (states, tree) = parse(name, mergeable);
             assert!(
