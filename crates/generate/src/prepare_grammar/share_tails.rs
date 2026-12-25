@@ -1,4 +1,4 @@
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{cmp::Reverse, collections::BTreeMap, mem};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -69,7 +69,7 @@ pub(super) fn share_tails(
                 break;
             }
             let group = &variables[index][group_index];
-            if group.requires_eof_lookahead {
+            if group.requires_eof_lookahead || group.productions.len() == 1 {
                 continue;
             }
             let mut heads = group.productions.clone();
@@ -208,7 +208,8 @@ fn split_best_tail(
     is_pinned: &impl Fn(&ProductionStep) -> bool,
 ) -> Option<(Vec<Steps>, Vec<Steps>)> {
     let mut tree = TailTree::default();
-    let root = tree.insert(productions.iter().map(Vec::as_slice).collect(), is_pinned);
+    let root = tree.insert(productions, is_pinned);
+    let ambiguous_tails = tree.ambiguous_tails(root, productions);
     let mut path_counts = vec![0; tree.tails.len()];
     let mut pending = vec![root];
     while let Some(tail) = pending.pop() {
@@ -225,7 +226,9 @@ fn split_best_tail(
         })
         .enumerate()
         .filter(|&(tail, removed)| {
-            removed >= MIN_REMOVED_STEPS && !tree.tails[tail].has_pinned_step
+            removed >= MIN_REMOVED_STEPS
+                && !tree.tails[tail].has_pinned_step
+                && !ambiguous_tails.contains(&tail)
         })
         .max_by_key(|&(tail, removed)| (removed, Reverse(tail)))?;
 
@@ -253,18 +256,20 @@ fn push_unique(productions: &mut Vec<Steps>, steps: Steps) {
     }
 }
 
-#[derive(Default)]
-struct TailTree {
-    tails: Vec<Tail>,
-    ids: FxHashMap<Vec<TailEdge>, usize>,
+/// A set of suffixes before equal sets are found.
+struct SuffixNode<'a> {
+    edges: Vec<SuffixEdge<'a>>,
 }
 
-impl TailTree {
-    fn insert(
-        &mut self,
-        suffixes: Vec<&[ProductionStep]>,
-        is_pinned: &impl Fn(&ProductionStep) -> bool,
-    ) -> usize {
+struct SuffixEdge<'a> {
+    step: ProductionStep,
+    is_end: bool,
+    rests: Vec<&'a [ProductionStep]>,
+    child: usize,
+}
+
+impl<'a> SuffixNode<'a> {
+    fn new(suffixes: Vec<&'a [ProductionStep]>) -> Self {
         let mut by_first_step = BTreeMap::<_, (bool, Vec<_>)>::new();
         for suffix in suffixes {
             if let Some((&first, rest)) = suffix.split_first() {
@@ -278,12 +283,65 @@ impl TailTree {
         }
         let edges = by_first_step
             .into_iter()
-            .map(|(step, (is_end, rests))| TailEdge {
+            .map(|(step, (is_end, rests))| SuffixEdge {
                 step,
                 is_end,
-                tail: self.insert(rests, is_pinned),
+                rests,
+                child: 0,
             })
-            .collect::<Vec<_>>();
+            .collect();
+        Self { edges }
+    }
+}
+
+#[derive(Default)]
+struct TailTree {
+    tails: Vec<Tail>,
+    ids: FxHashMap<Vec<TailEdge>, usize>,
+}
+
+impl TailTree {
+    fn insert(
+        &mut self,
+        productions: &[Steps],
+        is_pinned: &impl Fn(&ProductionStep) -> bool,
+    ) -> usize {
+        let mut nodes = vec![SuffixNode::new(
+            productions.iter().map(Vec::as_slice).collect(),
+        )];
+        let mut pending = vec![0];
+        let mut order = Vec::new();
+        while let Some(id) = pending.pop() {
+            order.push(id);
+            for index in 0..nodes[id].edges.len() {
+                let child = SuffixNode::new(mem::take(&mut nodes[id].edges[index].rests));
+                nodes[id].edges[index].child = nodes.len();
+                pending.push(nodes.len());
+                nodes.push(child);
+            }
+        }
+
+        let mut tail_ids = vec![0; nodes.len()];
+        for id in order.into_iter().rev() {
+            let edges = nodes[id]
+                .edges
+                .iter()
+                .map(|edge| TailEdge {
+                    step: edge.step,
+                    is_end: edge.is_end,
+                    tail: tail_ids[edge.child],
+                })
+                .collect();
+            tail_ids[id] = self.intern(edges, is_pinned);
+        }
+        tail_ids[0]
+    }
+
+    fn intern(
+        &mut self,
+        edges: Vec<TailEdge>,
+        is_pinned: &impl Fn(&ProductionStep) -> bool,
+    ) -> usize {
         if let Some(&id) = self.ids.get(&edges) {
             return id;
         }
@@ -302,6 +360,41 @@ impl TailTree {
         id
     }
 
+    /// The tails that follow the same symbols with different fields or aliases.
+    ///
+    /// Without a split, the end of the rule is ambiguous together with every other rule that matches
+    /// the same text, and `conflicts` names them all. After a hidden rule, only this rule would be left
+    /// in the conflict.
+    fn ambiguous_tails(&self, root: usize, productions: &[Steps]) -> FxHashSet<usize> {
+        let mut prefixes = FxHashMap::<(usize, Vec<Symbol>), &[ProductionStep]>::default();
+        let mut result = FxHashSet::default();
+        let mut symbol_counts = FxHashMap::<Vec<Symbol>, usize>::default();
+        let symbols =
+            |steps: &[ProductionStep]| steps.iter().map(|step| step.symbol()).collect::<Vec<_>>();
+        for steps in productions {
+            *symbol_counts.entry(symbols(steps)).or_default() += 1;
+        }
+        for steps in productions {
+            if symbol_counts[&symbols(steps)] == 1 {
+                continue;
+            }
+            let mut tail = root;
+            for (index, step) in steps.iter().enumerate() {
+                let prefix = &steps[..index];
+                if *prefixes.entry((tail, symbols(prefix))).or_insert(prefix) != prefix {
+                    result.insert(tail);
+                }
+                tail = self.next(tail, step);
+            }
+        }
+        result
+    }
+
+    fn next(&self, tail: usize, step: &ProductionStep) -> usize {
+        let edges = &self.tails[tail].edges;
+        edges.iter().find(|edge| edge.step == *step).unwrap().tail
+    }
+
     /// The position in `steps` where `tail` starts, or the end if it does not occur.
     fn find(&self, root: usize, tail: usize, steps: &[ProductionStep]) -> usize {
         let mut current = root;
@@ -309,8 +402,7 @@ impl TailTree {
             if current == tail {
                 return index;
             }
-            let edges = &self.tails[current].edges;
-            current = edges.iter().find(|edge| edge.step == *step).unwrap().tail;
+            current = self.next(current, step);
         }
         steps.len()
     }
@@ -336,4 +428,29 @@ fn store_productions(variables: &[Vec<ProductionGroup>]) -> ProductionStore {
             .push((start, store.productions.len() as u32));
     }
     store
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_split_of_very_long_productions() {
+        let steps = |first: usize| {
+            std::iter::once(first)
+                .chain(std::iter::repeat_n(2, 50_000))
+                .map(|index| ProductionStep {
+                    sym_index: index as u32,
+                    ..ProductionStep::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        let productions = [steps(0), steps(1)];
+
+        let (heads, tails) =
+            split_best_tail(&productions, Symbol::non_terminal(0), &|_| false).unwrap();
+
+        assert_eq!(heads.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2]);
+        assert_eq!(tails, [productions[0][1..].to_vec()]);
+    }
 }
