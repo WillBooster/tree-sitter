@@ -3,9 +3,10 @@ use std::{cmp::Reverse, collections::BTreeMap};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
-    grammars::{InputGrammar, Production, ProductionStep, ProductionStore, Variable, VariableType},
+    grammars::{InputGrammar, Production, ProductionStep, ProductionStore, VariableType},
     prepare_grammar::extract_tokens::ExtractedGrammarMeta,
     rules::Symbol,
+    strpool::StrId,
 };
 
 /// A split adds a reduction to every parse of the rule, so it has to remove more than a few states.
@@ -25,6 +26,7 @@ struct Tail {
     edges: Vec<TailEdge>,
     /// The number of steps in the tree without sharing.
     step_count: usize,
+    has_role_field: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,6 +58,7 @@ pub(super) fn share_tails(
         .collect::<Vec<_>>();
     let original_count = variables.len();
     let unsplit = unsplit_rules(g, meta);
+    let role_fields = role_fields(g);
     let mut index = 0;
     while index < variables.len() {
         let symbol = Symbol::non_terminal(index);
@@ -69,15 +72,13 @@ pub(super) fn share_tails(
             }
             let mut heads = group.productions.clone();
             while let Some((new_heads, tails)) =
-                split_best_tail(&heads, Symbol::non_terminal(variables.len()))
+                split_best_tail(&heads, Symbol::non_terminal(variables.len()), &role_fields)
             {
                 heads = new_heads;
                 let owner = owners.get(&symbol).copied().unwrap_or(symbol);
                 owners.insert(Symbol::non_terminal(variables.len()), owner);
                 // The hidden rule has the name of its owner, because error messages show it.
-                g.variables.push(Variable {
-                    ..g.variables[index]
-                });
+                g.variables.push(g.variables[index]);
                 meta.kinds.push(VariableType::Hidden);
                 variables.push(vec![ProductionGroup {
                     dynamic_precedence: 0,
@@ -134,20 +135,34 @@ fn unsplit_rules(g: &InputGrammar, meta: &ExtractedGrammarMeta) -> FxHashSet<Sym
             g.variables
                 .iter()
                 .enumerate()
-                .filter_map(|(index, variable)| {
-                    (meta.kinds[index] == VariableType::Auxiliary
-                        || role_rules.contains(g.pool.resolve(variable.name)))
-                    .then(|| Symbol::non_terminal(index))
-                }),
+                .filter(|&(index, variable)| {
+                    meta.kinds[index] == VariableType::Auxiliary
+                        || role_rules.contains(g.pool.resolve(variable.name))
+                })
+                .map(|(index, _)| Symbol::non_terminal(index)),
         )
+        .collect()
+}
+
+/// The fields through which name roles find names and scopes. The runtime follows them only from a node to its
+/// direct children, so a tail with such a field would hide the name that a declaration binds.
+fn role_fields(g: &mut InputGrammar) -> FxHashSet<StrId> {
+    g.name_roles
+        .iter()
+        .flat_map(crate::name_roles::NameRoles::referenced_fields)
+        .map(|field| g.pool.intern(field))
         .collect()
 }
 
 /// Replace the tail that removes the most parse states by `tail_symbol`. Returns the changed
 /// productions and those of the tail.
-fn split_best_tail(productions: &[Steps], tail_symbol: Symbol) -> Option<(Vec<Steps>, Vec<Steps>)> {
+fn split_best_tail(
+    productions: &[Steps],
+    tail_symbol: Symbol,
+    role_fields: &FxHashSet<StrId>,
+) -> Option<(Vec<Steps>, Vec<Steps>)> {
     let mut tree = TailTree::default();
-    let root = tree.insert(productions.iter().map(Vec::as_slice).collect());
+    let root = tree.insert(productions.iter().map(Vec::as_slice).collect(), role_fields);
     let mut path_counts = vec![0; tree.tails.len()];
     let mut pending = vec![root];
     while let Some(tail) = pending.pop() {
@@ -163,7 +178,7 @@ fn split_best_tail(productions: &[Steps], tail_symbol: Symbol) -> Option<(Vec<St
             ((path_count - 1) * tail.step_count).saturating_sub(path_count)
         })
         .enumerate()
-        .filter(|&(_, removed)| removed >= MIN_REMOVED_STEPS)
+        .filter(|&(tail, removed)| removed >= MIN_REMOVED_STEPS && !tree.tails[tail].has_role_field)
         .max_by_key(|&(tail, removed)| (removed, Reverse(tail)))?;
 
     let mut heads = Vec::new();
@@ -197,7 +212,11 @@ struct TailTree {
 }
 
 impl TailTree {
-    fn insert(&mut self, suffixes: Vec<&[ProductionStep]>) -> usize {
+    fn insert(
+        &mut self,
+        suffixes: Vec<&[ProductionStep]>,
+        role_fields: &FxHashSet<StrId>,
+    ) -> usize {
         let mut by_first_step = BTreeMap::<_, (bool, Vec<_>)>::new();
         for suffix in suffixes {
             if let Some((&first, rest)) = suffix.split_first() {
@@ -214,7 +233,7 @@ impl TailTree {
             .map(|(step, (is_end, rests))| TailEdge {
                 step,
                 is_end,
-                tail: self.insert(rests),
+                tail: self.insert(rests, role_fields),
             })
             .collect::<Vec<_>>();
         if let Some(&id) = self.ids.get(&edges) {
@@ -227,6 +246,13 @@ impl TailTree {
                 .iter()
                 .map(|edge| 1 + self.tails[edge.tail].step_count)
                 .sum(),
+            has_role_field: edges.iter().any(|edge| {
+                self.tails[edge.tail].has_role_field
+                    || edge
+                        .step
+                        .field()
+                        .is_some_and(|field| role_fields.contains(&field))
+            }),
             edges,
         });
         id

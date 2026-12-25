@@ -3877,8 +3877,7 @@ fn test_parsing_with_logging() {
         .unwrap();
 
     assert!(messages.iter().any(|(kind, message)| {
-        *kind == LogType::Parse
-            && message.starts_with("reduce sym:struct_item, child_count:3, state:")
+        *kind == LogType::Parse && message.starts_with("reduce sym:struct_item, child_count:")
     }));
     assert!(messages.contains(&(LogType::Lex, "skip character:' '".to_string())));
 

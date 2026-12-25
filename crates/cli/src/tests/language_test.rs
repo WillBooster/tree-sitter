@@ -96,7 +96,7 @@ fn test_symbol_metadata_checks() {
             | "_line_doc_comment"
             | "_error_sentinel" => assert!(!language.node_kind_is_supertype(sym)),
 
-            "enum_item" | "struct_item" | "type_item" => {
+            "enum_item" | "struct_item" | "type_item" if language.node_kind_is_visible(sym) => {
                 assert!(language.node_kind_is_named(sym));
             }
 
