@@ -251,7 +251,7 @@ static uint32_t name_role_key(TSParser *self, Length start, uint32_t size, bool 
   if (create) {
     key = name_role_intern(self, text, size);
   } else if (self->scanner_states.buckets.size) {
-    uint64_t hash = scanner_state_hash(self->scanner_states.seed, text, size);
+    uint64_t hash = scanner_state_hash(text, size);
     uint32_t bucket = (uint32_t)hash & (self->scanner_states.buckets.size - 1);
     key = scanner_state_bucket_find(&self->scanner_states, bucket, hash, text, size);
   }
@@ -494,7 +494,7 @@ static uint32_t name_subtree_index(TSParser *self, TSNode node, uint64_t selecto
   ScannerStateTable *table = &self->name_roles->subtree_keys;
   if (save) return scanner_state_table_intern(table, (const char *)key, sizeof(key));
   if (!table->buckets.size) return 0;
-  uint64_t hash = scanner_state_hash(table->seed, (const char *)key, sizeof(key));
+  uint64_t hash = scanner_state_hash((const char *)key, sizeof(key));
   return scanner_state_bucket_find(table, (uint32_t)hash & (table->buckets.size - 1), hash,
                                    (const char *)key, sizeof(key));
 }

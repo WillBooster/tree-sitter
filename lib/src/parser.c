@@ -118,7 +118,6 @@ typedef struct ScannerStateTable {
   Array(char) bytes;
   Array(ScannerStateEntry) entries;
   Array(uint32_t) buckets;
-  uint64_t seed;
 } ScannerStateTable;
 
 typedef struct {
@@ -1295,9 +1294,7 @@ static int scanner_state_compare_key(
 );
 static uint32_t scanner_state_aa_skew(ScannerStateEntry *entries, uint32_t node);
 static uint32_t scanner_state_aa_split(ScannerStateEntry *entries, uint32_t node);
-static uint64_t scanner_state_hash(uint64_t seed, const char *data, uint32_t length);
-static uint64_t scanner_state_mix64(uint64_t x);
-static inline uint64_t scanner_state_load_le64(const uint8_t *p);
+static uint64_t scanner_state_hash(const char *data, uint32_t length);
 
 static uint32_t scanner_state_table_intern(
   ScannerStateTable *self,
@@ -1308,7 +1305,7 @@ static uint32_t scanner_state_table_intern(
   if (self->entries.size >= self->buckets.size) {
     scanner_state_table_grow(self);
   }
-  uint64_t hash = scanner_state_hash(self->seed, data, length);
+  uint64_t hash = scanner_state_hash(data, length);
   uint32_t slot = (uint32_t)hash & (self->buckets.size - 1);
   uint32_t existing = scanner_state_bucket_find(self, slot, hash, data, length);
   if (existing) return existing;
@@ -1437,57 +1434,20 @@ static uint32_t scanner_state_aa_split(ScannerStateEntry *entries, uint32_t node
   return node;
 }
 
-#define SIP_ROTL64(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
-
-#define SIP_ROUND(v0, v1, v2, v3) \
-  do {                            \
-    (v0) += (v1);                 \
-    (v1) = SIP_ROTL64((v1), 13);  \
-    (v1) ^= (v0);                 \
-    (v0) = SIP_ROTL64((v0), 32);  \
-    (v2) += (v3);                 \
-    (v3) = SIP_ROTL64((v3), 16);  \
-    (v3) ^= (v2);                 \
-    (v0) += (v3);                 \
-    (v3) = SIP_ROTL64((v3), 21);  \
-    (v3) ^= (v0);                 \
-    (v2) += (v1);                 \
-    (v1) = SIP_ROTL64((v1), 17);  \
-    (v1) ^= (v2);                 \
-    (v2) = SIP_ROTL64((v2), 32);  \
-  } while (0)
-
-static uint64_t scanner_state_hash(uint64_t seed, const char *data, uint32_t length) {
-  uint64_t k0 = seed;
-  uint64_t k1 = scanner_state_mix64(seed ^ UINT64_C(0x646f72616e646f6d));
-  uint64_t v0 = k0 ^ UINT64_C(0x736f6d6570736575);
-  uint64_t v1 = k1 ^ UINT64_C(0x646f72616e646f6d);
-  uint64_t v2 = k0 ^ UINT64_C(0x6c7967656e657261);
-  uint64_t v3 = k1 ^ UINT64_C(0x7465646279746573);
-  const uint8_t *bytes = (const uint8_t *)data;
-  uint32_t full_len = length & ~7u;
-  for (uint32_t i = 0; i < full_len; i += 8) {
-    uint64_t m = scanner_state_load_le64(bytes + i);
-    v3 ^= m;
-    SIP_ROUND(v0, v1, v2, v3);
-    v0 ^= m;
+// Colliding states share a balanced tree, so this only has to spread ordinary states over the buckets.
+static uint64_t scanner_state_hash(const char *data, uint32_t length) {
+  uint64_t hash = length;
+  while (length > 0) {
+    uint32_t size = length < sizeof(uint64_t) ? length : (uint32_t)sizeof(uint64_t);
+    uint64_t word = 0;
+    memcpy(&word, data, size);
+    hash = (hash ^ word) * UINT64_C(0x9e3779b97f4a7c15);
+    hash ^= hash >> 32;
+    data += size;
+    length -= size;
   }
-  uint64_t tail = (uint64_t)length << 56;
-  for (uint32_t i = full_len; i < length; i++) {
-    tail |= (uint64_t)bytes[i] << ((i - full_len) * 8);
-  }
-  v3 ^= tail;
-  SIP_ROUND(v0, v1, v2, v3);
-  v0 ^= tail;
-  v2 ^= 0xff;
-  SIP_ROUND(v0, v1, v2, v3);
-  SIP_ROUND(v0, v1, v2, v3);
-  SIP_ROUND(v0, v1, v2, v3);
-  return v0 ^ v1 ^ v2 ^ v3;
+  return hash;
 }
-
-#undef SIP_ROUND
-#undef SIP_ROTL64
 
 static inline bool ts_parser__token_in_single_included_range(
   const Lexer *lexer,
@@ -3790,10 +3750,6 @@ static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *la
   if (language && ts_language_has_name_roles(language)) {
     if (!self->name_roles) {
       self->name_roles = ts_calloc(1, sizeof(NameRolesWorkspace));
-      self->name_roles->ranks.seed = self->scanner_states.seed;
-      self->name_roles->scopes.seed = self->scanner_states.seed;
-      self->name_roles->scope_pairs.seed = self->scanner_states.seed;
-      self->name_roles->subtree_keys.seed = self->scanner_states.seed;
     }
     self->tree_pool.role_store = &self->name_roles->ranks;
   }
@@ -3856,9 +3812,6 @@ TSParser *wb_ts_parser_new(void) {
   array_reserve(&self->reduce_actions, 4);
   self->tree_pool = wb_ts_subtree_pool_new(32);
   self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture, name_scope_shared_depth);
-  self->scanner_states.seed = scanner_state_mix64(
-    (uint64_t)(uintptr_t)self ^ UINT64_C(0x736f6d6570736575)
-  );
   self->finished_tree = NULL_SUBTREE;
   self->dot_graph_file = NULL;
   self->language = NULL;
@@ -4303,24 +4256,6 @@ static void scanner_state_table_reset(ScannerStateTable *self) {
     array_clear(&self->entries);
     array_clear(&self->buckets);
   }
-  self->seed = scanner_state_mix64(self->seed + UINT64_C(0x9e3779b97f4a7c15));
-}
-
-static uint64_t scanner_state_mix64(uint64_t x) {
-  x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-  x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
-  return x ^ (x >> 31);
-}
-
-static inline uint64_t scanner_state_load_le64(const uint8_t *p) {
-  return (uint64_t)p[0] |
-    ((uint64_t)p[1] << 8) |
-    ((uint64_t)p[2] << 16) |
-    ((uint64_t)p[3] << 24) |
-    ((uint64_t)p[4] << 32) |
-    ((uint64_t)p[5] << 40) |
-    ((uint64_t)p[6] << 48) |
-    ((uint64_t)p[7] << 56);
 }
 
 #undef LOG
