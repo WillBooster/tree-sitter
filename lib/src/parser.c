@@ -3563,6 +3563,7 @@ static bool ts_parser__complete_paused_version(TSParser *self, StackVersion firs
 }
 
 static void ts_parser__check_work_budget(TSParser *self);
+static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position);
 static bool ts_parser__prune_versions(TSParser *self);
 
 static unsigned ts_parser__condense_stack(TSParser *self) {
@@ -3727,16 +3728,22 @@ static void ts_parser__check_work_budget(TSParser *self) {
   if (!wb_ts_stack_version_count(self->stack)) return;
   uint32_t position = wb_ts_stack_position(self->stack, 0).bytes;
   if (position > self->budgeted_position) {
-    for (; self->budgeted_range_index < self->lexer.included_range_count; self->budgeted_range_index++) {
-      TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
-      uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
-      uint32_t end = range.end_byte < position ? range.end_byte : position;
-      if (end > start) self->work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * (end - start);
-      if (range.end_byte > position) break;
-    }
+    self->work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * ts_parser__count_unbudgeted_bytes(self, position);
     self->budgeted_position = position;
   }
   self->tree_pool.exceeds_work_budget = self->tree_pool.work > self->work_budget;
+}
+
+static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position) {
+  uint32_t count = 0;
+  for (; self->budgeted_range_index < self->lexer.included_range_count; self->budgeted_range_index++) {
+    TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
+    uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
+    uint32_t end = range.end_byte < position ? range.end_byte : position;
+    if (end > start) count += end - start;
+    if (range.end_byte > position) break;
+  }
+  return count;
 }
 
 static bool ts_parser__prune_versions(TSParser *self) {
@@ -3748,7 +3755,11 @@ static bool ts_parser__prune_versions(TSParser *self) {
     if (is_affordable && (i < MAX_VERSION_COUNT || wb_ts_stack_is_first_viable_version_in_state(
       self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, &self->budget_choices
     ))) continue;
-    ts_parser__log_version_limit(self, "condense", i, true);
+    if (is_affordable) {
+      ts_parser__log_version_limit(self, "condense", i, true);
+    } else {
+      LOG("work_budget version:%u, work:%" PRIu64 ", budget:%" PRIu64, i, self->tree_pool.work, self->work_budget);
+    }
     wb_ts_stack_remove_version(self->stack, i);
     made_changes = true;
   }
