@@ -3564,6 +3564,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     // it with the others. Otherwise, whether it survives would depend on the
     // versions compared first, since merging changes their node counts. After
     // this, no pair compared below can be merged.
+    self->tree_pool.work += i;
     if (ts_parser__merge_into_earlier_version(self, i, STACK_VERSION_NONE)) {
       made_changes = true;
       i--;
