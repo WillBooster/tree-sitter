@@ -190,7 +190,9 @@ export interface Grammar<
    * accept none of the tokens in `unless`: a state that accepts one of them,
    * but not `token`, is never merged with a state that accepts `token`. List
    * the tokens that can start with the same text, and those that the scanner
-   * scans differently depending on the validity of `token`.
+   * scans differently depending on the validity of `token`. The grammar must
+   * use each of them. If several entries name the same `token`, all their
+   * `unless` lists apply.
    *
    * @param $ grammar rules
    * @param previous array of mergeable externals from the base grammar

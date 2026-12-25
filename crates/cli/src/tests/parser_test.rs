@@ -1404,43 +1404,48 @@ fn test_mergeable_externals_merge_states_without_changing_trees() {
     let source = "let a + b; var c + d ?; var e; let f + g + h;";
     let (separate_states, separate_tree) =
         parse_with_mergeable_externals("unmergeable_externals", &serde_json::json!([]), source);
-    let (merged_states, merged_tree) = parse_with_mergeable_externals(
-        "mergeable_externals",
-        &serde_json::json!(["optional_marker"]),
-        source,
-    );
-    assert!(
-        merged_states < separate_states,
-        "{merged_states} >= {separate_states}"
-    );
-    assert_eq!(merged_tree, separate_tree);
-    assert!(!merged_tree.contains("ERROR"), "{merged_tree}");
+    assert!(!separate_tree.contains("ERROR"), "{separate_tree}");
+    // No state that differs from another only in `optional_marker` accepts `let`.
+    for (name, mergeable) in [
+        (
+            "mergeable_externals",
+            serde_json::json!(["optional_marker"]),
+        ),
+        (
+            "guarded_mergeable_externals",
+            serde_json::json!([optional_marker_unless("let")]),
+        ),
+    ] {
+        let (merged_states, merged_tree) = parse_with_mergeable_externals(name, &mergeable, source);
+        assert!(
+            merged_states < separate_states,
+            "{name}: {merged_states} >= {separate_states}"
+        );
+        assert_eq!(merged_tree, separate_tree, "{name}");
+    }
 }
 
 #[test]
 fn test_mergeable_externals_stay_out_of_states_accepting_an_excluded_token() {
     let source = "ask a + b? var c + d ?; let e;";
-    let (_, separate_tree) =
-        parse_with_mergeable_externals("unguarded_externals", &serde_json::json!([]), source);
-    let (_, guarded_tree) = parse_with_mergeable_externals(
-        "guarded_externals",
-        &serde_json::json!([{
-            "name": "optional_marker",
-            "unless": [{"type": "STRING", "value": "?"}],
-        }]),
-        source,
-    );
-    let (_, clashing_tree) = parse_with_mergeable_externals(
-        "clashing_externals",
-        &serde_json::json!(["optional_marker"]),
-        source,
-    );
-    assert_eq!(guarded_tree, separate_tree);
-    assert!(!guarded_tree.contains("ERROR"), "{guarded_tree}");
+    let parse = |name: &str, mergeable: serde_json::Value| {
+        parse_with_mergeable_externals(name, &mergeable, source).1
+    };
+    let separate_tree = parse("unguarded_externals", serde_json::json!([]));
+    assert!(!separate_tree.contains("ERROR"), "{separate_tree}");
     assert_ne!(
-        clashing_tree, separate_tree,
+        parse("clashing_externals", serde_json::json!(["optional_marker"])),
+        separate_tree,
         "the merge that the guard prevents must matter"
     );
+    let guarded = serde_json::json!([optional_marker_unless("?")]);
+    assert_eq!(parse("guarded_externals", guarded), separate_tree);
+    let extended = serde_json::json!([optional_marker_unless("?"), optional_marker_unless("let")]);
+    assert_eq!(parse("extended_externals", extended), separate_tree);
+}
+
+fn optional_marker_unless(token: &str) -> serde_json::Value {
+    serde_json::json!({"name": "optional_marker", "unless": [{"type": "STRING", "value": token}]})
 }
 
 #[test]

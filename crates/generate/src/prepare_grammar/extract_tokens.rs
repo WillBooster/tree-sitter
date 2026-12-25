@@ -461,7 +461,7 @@ fn merge_blockers(
     extractor: &TokenExtractor,
     replace_symbol: &impl Fn(Symbol) -> Symbol,
 ) -> ExtractTokensResult<Vec<Option<Vec<Symbol>>>> {
-    let mut blockers = vec![None; interned.external_tokens.len()];
+    let mut blockers: Vec<Option<Vec<Symbol>>> = vec![None; interned.external_tokens.len()];
     for MergeableExternal {
         name,
         blocker_roots,
@@ -480,8 +480,8 @@ fn merge_blockers(
                 resolve_token(g, extractor, replace_symbol, root)
                     .map_err(ExtractTokensError::NonTokenMergeBlocker)
             })
-            .collect::<ExtractTokensResult<_>>()?;
-        blockers[index] = Some(symbols);
+            .collect::<ExtractTokensResult<Vec<_>>>()?;
+        blockers[index].get_or_insert_default().extend(symbols);
     }
     Ok(blockers)
 }

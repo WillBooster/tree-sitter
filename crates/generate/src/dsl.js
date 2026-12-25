@@ -572,59 +572,44 @@ function normalizeRuleGroups(groups, property, allowedTypes, invalidRuleMessage)
 }
 
 function namedRules(options, property, ruleBuilder, previous, description) {
-  if (!options[property]) {
-    return previous;
-  }
-  if (typeof options[property] !== "function") {
-    throw new TypeError(`Grammar's '${property}' property must be a function.`);
-  }
-
-  const rules = options[property].call(ruleBuilder, ruleBuilder, previous.map(sym));
-
-  if (!Array.isArray(rules)) {
-    throw new TypeError(`Grammar's ${property} must be an array of rules.`);
-  }
-
-  return rules.map(symbol => {
-    if (symbol?.name === 'ReferenceError') {
-      throw new Error(`${description} \`${symbol.symbol.name}\` is not defined.`);
-    }
-    if (symbol?.type !== 'SYMBOL' || typeof symbol.name !== 'string') {
-      throw new Error(`Grammar's ${property} property must contain only named rules.`);
-    }
-    return symbol.name;
-  });
+  return callListProperty(options, property, ruleBuilder, previous.map(sym))
+    ?.map(symbol => ruleName(symbol, property, description)) ?? previous;
 }
 
 function normalizeMergeableExternals(options, ruleBuilder, previous) {
-  if (!options.mergeableExternals) return previous;
-  if (typeof options.mergeableExternals !== 'function') {
-    throw new TypeError("Grammar's 'mergeableExternals' property must be a function.");
-  }
-  const entries = options.mergeableExternals.call(
-    ruleBuilder,
-    ruleBuilder,
-    previous.map(entry => typeof entry === 'string' ? sym(entry) : {token: sym(entry.name), unless: entry.unless}),
-  );
-  if (!Array.isArray(entries)) throw new TypeError("Grammar's mergeableExternals must be an array.");
-  return entries.map(entry => {
-    const {name} = tokenSymbol(entry?.token ?? entry);
+  const property = 'mergeableExternals';
+  const previousEntries = previous.map(entry =>
+    typeof entry === 'string' ? sym(entry) : {token: sym(entry.name), unless: entry.unless});
+  return callListProperty(options, property, ruleBuilder, previousEntries)?.map(entry => {
+    const name = ruleName(entry?.token ?? entry, property, 'Mergeable external');
     if (!entry.token) return name;
     if (!Array.isArray(entry.unless)) {
       throw new TypeError(`\`unless\` of the mergeable external \`${name}\` must be an array of tokens.`);
     }
     return {name, unless: entry.unless.map(normalize)};
-  });
+  }) ?? previous;
 }
 
-function tokenSymbol(symbol) {
+function callListProperty(options, property, ruleBuilder, previous) {
+  if (!options[property]) return;
+  if (typeof options[property] !== "function") {
+    throw new TypeError(`Grammar's '${property}' property must be a function.`);
+  }
+  const list = options[property].call(ruleBuilder, ruleBuilder, previous);
+  if (!Array.isArray(list)) {
+    throw new TypeError(`Grammar's ${property} must be an array of rules.`);
+  }
+  return list;
+}
+
+function ruleName(symbol, property, description) {
   if (symbol?.name === 'ReferenceError') {
-    throw new Error(`Mergeable external \`${symbol.symbol.name}\` is not defined.`);
+    throw new Error(`${description} \`${symbol.symbol.name}\` is not defined.`);
   }
   if (symbol?.type !== 'SYMBOL' || typeof symbol.name !== 'string') {
-    throw new Error("Grammar's mergeableExternals must contain only named rules or objects with `token` and `unless`.");
+    throw new Error(`Grammar's ${property} property must contain only named rules.`);
   }
-  return symbol;
+  return symbol.name;
 }
 
 class RustRegex {

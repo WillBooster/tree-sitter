@@ -142,6 +142,10 @@ pub enum ParseGrammarError {
     InvalidReservedWordSet,
     #[error("Grammar Error: Unexpected rule `{0}` in `token()` call")]
     UnexpectedRule(String),
+    #[error(
+        "Rule `{0}` in `unless` of a mergeable external is unused. List the token as the rules that accept it write it"
+    )]
+    UnusedMergeBlocker(String),
 }
 
 impl From<serde_json::Error> for ParseGrammarError {
@@ -158,7 +162,7 @@ impl InputGrammar {
     /// A variable is "used" if it is the start rule, the word token, named in
     /// `extras`/`externals`, or transitively reachable via rule references from
     /// any of the above.
-    fn normalize(mut self) -> Self {
+    fn normalize(mut self) -> ParseGrammarResult<Self> {
         // Compute the used set via forward DFS from the implicit roots
         // (start rule, word_token, refs in extras and externals).
         //
@@ -222,17 +226,25 @@ impl InputGrammar {
             // Prune entries but keep the context: an intentionally-empty
             // reserved-word context is a meaningful marker that rule bodies
             // may reference by name.
-            let reserved_roots = self.reserved_sets.iter_mut().map(|set| &mut set.roots);
-            let blocker_roots = self
+            for set in &mut self.reserved_sets {
+                set.roots
+                    .retain(|&r| !pool.rule_is_referenced(r, name, false));
+            }
+            // Pruning a blocker would permit the merges it forbids: a rule can write the same token
+            // inline.
+            if self
                 .mergeable_externals
-                .iter_mut()
-                .map(|external| &mut external.blocker_roots);
-            for roots in reserved_roots.chain(blocker_roots) {
-                roots.retain(|&r| !pool.rule_is_referenced(r, name, false));
+                .iter()
+                .flat_map(|external| &external.blocker_roots)
+                .any(|&root| pool.rule_is_referenced(root, name, false))
+            {
+                Err(ParseGrammarError::UnusedMergeBlocker(
+                    pool.resolve(name).to_string(),
+                ))?;
             }
         }
 
-        self
+        Ok(self)
     }
 }
 
@@ -362,7 +374,7 @@ pub(crate) fn parse_grammar(
         word_name,
         precedence_orderings,
     }
-    .normalize();
+    .normalize()?;
     Ok(grammar)
 }
 
