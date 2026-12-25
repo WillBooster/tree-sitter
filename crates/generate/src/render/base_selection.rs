@@ -95,6 +95,9 @@ fn connect_close_rows(
     id: usize,
     difference: impl Fn(&Entries) -> Entries,
 ) {
+    if rows[id].is_never_based {
+        return;
+    }
     for base in close_rows(exceptions, id) {
         let words =
             BASED_DESCRIPTOR_WORDS + Generator::delta_words(&difference(&exceptions.rows[base].1));
