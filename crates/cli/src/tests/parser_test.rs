@@ -1133,7 +1133,7 @@ fn test_parser_that_never_parses_allocates_no_table_cache() {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
     });
-    // The parse-table cache alone is 16 KiB; a parser that only holds a language must not allocate it.
+    // The allowance is smaller than the parse-table cache, which a parser that only holds a language must not allocate.
     assert!(
         with_language < without_language + 16 * 1024,
         "without language: {without_language} bytes, with language: {with_language} bytes"
