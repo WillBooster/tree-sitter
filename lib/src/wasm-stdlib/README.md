@@ -9,9 +9,7 @@ subset:
 
 - `libc/` contains sources vendored from the `wasi-libc` revision used by the
   repository's pinned WASI SDK.
-- `stdio.c` is Tree-sitter's scanner-oriented stdio implementation. It provides
-  in-memory formatting and intentionally implements stream operations as
-  no-ops.
+- `stdio.c` implements the stream operations of stdio as no-ops.
 - `external_scanner_allocator.c` is the resettable allocator used for isolated
   Wasm language modules.
 - `external_scanner_stdlib.h` is a generated Wasm module containing the
