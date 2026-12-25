@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
-    grammars::{ExternalToken, InputGrammar, VariableType},
+    grammars::{ExternalToken, InputGrammar, MergeableExternal, ReservedWordContext, VariableType},
     prepare_grammar::intern_symbols::InternedGrammarMeta,
     rules::{MetadataParams, Rule, RuleId, RulePool, Symbol},
     strpool::StrId,
@@ -35,6 +35,8 @@ unless they are used only as the grammar's start rule.
     NonTokenReservedWord(String),
     #[error("Mergeable external '{0}' must be an external token")]
     NonExternalMergeableExternal(String),
+    #[error("`unless` of a mergeable external must list tokens, but '{0}' is none")]
+    NonTokenMergeBlocker(String),
 }
 
 #[derive(Debug, Error, Serialize, Deserialize, PartialEq, Eq)]
@@ -368,9 +370,9 @@ pub(super) fn extract_tokens(
         }
     }
 
-    let mergeable = mergeable_externals(g, interned)?;
+    let mergeable = merge_blockers(g, interned, &extractor, &replace_symbol)?;
     let mut external_tokens = Vec::with_capacity(g.external_roots.len());
-    for ((&root, &(name, kind)), is_mergeable) in g
+    for ((&root, &(name, kind)), merge_blockers) in g
         .external_roots
         .iter()
         .zip(&interned.external_tokens)
@@ -394,14 +396,14 @@ pub(super) fn extract_tokens(
                 name,
                 kind,
                 corresponding_internal_token: None,
-                is_mergeable,
+                merge_blockers,
             }
         } else {
             ExternalToken {
                 name: extractor.lexical[s.index as usize].name,
                 kind,
                 corresponding_internal_token: Some(s),
-                is_mergeable,
+                merge_blockers,
             }
         });
     }
@@ -425,35 +427,16 @@ pub(super) fn extract_tokens(
     };
 
     let mut reserved_sets = Vec::with_capacity(g.reserved_sets.len());
-    for set in &g.reserved_sets {
-        let mut symbols = Vec::with_capacity(set.roots.len());
-        for &root in &set.roots {
-            if let Some(s) = g.pool.node(root).symbol() {
-                let mut symbol = replace_symbol(s);
-                if symbol.is_non_terminal() {
-                    let variable = &g.variables[symbol.index as usize];
-                    symbol = resolve_reserved_terminal(g, symbol).ok_or_else(|| {
-                        ExtractTokensError::NonTokenReservedWord(
-                            g.pool.resolve(variable.name).to_string(),
-                        )
-                    })?;
-                }
-                symbols.push(symbol);
-            } else if let Some(i) = extractor.find(&mut g.pool, root) {
-                symbols.push(Symbol::terminal(i as usize));
-            } else {
-                let inner = match g.pool.node(root) {
-                    Rule::Metadata { rule, .. } => g.pool.node(rule),
-                    node => node,
-                };
-                let token_name = match inner {
-                    Rule::String(s) | Rule::Pattern(s, _) => g.pool.resolve(s).to_string(),
-                    _ => "unknown".to_string(),
-                };
-                Err(ExtractTokensError::NonTokenReservedWord(token_name))?;
-            }
-        }
-        reserved_sets.push((set.name, symbols));
+    for i in 0..g.reserved_sets.len() {
+        let ReservedWordContext { name, roots } = g.reserved_sets[i].clone();
+        let symbols = roots
+            .into_iter()
+            .map(|root| {
+                resolve_token(g, &extractor, &replace_symbol, root)
+                    .map_err(ExtractTokensError::NonTokenReservedWord)
+            })
+            .collect::<ExtractTokensResult<_>>()?;
+        reserved_sets.push((name, symbols));
     }
 
     Ok(ExtractedGrammarMeta {
@@ -471,31 +454,66 @@ pub(super) fn extract_tokens(
     })
 }
 
-/// Whether each external token is listed in the grammar's mergeable externals.
-fn mergeable_externals(
-    g: &InputGrammar,
+/// The [`ExternalToken::merge_blockers`] of each external token.
+fn merge_blockers(
+    g: &mut InputGrammar,
     interned: &InternedGrammarMeta,
-) -> ExtractTokensResult<Vec<bool>> {
-    let is_external = |name: StrId| {
-        interned
+    extractor: &TokenExtractor,
+    replace_symbol: &impl Fn(Symbol) -> Symbol,
+) -> ExtractTokensResult<Vec<Option<Vec<Symbol>>>> {
+    let mut blockers = vec![None; interned.external_tokens.len()];
+    for MergeableExternal {
+        name,
+        blocker_roots,
+    } in g.mergeable_externals.clone()
+    {
+        let index = interned
             .external_tokens
             .iter()
-            .any(|&(external, _)| external == Some(name))
-    };
-    if let Some(&name) = g
-        .mergeable_external_names
-        .iter()
-        .find(|&&name| !is_external(name))
-    {
-        Err(ExtractTokensError::NonExternalMergeableExternal(
-            g.pool.resolve(name).to_string(),
-        ))?;
+            .position(|&(external, _)| external == Some(name))
+            .ok_or_else(|| {
+                ExtractTokensError::NonExternalMergeableExternal(g.pool.resolve(name).to_string())
+            })?;
+        let symbols = blocker_roots
+            .into_iter()
+            .map(|root| {
+                resolve_token(g, extractor, replace_symbol, root)
+                    .map_err(ExtractTokensError::NonTokenMergeBlocker)
+            })
+            .collect::<ExtractTokensResult<_>>()?;
+        blockers[index] = Some(symbols);
     }
-    Ok(interned
-        .external_tokens
-        .iter()
-        .map(|&(name, _)| name.is_some_and(|name| g.mergeable_external_names.contains(&name)))
-        .collect())
+    Ok(blockers)
+}
+
+/// The token that a rule outside the grammar's productions stands for, or the rule's name if it
+/// stands for none.
+fn resolve_token(
+    g: &mut InputGrammar,
+    extractor: &TokenExtractor,
+    replace_symbol: &impl Fn(Symbol) -> Symbol,
+    root: RuleId,
+) -> Result<Symbol, String> {
+    if let Some(s) = g.pool.node(root).symbol() {
+        let symbol = replace_symbol(s);
+        if !symbol.is_non_terminal() {
+            return Ok(symbol);
+        }
+        let name = g.variables[symbol.index as usize].name;
+        return resolve_reserved_terminal(g, symbol)
+            .ok_or_else(|| g.pool.resolve(name).to_string());
+    }
+    if let Some(i) = extractor.find(&mut g.pool, root) {
+        return Ok(Symbol::terminal(i as usize));
+    }
+    let inner = match g.pool.node(root) {
+        Rule::Metadata { rule, .. } => g.pool.node(rule),
+        node => node,
+    };
+    Err(match inner {
+        Rule::String(s) | Rule::Pattern(s, _) => g.pool.resolve(s).to_string(),
+        _ => "unknown".to_string(),
+    })
 }
 
 fn resolve_reserved_terminal(grammar: &InputGrammar, mut symbol: Symbol) -> Option<Symbol> {
@@ -785,21 +803,21 @@ mod test {
                     name: external_0,
                     kind: VariableType::Named,
                     corresponding_internal_token: None,
-                    is_mergeable: false,
+                    merge_blockers: None,
                 },
                 // "a" is also extracted internally (terminal 0), so it links to it
                 ExternalToken {
                     name: a,
                     kind: VariableType::Anonymous,
                     corresponding_internal_token: Some(Symbol::terminal(0)),
-                    is_mergeable: false,
+                    merge_blockers: None,
                 },
                 // rule_2 shadowed a variable that got absorbed to terminal 2
                 ExternalToken {
                     name: rule_2,
                     kind: VariableType::Named,
                     corresponding_internal_token: Some(Symbol::terminal(2)),
-                    is_mergeable: false,
+                    merge_blockers: None,
                 },
             ]
         );

@@ -518,13 +518,7 @@ function grammar(baseGrammar, options) {
   }
 
   const supertypes = namedRules(options, 'supertypes', ruleBuilder, baseGrammar.supertypes, 'Supertype rule');
-  const mergeableExternals = namedRules(
-    options,
-    'mergeableExternals',
-    ruleBuilder,
-    baseGrammar.mergeable_externals ?? [],
-    'Mergeable external',
-  );
+  const mergeableExternals = normalizeMergeableExternals(options, ruleBuilder, baseGrammar.mergeable_externals ?? []);
 
   let precedences = baseGrammar.precedences;
   if (options.precedences) {
@@ -600,6 +594,37 @@ function namedRules(options, property, ruleBuilder, previous, description) {
     }
     return symbol.name;
   });
+}
+
+function normalizeMergeableExternals(options, ruleBuilder, previous) {
+  if (!options.mergeableExternals) return previous;
+  if (typeof options.mergeableExternals !== 'function') {
+    throw new TypeError("Grammar's 'mergeableExternals' property must be a function.");
+  }
+  const entries = options.mergeableExternals.call(
+    ruleBuilder,
+    ruleBuilder,
+    previous.map(entry => typeof entry === 'string' ? sym(entry) : {token: sym(entry.name), unless: entry.unless}),
+  );
+  if (!Array.isArray(entries)) throw new TypeError("Grammar's mergeableExternals must be an array.");
+  return entries.map(entry => {
+    const {name} = tokenSymbol(entry?.token ?? entry);
+    if (!entry.token) return name;
+    if (!Array.isArray(entry.unless)) {
+      throw new TypeError(`\`unless\` of the mergeable external \`${name}\` must be an array of tokens.`);
+    }
+    return {name, unless: entry.unless.map(normalize)};
+  });
+}
+
+function tokenSymbol(symbol) {
+  if (symbol?.name === 'ReferenceError') {
+    throw new Error(`Mergeable external \`${symbol.symbol.name}\` is not defined.`);
+  }
+  if (symbol?.type !== 'SYMBOL' || typeof symbol.name !== 'string') {
+    throw new Error("Grammar's mergeableExternals must contain only named rules or objects with `token` and `unless`.");
+  }
+  return symbol;
 }
 
 class RustRegex {

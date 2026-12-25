@@ -49,6 +49,7 @@ pub(super) fn intern_symbols(
         external_roots,
         extra_roots,
         reserved_sets,
+        mergeable_externals,
         ..
     } = grammar;
 
@@ -99,10 +100,13 @@ pub(super) fn intern_symbols(
     for &root in external_roots.iter().chain(extra_roots.iter()) {
         intern_root(pool, root, None, &name_of_symbol, diagnostics, &mut stack)?;
     }
-    for set in reserved_sets.iter() {
-        for &root in &set.roots {
-            intern_root(pool, root, None, &name_of_symbol, diagnostics, &mut stack)?;
-        }
+    let blocker_roots = mergeable_externals.iter().flat_map(|e| &e.blocker_roots);
+    for &root in reserved_sets
+        .iter()
+        .flat_map(|set| &set.roots)
+        .chain(blocker_roots)
+    {
+        intern_root(pool, root, None, &name_of_symbol, diagnostics, &mut stack)?;
     }
 
     let lookup = |sid: StrId| name_of_symbol.get(&sid).copied();

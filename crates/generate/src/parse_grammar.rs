@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use crate::{
     Diagnostic,
-    grammars::{InputGrammar, PrecedenceEntry, ReservedWordContext, Variable},
+    grammars::{InputGrammar, MergeableExternal, PrecedenceEntry, ReservedWordContext, Variable},
     rules::{Precedence, Rule, RuleId, RulePool},
     strpool::StrId,
 };
@@ -94,6 +94,13 @@ enum PrecedenceValueJSON {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum MergeableExternalJSON {
+    Always(String),
+    Unless { name: String, unless: Vec<RuleJSON> },
+}
+
+#[derive(Deserialize)]
 pub struct GrammarJSON {
     #[serde(default)]
     name_roles: Option<crate::name_roles::NameRoles>,
@@ -114,7 +121,7 @@ pub struct GrammarJSON {
     #[serde(default)]
     supertypes: Vec<String>,
     #[serde(default)]
-    mergeable_externals: Vec<String>,
+    mergeable_externals: Vec<MergeableExternalJSON>,
     #[serde(default)]
     word: Option<String>,
     #[serde(default)]
@@ -215,9 +222,13 @@ impl InputGrammar {
             // Prune entries but keep the context: an intentionally-empty
             // reserved-word context is a meaningful marker that rule bodies
             // may reference by name.
-            for set in &mut self.reserved_sets {
-                set.roots
-                    .retain(|&r| !pool.rule_is_referenced(r, name, false));
+            let reserved_roots = self.reserved_sets.iter_mut().map(|set| &mut set.roots);
+            let blocker_roots = self
+                .mergeable_externals
+                .iter_mut()
+                .map(|external| &mut external.blocker_roots);
+            for roots in reserved_roots.chain(blocker_roots) {
+                roots.retain(|&r| !pool.rule_is_referenced(r, name, false));
             }
         }
 
@@ -314,11 +325,23 @@ pub(crate) fn parse_grammar(
         .map(|c| c.iter().map(|n| pool.intern(n)).collect())
         .collect();
     let inline_names = grammar_json.inline.iter().map(|n| pool.intern(n)).collect();
-    let mergeable_external_names = grammar_json
+    let mergeable_externals = grammar_json
         .mergeable_externals
-        .iter()
-        .map(|n| pool.intern(n))
-        .collect();
+        .into_iter()
+        .map(|entry| {
+            let (name, blockers) = match entry {
+                MergeableExternalJSON::Always(name) => (name, Vec::new()),
+                MergeableExternalJSON::Unless { name, unless } => (name, unless),
+            };
+            Ok(MergeableExternal {
+                name: pool.intern(&name),
+                blocker_roots: blockers
+                    .into_iter()
+                    .map(|rule| pool.parse_rule(rule, false, diagnostics))
+                    .collect::<ParseGrammarResult<_>>()?,
+            })
+        })
+        .collect::<ParseGrammarResult<Vec<_>>>()?;
     let word_name = grammar_json.word.as_deref().map(|w| pool.intern(w));
     let name = pool.intern(&grammar_json.name);
 
@@ -335,7 +358,7 @@ pub(crate) fn parse_grammar(
         conflict_names,
         conflict_owner_names,
         inline_names,
-        mergeable_external_names,
+        mergeable_externals,
         word_name,
         precedence_orderings,
     }
