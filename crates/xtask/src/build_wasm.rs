@@ -182,6 +182,7 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
         "-s", "MAIN_MODULE=2",
         "-D", "TS_WEB_INPUT_ENCODING=TSInputEncodingUTF16LE",
         "-s", "FILESYSTEM=0",
+        "-s", "MALLOC=emmalloc",
         "-s", "NODEJS_CATCH_EXIT=0",
         "-s", "NODEJS_CATCH_REJECTION=0",
         "-s", &exported_functions,
