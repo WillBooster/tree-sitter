@@ -167,17 +167,11 @@ typedef struct {
   CompareState compare_state;
   // The child links of created nodes and the stack links that traversals followed since the parse started.
   uint64_t work;
+  // Several stack versions can keep histories that span one long construct, and process them again at every later error.
+  // While `work` exceeds its budget, versions that contain errors keep only one history, so that recovery takes time linear
+  // in the input size.
+  bool exceeds_work_budget;
 } SubtreePool;
-
-// Several stack versions can keep histories that span one long construct, and process them again at every later error.
-// Beyond this budget, recovery keeps one history, so that its time stays linear in the input size. The example corpora of
-// the WillBooster grammars and files broken on purpose need at most 11 units per byte.
-#define WORK_BUDGET_PER_BYTE 32
-#define INITIAL_WORK_BUDGET 20000
-
-static inline bool ts_subtree_pool_exceeds_work_budget(const SubtreePool *self, uint32_t parsed_bytes) {
-  return self->work > INITIAL_WORK_BUDGET + (uint64_t)WORK_BUDGET_PER_BYTE * parsed_bytes;
-}
 
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
 void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self);

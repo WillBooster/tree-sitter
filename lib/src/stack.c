@@ -1788,9 +1788,7 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
                                   StackMerge merge, StackVersion *discarded) {
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
-  bool keeps_one_history = head1->node->error_cost &&
-    ts_subtree_pool_exceeds_work_budget(self->subtree_pool, head1->node->position.bytes);
-  if (merge.preferred || keeps_one_history) {
+  if (merge.preferred || (head1->node->error_cost && self->subtree_pool->exceeds_work_budget)) {
     if (discarded) *discarded = merge.preferred > 0 ? version1 : version2;
     if (merge.preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
     wb_ts_stack_remove_version(self, version2);
