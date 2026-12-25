@@ -135,12 +135,11 @@ struct SmallParseRow {
     values: Vec<u16>,
 }
 
-/// The encoded rows, and the map entry of each state for them.
+/// The encoded terminal or goto rows, and the offset of the row of each state.
 struct SmallRows {
     rows: Vec<SmallParseRow>,
     next_index: usize,
-    terminal_map: Vec<usize>,
-    goto_by_state: Vec<usize>,
+    map: Vec<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -149,6 +148,8 @@ struct RowMode {
     minimize: bool,
     /// The row must not be based on another one, so that others can be based on it.
     is_base: bool,
+    /// The offset of the row that the search based this one on.
+    base: Option<usize>,
 }
 
 type SmallStateGroups = Vec<((u32, SymbolType), Vec<Symbol>)>;
@@ -162,15 +163,16 @@ type ReduceRecords = IndexMap<(Symbol, u16, i32, u16), u32, FxBuildHasher>;
 struct RowBases {
     rows: Vec<(usize, Vec<(usize, u32)>)>,
     rows_by_entry: FxHashMap<(usize, u32), Vec<u32>>,
-    offsets: FxHashSet<usize>,
+    ids: FxHashMap<usize, u32>,
 }
 
 impl RowBases {
     fn add(&mut self, offset: usize, entries: Vec<(usize, u32)>) {
-        if !self.offsets.insert(offset) {
+        let id = self.rows.len() as u32;
+        if self.ids.contains_key(&offset) {
             return;
         }
-        let id = self.rows.len() as u32;
+        self.ids.insert(offset, id);
         for &entry in &entries {
             self.rows_by_entry.entry(entry).or_default().push(id);
         }
@@ -186,9 +188,10 @@ struct SmallTables {
     symbol_sets: FxHashMap<Vec<u16>, usize>,
     bitmap_headers: FxHashMap<Vec<u16>, usize>,
     descriptors: FxHashMap<Vec<u16>, usize>,
-    /// Terminal rows, then goto rows.
-    bases: [RowBases; 2],
+    bases: RowBases,
 }
+
+use base_selection::RowRole;
 
 mod name_roles;
 
@@ -1521,17 +1524,25 @@ impl Generator {
         let nonterm_count = self.parse_table.symbols.len() - self.token_count;
         let (non_empty_goto_states, dir_words, goto_map_index, next_index) =
             self.reserve_goto_directory(nonterm_count)?;
-        let groups = (0..self.parse_table.states.len())
-            .map(|state_id| {
-                self.small_state_groups(state_id, parse_table_entries, next_parse_action_list_index)
-            })
-            .collect::<Vec<_>>();
-        let SmallRows {
-            rows,
-            next_index,
-            terminal_map,
-            goto_by_state,
-        } = self.smallest_rows(&groups, next_index)?;
+        let [terminals, gotos] = {
+            let groups = (0..self.parse_table.states.len())
+                .map(|state_id| {
+                    self.small_state_groups(
+                        state_id,
+                        parse_table_entries,
+                        next_parse_action_list_index,
+                    )
+                })
+                .collect::<Vec<_>>();
+            let terminals = self.smallest_rows(&groups, 0, next_index)?;
+            let gotos = self.smallest_rows(&groups, 1, terminals.next_index)?;
+            [terminals, gotos]
+        };
+        let next_index = gotos.next_index;
+        let terminal_map = &terminals.map[self.large_state_count..];
+        let goto_by_state = gotos.map;
+        let mut rows = terminals.rows;
+        rows.extend(gotos.rows);
         self.uses_block_table = false;
         if let Some(values) = self.block_table(
             parse_table_entries,
@@ -1558,7 +1569,7 @@ impl Generator {
             goto_map_words,
             rows,
         );
-        self.emit_small_parse_table_map(&terminal_map);
+        self.emit_small_parse_table_map(terminal_map);
         Ok(())
     }
 
@@ -1602,18 +1613,22 @@ impl Generator {
         Ok((non_empty_goto_states, dir_words, goto_map_index, next_index))
     }
 
-    /// Encodes the rows in the order of the states, then again with chosen bases, and returns the smaller result.
+    /// Encodes the terminal rows (half 0) or the goto rows (half 1) in the order of the states, then again with chosen
+    /// bases, and returns the smaller result.
     fn smallest_rows(
         &self,
         groups: &[[SmallStateGroups; 2]],
+        half: usize,
         next_index: usize,
     ) -> RenderResult<SmallRows> {
         let hot = self.hot_parse_states();
         let hot = hot.as_deref();
-        let (rows, dictionaries) = self.encode_small_rows(groups, hot, None, next_index)?;
-        let is_base = [0, 1].map(|half| self.choose_bases(groups, hot, half, &dictionaries));
+        let any_role = vec![RowRole::Any; groups.len()];
+        let (rows, dictionaries) =
+            self.encode_small_rows(groups, half, hot, &any_role, next_index)?;
+        let roles = self.choose_bases(groups, hot, half, &dictionaries);
         drop(dictionaries);
-        let (based, _) = self.encode_small_rows(groups, hot, Some(&is_base), next_index)?;
+        let (based, _) = self.encode_small_rows(groups, half, hot, &roles, next_index)?;
         Ok(if based.next_index < rows.next_index {
             based
         } else {
@@ -1625,58 +1640,52 @@ impl Generator {
         hot.map_or(state_id >= self.large_state_count, |hot| !hot[state_id])
     }
 
-    /// Encodes the terminal rows, then the goto rows. A row can only be based on an earlier one, so hot rows and chosen
-    /// bases come first. The returned tables only have the dictionaries that `plain_row_words` needs.
+    /// A row can only be based on an earlier one, so hot rows and chosen bases come first. The returned tables only have
+    /// the dictionaries that `plain_row_words` needs.
     fn encode_small_rows(
         &self,
         groups: &[[SmallStateGroups; 2]],
+        half: usize,
         hot: Option<&[bool]>,
-        is_base: Option<&[Vec<bool>; 2]>,
+        roles: &[RowRole],
         next_index: usize,
     ) -> RenderResult<(SmallRows, SmallTables)> {
-        let state_count = groups.len();
         let mut tables = SmallTables {
             next_index,
             ..SmallTables::default()
         };
-        let mut map = [0, 1].map(|_| vec![0; state_count]);
-        for half in 0..2 {
-            let is_base = |state_id: usize| is_base.is_some_and(|is_base| is_base[half][state_id]);
-            let mut state_ids = (0..state_count).collect::<Vec<_>>();
-            state_ids.sort_by_key(|&state_id| (self.is_cold(hot, state_id), !is_base(state_id)));
-            for state_id in state_ids {
-                let described = self.is_cold(hot, state_id);
-                let mode = RowMode {
-                    described,
-                    minimize: hot.is_some() && described,
-                    is_base: is_base(state_id),
-                };
-                let groups = &groups[state_id][half];
-                if half == 0 && state_id >= self.large_state_count {
-                    map[0][state_id] = self.add_small_terminal_row(groups, mode, &mut tables)?;
-                } else if half == 1 && !groups.is_empty() {
-                    map[1][state_id] = self.add_small_goto_row(groups, mode, &mut tables)?;
-                }
+        let mut map = vec![0; groups.len()];
+        let mut state_ids = (0..groups.len()).collect::<Vec<_>>();
+        state_ids.sort_by_key(|&state_id| {
+            let is_base = matches!(roles[state_id], RowRole::Base);
+            (self.is_cold(hot, state_id), !is_base)
+        });
+        for state_id in state_ids {
+            let described = self.is_cold(hot, state_id);
+            let mode = RowMode {
+                described,
+                minimize: hot.is_some() && described,
+                is_base: matches!(roles[state_id], RowRole::Base),
+                base: match roles[state_id] {
+                    RowRole::BasedOn(state_id) => Some(map[state_id]),
+                    _ => None,
+                },
+            };
+            let groups = &groups[state_id][half];
+            if half == 0 && state_id >= self.large_state_count {
+                map[state_id] = self.add_small_terminal_row(groups, mode, &mut tables)?;
+            } else if half == 1 && !groups.is_empty() {
+                map[state_id] = self.add_small_goto_row(groups, mode, &mut tables)?;
             }
         }
-        let [mut terminal_map, goto_by_state] = map;
-        terminal_map.drain(..self.large_state_count);
-        let SmallTables {
-            next_index,
-            rows,
-            symbol_sets,
-            bitmap_headers,
-            ..
-        } = tables;
         let rows = SmallRows {
-            rows,
-            next_index,
-            terminal_map,
-            goto_by_state,
+            rows: tables.rows,
+            next_index: tables.next_index,
+            map,
         };
         let dictionaries = SmallTables {
-            symbol_sets,
-            bitmap_headers,
+            symbol_sets: tables.symbol_sets,
+            bitmap_headers: tables.bitmap_headers,
             ..SmallTables::default()
         };
         Ok((rows, dictionaries))
@@ -1773,6 +1782,7 @@ impl Generator {
             described,
             minimize,
             is_base,
+            base,
         }: RowMode,
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
@@ -1783,7 +1793,7 @@ impl Generator {
         if described && !is_base {
             let plain_words = self.plain_row_words(groups, &entries, minimize, tables);
             let base_value = |_: usize| 0;
-            let delta = Self::best_delta(&tables.bases[0], &entries, &entries, base_value);
+            let delta = Self::best_delta(&tables.bases, base, &entries, &entries, base_value);
             if let Some((base, diff)) = delta {
                 let set = self.order_set(entries.iter().map(|&(order, _)| order));
                 let set_words = if tables.symbol_sets.contains_key(&set) {
@@ -1797,13 +1807,13 @@ impl Generator {
                     Self::delta_words(&diff)
                 };
                 if diff_words + BASED_DESCRIPTOR_WORDS + set_words < plain_words {
-                    let base = tables.bases[0].rows[base].0;
+                    let base = tables.bases.rows[base].0;
                     return self.add_described_row(set, &diff, base, SymbolType::Terminal, tables);
                 }
             }
         }
         let offset = self.add_plain_row(groups, &entries, minimize, tables)?;
-        tables.bases[0].add(offset, entries);
+        tables.bases.add(offset, entries);
         Ok(offset)
     }
 
@@ -1833,7 +1843,7 @@ impl Generator {
         }
         if !mode.described {
             let offset = self.add_plain_row(groups, &entries, mode.minimize, tables)?;
-            tables.bases[1].add(offset, entries);
+            tables.bases.add(offset, entries);
             return Ok(offset);
         }
         if let Some(&offset) = tables.row_offsets.get(&entries) {
@@ -1868,7 +1878,13 @@ impl Generator {
         let delta = if mode.is_base {
             None
         } else {
-            Self::best_delta(&tables.bases[1], &entries, &exceptions, default_value)
+            Self::best_delta(
+                &tables.bases,
+                mode.base,
+                &entries,
+                &exceptions,
+                default_value,
+            )
         };
         if let Some((base, diff)) = delta {
             let diff_words = if tables.row_offsets.contains_key(&diff) {
@@ -1878,7 +1894,7 @@ impl Generator {
             };
             let based_cost = BASED_DESCRIPTOR_WORDS + set_words + diff_words;
             if based_cost < unbased_cost && based_cost < plain_words {
-                let base_offset = tables.bases[1].rows[base].0;
+                let base_offset = tables.bases.rows[base].0;
                 return self.add_described_row(
                     set,
                     &diff,
@@ -1891,11 +1907,14 @@ impl Generator {
         if unbased_cost < plain_words {
             let exc_groups = self.entry_groups(&exceptions, SymbolType::NonTerminal);
             let exc_offset = self.add_plain_row(&exc_groups, &exceptions, mode.minimize, tables)?;
-            tables.bases[1].add(exc_offset, exceptions);
-            return Self::add_descriptor(set, exc_offset, None, tables);
+            tables.bases.add(exc_offset, exceptions);
+            let offset = Self::add_descriptor(set, exc_offset, None, tables)?;
+            let id = tables.bases.ids[&exc_offset];
+            tables.bases.ids.insert(offset, id);
+            return Ok(offset);
         }
         let offset = self.add_plain_row(groups, &entries, mode.minimize, tables)?;
-        tables.bases[1].add(offset, entries);
+        tables.bases.add(offset, entries);
         Ok(offset)
     }
 
@@ -2165,6 +2184,7 @@ impl Generator {
 
     fn best_delta(
         bases: &RowBases,
+        chosen: Option<usize>,
         entries: &[(usize, u32)],
         probes: &[(usize, u32)],
         base_value: impl Fn(usize) -> u32,
@@ -2187,7 +2207,9 @@ impl Generator {
         candidates
             .into_iter()
             .take(8)
-            .map(|(base, _)| {
+            .map(|(base, _)| base)
+            .chain(chosen.and_then(|offset| bases.ids.get(&offset).copied()))
+            .map(|base| {
                 let row = &bases.rows[base as usize].1;
                 (base as usize, Self::difference(entries, row, &base_value))
             })

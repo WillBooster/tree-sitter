@@ -11,7 +11,18 @@ const MAX_ROUNDS: usize = 50;
 
 type Entries = Vec<(usize, u32)>;
 
+#[derive(Clone, Copy)]
+pub(super) enum RowRole {
+    /// The encoder decides.
+    Any,
+    Base,
+    /// The row should be based on the row of this state.
+    BasedOn(usize),
+}
+
 struct Row {
+    /// One of the states that have the row.
+    state_id: usize,
     /// The words of the row when it is stored in full.
     words: i64,
     is_open: bool,
@@ -23,7 +34,7 @@ struct Row {
 }
 
 impl Generator {
-    /// Decides which states should store their row in full, so that other rows can be based on it. This is a facility
+    /// Decides which states should store their row in full, and on which of them the other rows should be based. This is a facility
     /// location problem, where a full row costs words and saves some in each row based on it. A local search opens and
     /// closes full rows while that saves words. `tables` tell which symbol sets rows can share.
     // code-gauge-allow functionNcss -- a flat sequence that builds the rows, connects them, and maps the result back
@@ -33,7 +44,7 @@ impl Generator {
         hot: Option<&[bool]>,
         half: usize,
         tables: &SmallTables,
-    ) -> Vec<bool> {
+    ) -> Vec<RowRole> {
         let default_value = |order: usize| {
             if half == 0 {
                 0
@@ -65,6 +76,7 @@ impl Generator {
                 }
                 exceptions.add(rows.len(), own_exceptions);
                 rows.push(Row {
+                    state_id,
                     words: words as i64,
                     is_open: true,
                     is_never_based: false,
@@ -84,9 +96,22 @@ impl Generator {
         open_and_close(&mut rows);
         state_rows
             .into_iter()
-            .map(|id| id.is_some_and(|id: usize| rows[id].is_open))
+            .map(|id| id.map_or(RowRole::Any, |id| role(&rows, id)))
             .collect()
     }
+}
+
+fn role(rows: &[Row], id: usize) -> RowRole {
+    if rows[id].is_open {
+        return RowRole::Base;
+    }
+    let base = rows[id]
+        .based_words
+        .iter()
+        .find(|&&(_, base)| rows[base].is_open);
+    base.map_or(RowRole::Any, |&(_, base)| {
+        RowRole::BasedOn(rows[base].state_id)
+    })
 }
 
 fn connect_close_rows(
@@ -178,6 +203,7 @@ mod tests {
     fn test_open_and_close_keeps_the_row_that_others_need() {
         // Row 1 differs little from rows 0 and 2, which differ much from each other, and row 3 is close to none.
         let mut rows = [40, 40, 40, 40].map(|words| Row {
+            state_id: 0,
             words,
             is_open: true,
             is_never_based: false,
