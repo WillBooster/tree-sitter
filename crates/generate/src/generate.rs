@@ -40,7 +40,7 @@ pub use node_types::{InvalidSupertypeError, SuperTypeCycleError, VariableInfoErr
 pub use parse_grammar::ParseGrammarError;
 use parse_grammar::parse_grammar;
 pub use prepare_grammar::PrepareGrammarError;
-use prepare_grammar::prepare_grammar;
+use prepare_grammar::{TailSharing, prepare_grammar};
 use render::render_c_code;
 pub use render::{GenerationProfile, RenderError, parser_fingerprint};
 
@@ -428,7 +428,8 @@ where
     let input_grammar = parse_grammar(&grammar_json, diagnostics)?;
 
     if !generate_parser {
-        let prepared = prepare_node_types_grammar(input_grammar, diagnostics)?;
+        let prepared =
+            prepare_node_types_grammar(input_grammar, TailSharing::Disabled, diagnostics)?;
         let surviving_productions = build_tables::surviving_productions(
             &prepared.syntax_grammar,
             &prepared.lexical_grammar,
@@ -515,10 +516,11 @@ pub fn generate_parser_for_grammar(
 
 fn prepare_node_types_grammar(
     input_grammar: InputGrammar,
+    tail_sharing: TailSharing,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> GenerateResult<PreparedOutput> {
     let name_roles = input_grammar.name_roles.clone();
-    let prepared = prepare_grammar(input_grammar, diagnostics)?;
+    let prepared = prepare_grammar(input_grammar, tail_sharing, diagnostics)?;
     if let Some(roles) = &name_roles {
         roles
             .validate_use_rules(&prepared)
@@ -560,6 +562,42 @@ fn generate_parser_for_grammar_with_opts(
     diagnostics: &mut Vec<Diagnostic>,
     profile: Option<&GenerationProfile>,
 ) -> GenerateResult<GeneratedParser> {
+    let mut shared_diagnostics = Vec::new();
+    let result = generate_parser_with_tail_sharing(
+        input_grammar.clone(),
+        TailSharing::Enabled,
+        semantic_version,
+        report_symbol_name,
+        optimizations,
+        &mut shared_diagnostics,
+        profile,
+    );
+    // A hidden rule can split a declared conflict into one that the grammar does not declare, and errors
+    // must show the productions of the grammar.
+    if matches!(result, Err(GenerateError::BuildTables(_))) {
+        return generate_parser_with_tail_sharing(
+            input_grammar,
+            TailSharing::Disabled,
+            semantic_version,
+            report_symbol_name,
+            optimizations,
+            diagnostics,
+            profile,
+        );
+    }
+    diagnostics.append(&mut shared_diagnostics);
+    result
+}
+
+fn generate_parser_with_tail_sharing(
+    input_grammar: InputGrammar,
+    tail_sharing: TailSharing,
+    semantic_version: Option<(u8, u8, u8)>,
+    report_symbol_name: Option<&str>,
+    optimizations: OptLevel,
+    diagnostics: &mut Vec<Diagnostic>,
+    profile: Option<&GenerationProfile>,
+) -> GenerateResult<GeneratedParser> {
     let grammar_name = input_grammar.name;
     let PreparedOutput {
         name_roles,
@@ -569,7 +607,7 @@ fn generate_parser_for_grammar_with_opts(
         simple_aliases,
         variable_info,
         str_pool,
-    } = prepare_node_types_grammar(input_grammar, diagnostics)?;
+    } = prepare_node_types_grammar(input_grammar, tail_sharing, diagnostics)?;
     let supertype_symbol_map =
         node_types::get_supertype_symbol_map(&syntax_grammar, &simple_aliases, &variable_info);
     let tables = build_tables(

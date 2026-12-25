@@ -1573,7 +1573,7 @@ mod tests {
         grammars::{
             InputGrammar, LexicalVariable, Production, ProductionStep, SyntaxVariable, Variable,
         },
-        prepare_grammar::{PreparedGrammar, prepare_grammar},
+        prepare_grammar::{PreparedGrammar, TailSharing, prepare_grammar},
         rules::{Alias, Precedence, Rule, RuleId, RulePool},
         strpool::StrPool,
     };
@@ -2362,7 +2362,7 @@ mod tests {
             default_aliases,
             str_pool,
             inlines,
-        } = prepare_grammar(grammar, &mut Vec::new()).unwrap();
+        } = prepare_grammar(grammar, TailSharing::Disabled, &mut Vec::new()).unwrap();
         let error = get_variable_info(
             &syntax_grammar,
             &inlines,
@@ -3414,7 +3414,7 @@ mod tests {
             default_aliases,
             str_pool,
             inlines,
-        } = prepare_grammar(grammar, &mut Vec::new()).unwrap();
+        } = prepare_grammar(grammar, TailSharing::Disabled, &mut Vec::new()).unwrap();
         let variable_info = get_variable_info(
             &syntax_grammar,
             &inlines,

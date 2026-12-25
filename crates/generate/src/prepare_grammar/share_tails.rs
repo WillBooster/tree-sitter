@@ -79,7 +79,6 @@ pub(super) fn share_tails(
                 heads = new_heads;
                 let owner = owners.get(&symbol).copied().unwrap_or(symbol);
                 owners.insert(Symbol::non_terminal(variables.len()), owner);
-                // The hidden rule has the name of its owner, because error messages show it.
                 g.variables.push(g.variables[index]);
                 meta.kinds.push(VariableType::Hidden);
                 variables.push(vec![ProductionGroup {

@@ -1417,24 +1417,6 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
 
-        // Without the shared tail, these readings would complete together with those of every other
-        // rule that the grammar names in the conflict. The other rules have already been reduced here.
-        if preceding_symbols
-            .last()
-            .is_some_and(|&symbol| self.syntax_grammar.is_shared_tail(symbol))
-            && self
-                .syntax_grammar
-                .expected_conflicts
-                .iter()
-                .any(|conflict| {
-                    actual_conflict
-                        .iter()
-                        .all(|symbol| conflict.contains(symbol))
-                })
-        {
-            return Ok(());
-        }
-
         let mut conflict_error = ConflictError {
             repetition_rules: self.repetition_owners(
                 preceding_symbols,

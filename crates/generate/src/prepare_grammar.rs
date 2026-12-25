@@ -122,10 +122,18 @@ pub struct PreparedGrammar {
     pub str_pool: StrPool,
 }
 
+/// Whether the productions of a rule share their ends in hidden rules, for fewer parse states.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TailSharing {
+    Enabled,
+    Disabled,
+}
+
 /// Transform an input grammar into separate components that are ready
 /// for parse table construction.
 pub fn prepare_grammar(
     mut g: InputGrammar,
+    tail_sharing: TailSharing,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> PrepareGrammarResult<PreparedGrammar> {
     validate_precedences(&g)?;
@@ -166,7 +174,10 @@ pub fn prepare_grammar(
         &nullable_variables,
     )?;
 
-    let tail_owners = share_tails(&mut g, &mut ext_meta, &mut out);
+    let tail_owners = match tail_sharing {
+        TailSharing::Enabled => share_tails(&mut g, &mut ext_meta, &mut out),
+        TailSharing::Disabled => FxHashMap::default(),
+    };
     let default_aliases = extract_default_aliases(&g, &ext_meta, &mut out);
     let inlines = process_inlines(&g, &ext_meta, &mut out)?;
 

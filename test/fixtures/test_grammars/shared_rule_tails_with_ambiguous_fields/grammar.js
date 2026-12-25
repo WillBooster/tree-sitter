@@ -1,5 +1,5 @@
-// The conflict names both rules. After the hidden rule for the end of `declaration`, only its two readings
-// are left in the conflict.
+// The conflict names both rules. A hidden rule for the end of `declaration` would leave a conflict between
+// its two readings only, which the grammar does not declare.
 export default grammar({
   name: 'shared_rule_tails_with_ambiguous_fields',
 
