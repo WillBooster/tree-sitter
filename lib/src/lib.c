@@ -1,4 +1,5 @@
 #include "./alloc.c"
+#include "./format.c"
 #include "./language.c"
 #include "./lexer.c"
 #include "./lex_dead_end.c"

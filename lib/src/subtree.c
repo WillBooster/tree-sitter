@@ -8,6 +8,7 @@
 #include "./alloc.h"
 #include "./array.h"
 #include "./atomic.h"
+#include "./format.h"
 #include "./subtree.h"
 #include "./length.h"
 #include "./language.h"
@@ -979,19 +980,19 @@ static void ts_subtree__push_pairs(SubtreeArray *stack, const Subtree *left, con
 
 static size_t ts_subtree__write_char_to_string(char *str, size_t n, int32_t chr) {
   if (chr == -1)
-    return snprintf(str, n, "INVALID");
+    return wb_ts_format(str, n, "INVALID");
   else if (chr == '\0')
-    return snprintf(str, n, "'\\0'");
+    return wb_ts_format(str, n, "'\\0'");
   else if (chr == '\n')
-    return snprintf(str, n, "'\\n'");
+    return wb_ts_format(str, n, "'\\n'");
   else if (chr == '\t')
-    return snprintf(str, n, "'\\t'");
+    return wb_ts_format(str, n, "'\\t'");
   else if (chr == '\r')
-    return snprintf(str, n, "'\\r'");
+    return wb_ts_format(str, n, "'\\r'");
   else if (0 < chr && chr < 128 && isprint(chr))
-    return snprintf(str, n, "'%c'", chr);
+    return wb_ts_format(str, n, "'%c'", chr);
   else
-    return snprintf(str, n, "%d", chr);
+    return wb_ts_format(str, n, "%d", chr);
 }
 
 static const char *const ROOT_FIELD = "__ROOT__";
@@ -1044,12 +1045,12 @@ static size_t ts_subtree__write_to_string(
       if (!frame->is_root) {
         cursor += options.pretty
           ? ts_subtree__write_indent(*writer, limit, indent_level)
-          : snprintf(*writer, limit, " ");
+          : wb_ts_format(*writer, limit, " ");
         if (frame->field_name) {
-          cursor += snprintf(*writer, limit, "%s: ", frame->field_name);
+          cursor += wb_ts_format(*writer, limit, "%s: ", frame->field_name);
         }
       }
-      cursor += snprintf(*writer, limit, "(NULL)");
+      cursor += wb_ts_format(*writer, limit, "(NULL)");
       (void)array_pop(&stack);
       continue;
     }
@@ -1068,38 +1069,38 @@ static size_t ts_subtree__write_to_string(
         if (!frame->is_root) {
           cursor += options.pretty
             ? ts_subtree__write_indent(*writer, limit, indent_level)
-            : snprintf(*writer, limit, " ");
+            : wb_ts_format(*writer, limit, " ");
           if (frame->field_name) {
-            cursor += snprintf(*writer, limit, "%s: ", frame->field_name);
+            cursor += wb_ts_format(*writer, limit, "%s: ", frame->field_name);
           }
         }
 
         if (ts_subtree_is_error(node) && ts_subtree_child_count(node) == 0 && node.ptr->size.bytes > 0) {
-          cursor += snprintf(*writer, limit, "(UNEXPECTED ");
+          cursor += wb_ts_format(*writer, limit, "(UNEXPECTED ");
           cursor += ts_subtree__write_char_to_string(*writer, limit, node.ptr->lookahead_char);
         } else {
           TSSymbol symbol = frame->alias_symbol ? frame->alias_symbol : ts_subtree_symbol(node);
           const char *symbol_name = wb_ts_language_symbol_name(language, symbol);
           if (ts_subtree_missing(node)) {
-            cursor += snprintf(*writer, limit, "(MISSING ");
+            cursor += wb_ts_format(*writer, limit, "(MISSING ");
             if (frame->alias_is_named || ts_subtree_named(node)) {
-              cursor += snprintf(*writer, limit, "%s", symbol_name);
+              cursor += wb_ts_format(*writer, limit, "%s", symbol_name);
             } else {
-              cursor += snprintf(*writer, limit, "\"%s\"", symbol_name);
+              cursor += wb_ts_format(*writer, limit, "\"%s\"", symbol_name);
             }
           } else {
-            cursor += snprintf(*writer, limit, "(%s", symbol_name);
+            cursor += wb_ts_format(*writer, limit, "(%s", symbol_name);
           }
         }
       } else if (frame->is_root) {
         TSSymbol symbol = frame->alias_symbol ? frame->alias_symbol : ts_subtree_symbol(node);
         const char *symbol_name = wb_ts_language_symbol_name(language, symbol);
         if (ts_subtree_child_count(node) > 0) {
-          cursor += snprintf(*writer, limit, "(%s", symbol_name);
+          cursor += wb_ts_format(*writer, limit, "(%s", symbol_name);
         } else if (ts_subtree_named(node)) {
-          cursor += snprintf(*writer, limit, "(%s)", symbol_name);
+          cursor += wb_ts_format(*writer, limit, "(%s)", symbol_name);
         } else {
-          cursor += snprintf(*writer, limit, "(\"%s\")", symbol_name);
+          cursor += wb_ts_format(*writer, limit, "(\"%s\")", symbol_name);
         }
       }
 
@@ -1154,7 +1155,7 @@ static size_t ts_subtree__write_to_string(
     }
 
     if (frame->is_visible) {
-      cursor += snprintf(*writer, limit, ")");
+      cursor += wb_ts_format(*writer, limit, ")");
       if (options.pretty) indent_level--;
     }
     (void)array_pop(&stack);
@@ -1165,10 +1166,10 @@ static size_t ts_subtree__write_to_string(
 }
 
 static size_t ts_subtree__write_indent(char *string, size_t limit, size_t indent_level) {
-  size_t size = snprintf(string, limit, "\n");
+  size_t size = wb_ts_format(string, limit, "\n");
   for (size_t i = 0; i < indent_level; i++) {
     char *position = limit > 1 ? string + size : string;
-    size += snprintf(position, limit, "  ");
+    size += wb_ts_format(position, limit, "  ");
   }
   return size;
 }
