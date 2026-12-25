@@ -951,6 +951,23 @@ struct Minimizer<'a> {
 }
 
 impl Minimizer<'_> {
+    /// Collect the keywords that the state accepts without reserving them, next to the word
+    /// token. The parser retries such a keyword as the word token when a guard rejects it, so a
+    /// merged state must not reserve it either.
+    fn collect_contextual_keywords(&self, state: &ParseState, keywords: &mut TokenSet) {
+        let accepts_word = self
+            .syntax_grammar
+            .word_token
+            .is_some_and(|word| state.terminal_entries.contains_key(word));
+        if accepts_word && !self.syntax_grammar.reserved_word_sets.is_empty() {
+            for &token in state.terminal_entries.keys() {
+                if !state.reserved_words.contains(token) {
+                    keywords.insert(token);
+                }
+            }
+        }
+    }
+
     /// Whether the state's lexer reads the word token, for the word token itself or for a
     /// keyword that it replaces.
     fn lexes_word(&self, state: &ParseState) -> bool {
@@ -1116,7 +1133,6 @@ impl Minimizer<'_> {
         retained_symbols
     }
 
-    // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
     // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
     fn merge_compatible_states(&mut self) {
         let core_count = 1 + self
@@ -1195,6 +1211,10 @@ impl Minimizer<'_> {
         for state_ids in &state_ids_by_group_id {
             // Initialize the new state based on the first old state in the group.
             let mut parse_state = mem::take(&mut self.parse_table.states[state_ids[0] as usize]);
+            let mut contextual_keywords = TokenSet::new();
+            if state_ids.len() > 1 {
+                self.collect_contextual_keywords(&parse_state, &mut contextual_keywords);
+            }
             set_positions(&parse_state.terminal_entries, &mut positions, self.indexer);
             set_positions(
                 &parse_state.nonterminal_entries,
@@ -1206,6 +1226,7 @@ impl Minimizer<'_> {
             // in the group.
             for state_id in &state_ids[1..] {
                 let other_parse_state = mem::take(&mut self.parse_table.states[*state_id as usize]);
+                self.collect_contextual_keywords(&other_parse_state, &mut contextual_keywords);
                 merge_state(
                     &mut parse_state,
                     other_parse_state,
@@ -1213,10 +1234,8 @@ impl Minimizer<'_> {
                     self.indexer,
                 );
             }
-            if state_ids.len() > 1 {
-                for &symbol in parse_state.terminal_entries.keys() {
-                    parse_state.reserved_words.remove(symbol);
-                }
+            for keyword in contextual_keywords.iter() {
+                parse_state.reserved_words.remove(keyword);
             }
 
             for symbol in parse_state

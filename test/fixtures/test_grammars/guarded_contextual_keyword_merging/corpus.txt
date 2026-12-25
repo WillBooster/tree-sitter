@@ -1,0 +1,26 @@
+================================================================================
+Contextual keyword merged with a state that reserves it
+================================================================================
+
+a: foo is;
+%foo;
+a: foo is x;
+b: foo is x;
+
+--------------------------------------------------------------------------------
+
+(source
+  (statement
+    (plain
+      (identifier))
+    (identifier))
+  (declaration
+    (identifier))
+  (statement
+    (use
+      (identifier))
+    (identifier))
+  (statement
+    (use
+      (identifier))
+    (identifier)))
