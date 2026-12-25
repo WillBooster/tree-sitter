@@ -9756,7 +9756,7 @@ fn test_recovery_does_not_depend_on_the_encoding() {
     let mut parser = Parser::new();
     parser.set_language(&get_language("javascript")).unwrap();
     let long_end = format!("class A class A[ async a \n . if\n{}", "\n".repeat(18_389));
-    for source in ["\nwithh (x) { }\n", &long_end] {
+    for source in ["( ) x ", &long_end] {
         let utf8 = parser.parse(source).unwrap();
         let utf16 = parser
             .parse_utf16_le(source.encode_utf16().map(u16::to_le).collect::<Vec<_>>())
