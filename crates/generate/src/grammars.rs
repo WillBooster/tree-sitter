@@ -87,7 +87,7 @@ pub struct LexicalGrammar {
     pub eof_states: std::ops::Range<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct ProductionStep {
     pub sym_index: u32,
     pub prec_val: i32,

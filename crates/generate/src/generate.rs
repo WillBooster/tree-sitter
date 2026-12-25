@@ -514,10 +514,10 @@ pub fn generate_parser_for_grammar(
 }
 
 fn prepare_node_types_grammar(
-    mut input_grammar: InputGrammar,
+    input_grammar: InputGrammar,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> GenerateResult<PreparedOutput> {
-    let name_roles = input_grammar.name_roles.take();
+    let name_roles = input_grammar.name_roles.clone();
     let prepared = prepare_grammar(input_grammar, diagnostics)?;
     if let Some(roles) = &name_roles {
         roles

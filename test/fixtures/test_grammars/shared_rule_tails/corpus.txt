@@ -1,0 +1,59 @@
+================================
+Fields and aliases after modifiers
+================================
+
+let a
+public static final var b : c [ d ]
+static final fn a -> b = [ c d ]
+
+---
+
+(program
+  (declaration
+    name: (name))
+  (declaration
+    name: (name)
+    type: (type)
+    (list
+      (name)))
+  (definition
+    name: (name)
+    result: (type)
+    body: (list
+      (name)
+      (name))))
+
+================================
+Conflict inside a rule
+================================
+
+static let a [ b ] final let c
+
+---
+
+(program
+  (declaration
+    name: (name)
+    (list
+      (name)))
+  (declaration
+    name: (name)))
+
+================================
+Precedence by rule name
+================================
+
+fn a (b)
+public fn a (b)
+
+---
+
+(program
+  (shorthand
+    name: (name)
+    (arguments
+      (name)))
+  (definition
+    name: (name))
+  (arguments
+    (name)))

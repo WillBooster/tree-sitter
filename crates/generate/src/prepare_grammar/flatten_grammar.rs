@@ -402,6 +402,7 @@ pub(super) fn assemble_syntax_grammar(
         let symbols: FxHashMap<_, _> = variables
             .iter()
             .enumerate()
+            .rev() // A hidden rule for a shared tail comes after its owner and has the same name.
             .map(|(i, v)| (v.name, Symbol::non_terminal(i)))
             .collect();
         for (name, owner) in g.conflict_owner_names {

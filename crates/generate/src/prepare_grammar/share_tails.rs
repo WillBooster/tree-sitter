@@ -1,0 +1,269 @@
+use std::{cmp::Reverse, collections::BTreeMap};
+
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::{
+    grammars::{InputGrammar, Production, ProductionStep, ProductionStore, Variable, VariableType},
+    prepare_grammar::extract_tokens::ExtractedGrammarMeta,
+    rules::Symbol,
+};
+
+/// A split adds a reduction to every parse of the rule, so it has to remove more than a few states.
+const MIN_REMOVED_STEPS: usize = 10;
+
+type Steps = Vec<ProductionStep>;
+
+/// The productions of a rule with the same dynamic precedence.
+struct ProductionGroup {
+    dynamic_precedence: i32,
+    requires_eof_lookahead: bool,
+    productions: Vec<Steps>,
+}
+
+/// A set of nonempty suffixes of productions, as a tree that shares equal subtrees.
+struct Tail {
+    edges: Vec<TailEdge>,
+    /// The number of steps in the tree without sharing.
+    step_count: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct TailEdge {
+    step: ProductionStep,
+    /// Whether a production can end after the step.
+    is_end: bool,
+    tail: usize,
+}
+
+/// Move the ends that several productions of a rule share into hidden rules.
+///
+/// A rule such as `seq(optional(a), optional(b), c, d, e)` has a production for each combination of
+/// its optional parts. Their parse states after `c` differ only in the number of children to reduce,
+/// so every production gets its own copy of the states for `d` and `e`. With a hidden rule for
+/// `d e`, those states exist once.
+///
+/// Returns the rule from which each hidden rule was split.
+pub(super) fn share_tails(
+    g: &mut InputGrammar,
+    meta: &mut ExtractedGrammarMeta,
+    store: &mut ProductionStore,
+) -> FxHashMap<Symbol, Symbol> {
+    let mut owners = FxHashMap::default();
+    let mut variables = store
+        .var_prods
+        .iter()
+        .map(|&(start, end)| group_productions(store, start as usize..end as usize))
+        .collect::<Vec<_>>();
+    let original_count = variables.len();
+    let unsplit = unsplit_rules(g, meta);
+    let mut index = 0;
+    while index < variables.len() {
+        let symbol = Symbol::non_terminal(index);
+        for group_index in 0..variables[index].len() {
+            if index < original_count && unsplit.contains(&symbol) {
+                break;
+            }
+            let group = &variables[index][group_index];
+            if group.requires_eof_lookahead {
+                continue;
+            }
+            let mut heads = group.productions.clone();
+            while let Some((new_heads, tails)) =
+                split_best_tail(&heads, Symbol::non_terminal(variables.len()))
+            {
+                heads = new_heads;
+                let owner = owners.get(&symbol).copied().unwrap_or(symbol);
+                owners.insert(Symbol::non_terminal(variables.len()), owner);
+                // The hidden rule has the name of its owner, because error messages show it.
+                g.variables.push(Variable {
+                    ..g.variables[index]
+                });
+                meta.kinds.push(VariableType::Hidden);
+                variables.push(vec![ProductionGroup {
+                    dynamic_precedence: 0,
+                    requires_eof_lookahead: false,
+                    productions: tails,
+                }]);
+            }
+            variables[index][group_index].productions = heads;
+        }
+        index += 1;
+    }
+    if !owners.is_empty() {
+        *store = store_productions(&variables);
+    }
+    owners
+}
+
+fn group_productions(
+    store: &ProductionStore,
+    production_ids: std::ops::Range<usize>,
+) -> Vec<ProductionGroup> {
+    let mut groups: Vec<ProductionGroup> = Vec::new();
+    for production in &store.productions[production_ids] {
+        let steps = store.steps[production.step_range()].to_vec();
+        let group = groups.iter_mut().find(|group| {
+            group.dynamic_precedence == production.dynamic_precedence
+                && group.requires_eof_lookahead == production.requires_eof_lookahead
+        });
+        if let Some(group) = group {
+            group.productions.push(steps);
+        } else {
+            groups.push(ProductionGroup {
+                dynamic_precedence: production.dynamic_precedence,
+                requires_eof_lookahead: production.requires_eof_lookahead,
+                productions: vec![steps],
+            });
+        }
+    }
+    groups
+}
+
+/// The rules whose productions other passes or the runtime inspect.
+fn unsplit_rules(g: &InputGrammar, meta: &ExtractedGrammarMeta) -> FxHashSet<Symbol> {
+    let role_rules = g
+        .name_roles
+        .as_ref()
+        .map(crate::name_roles::NameRoles::referenced_rules)
+        .unwrap_or_default();
+    meta.inline
+        .iter()
+        .chain(&meta.supertypes)
+        .copied()
+        .chain(
+            g.variables
+                .iter()
+                .enumerate()
+                .filter_map(|(index, variable)| {
+                    (meta.kinds[index] == VariableType::Auxiliary
+                        || role_rules.contains(g.pool.resolve(variable.name)))
+                    .then(|| Symbol::non_terminal(index))
+                }),
+        )
+        .collect()
+}
+
+/// Replace the tail that removes the most parse states by `tail_symbol`. Returns the changed
+/// productions and those of the tail.
+fn split_best_tail(productions: &[Steps], tail_symbol: Symbol) -> Option<(Vec<Steps>, Vec<Steps>)> {
+    let mut tree = TailTree::default();
+    let root = tree.insert(productions.iter().map(Vec::as_slice).collect());
+    let mut path_counts = vec![0; tree.tails.len()];
+    let mut pending = vec![root];
+    while let Some(tail) = pending.pop() {
+        path_counts[tail] += 1;
+        pending.extend(tree.tails[tail].edges.iter().map(|edge| edge.tail));
+    }
+    let (best, _) = tree
+        .tails
+        .iter()
+        .zip(&path_counts)
+        .map(|(tail, &path_count)| {
+            // One copy of the tail stays, and each path needs a state after the hidden rule.
+            ((path_count - 1) * tail.step_count).saturating_sub(path_count)
+        })
+        .enumerate()
+        .filter(|&(_, removed)| removed >= MIN_REMOVED_STEPS)
+        .max_by_key(|&(tail, removed)| (removed, Reverse(tail)))?;
+
+    let mut heads = Vec::new();
+    let mut tails = Vec::new();
+    for steps in productions {
+        let split = tree.find(root, best, steps);
+        let mut head = steps[..split].to_vec();
+        if split < steps.len() {
+            push_unique(&mut tails, steps[split..].to_vec());
+            head.push(ProductionStep {
+                sym_index: tail_symbol.index,
+                flags: tail_symbol.kind as u8,
+                ..ProductionStep::default()
+            });
+        }
+        push_unique(&mut heads, head);
+    }
+    Some((heads, tails))
+}
+
+fn push_unique(productions: &mut Vec<Steps>, steps: Steps) {
+    if !productions.contains(&steps) {
+        productions.push(steps);
+    }
+}
+
+#[derive(Default)]
+struct TailTree {
+    tails: Vec<Tail>,
+    ids: FxHashMap<Vec<TailEdge>, usize>,
+}
+
+impl TailTree {
+    fn insert(&mut self, suffixes: Vec<&[ProductionStep]>) -> usize {
+        let mut by_first_step = BTreeMap::<_, (bool, Vec<_>)>::new();
+        for suffix in suffixes {
+            if let Some((&first, rest)) = suffix.split_first() {
+                let (is_end, rests) = by_first_step.entry(first).or_default();
+                if rest.is_empty() {
+                    *is_end = true;
+                } else {
+                    rests.push(rest);
+                }
+            }
+        }
+        let edges = by_first_step
+            .into_iter()
+            .map(|(step, (is_end, rests))| TailEdge {
+                step,
+                is_end,
+                tail: self.insert(rests),
+            })
+            .collect::<Vec<_>>();
+        if let Some(&id) = self.ids.get(&edges) {
+            return id;
+        }
+        let id = self.tails.len();
+        self.ids.insert(edges.clone(), id);
+        self.tails.push(Tail {
+            step_count: edges
+                .iter()
+                .map(|edge| 1 + self.tails[edge.tail].step_count)
+                .sum(),
+            edges,
+        });
+        id
+    }
+
+    /// The position in `steps` where `tail` starts, or the end if it does not occur.
+    fn find(&self, root: usize, tail: usize, steps: &[ProductionStep]) -> usize {
+        let mut current = root;
+        for (index, step) in steps.iter().enumerate() {
+            if current == tail {
+                return index;
+            }
+            let edges = &self.tails[current].edges;
+            current = edges.iter().find(|edge| edge.step == *step).unwrap().tail;
+        }
+        steps.len()
+    }
+}
+
+fn store_productions(variables: &[Vec<ProductionGroup>]) -> ProductionStore {
+    let mut store = ProductionStore::default();
+    for groups in variables {
+        let start = store.productions.len() as u32;
+        for group in groups {
+            for steps in &group.productions {
+                store.productions.push(Production {
+                    steps_start: store.steps.len() as u32,
+                    steps_len: steps.len() as u32,
+                    dynamic_precedence: group.dynamic_precedence,
+                    requires_eof_lookahead: group.requires_eof_lookahead,
+                });
+                store.steps.extend_from_slice(steps);
+            }
+        }
+        store
+            .var_prods
+            .push((start, store.productions.len() as u32));
+    }
+    store
+}

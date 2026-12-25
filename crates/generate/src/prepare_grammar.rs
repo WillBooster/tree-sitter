@@ -6,6 +6,7 @@ mod flatten_grammar;
 mod intern_symbols;
 mod pattern;
 mod process_inlines;
+mod share_tails;
 
 use std::{
     cmp::Ordering,
@@ -39,6 +40,7 @@ use self::{
     flatten_grammar::flatten_grammar,
     intern_symbols::intern_symbols,
     process_inlines::process_inlines,
+    share_tails::share_tails,
 };
 use super::{
     Diagnostic,
@@ -164,10 +166,15 @@ pub fn prepare_grammar(
         &nullable_variables,
     )?;
 
+    let tail_owners = share_tails(&mut g, &mut ext_meta, &mut out);
     let default_aliases = extract_default_aliases(&g, &ext_meta, &mut out);
     let inlines = process_inlines(&g, &ext_meta, &mut out)?;
 
-    let (syntax_grammar, str_pool) = assemble_syntax_grammar(g, ext_meta, out);
+    let (mut syntax_grammar, str_pool) = assemble_syntax_grammar(g, ext_meta, out);
+    for (tail, owner) in tail_owners {
+        let owner = syntax_grammar.conflict_owner(owner);
+        syntax_grammar.conflict_owners.insert(tail, owner);
+    }
     Ok(PreparedGrammar {
         syntax_grammar,
         lexical_grammar,
