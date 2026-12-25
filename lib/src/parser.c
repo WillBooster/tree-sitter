@@ -107,6 +107,8 @@ static const unsigned MAX_PROVISIONAL_RECOVERY_NODE_COUNT = 300;
 // The example corpora of the WillBooster grammars and files broken on purpose need at most 11 units of work per byte.
 static const unsigned WORK_BUDGET_PER_BYTE = 32;
 static const unsigned INITIAL_WORK_BUDGET = 20000;
+// Extending the budget at every token would take 0.6 % more instructions.
+static const unsigned WORK_BUDGET_STEP = 128;
 // Bounds the reductions at one position of a version that contains errors, while the parse exceeds its work budget and
 // another version can continue. Zero-width tokens do not end the count, because a grammar can close every level of a
 // nested construct with one.
@@ -226,7 +228,6 @@ struct TSParser {
   StackBudgetChoices budget_choices;
   Array(DryRunStep) dry_run_steps;
   uint32_t end_scan_bytes;
-  uint64_t work_budget;
   uint32_t budgeted_position;
   uint32_t budgeted_range_index;
   // Where the last missing token was inserted. UINT32_MAX if there is none.
@@ -3444,7 +3445,7 @@ reduced:
 }
 
 static bool ts_parser__is_dispensable_over_budget(TSParser *self, StackVersion version) {
-  if (!self->tree_pool.exceeds_work_budget || !wb_ts_stack_error_cost(self->stack, version)) return false;
+  if (!ts_subtree_pool_exceeds_work_budget(&self->tree_pool) || !wb_ts_stack_error_cost(self->stack, version)) return false;
   for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
     if (i != version && wb_ts_stack_is_active(self->stack, i)) return true;
   }
@@ -3691,7 +3692,7 @@ static bool ts_parser__prune_versions(TSParser *self) {
   // Descending removal leaves indices of all still-unexamined heads stable.
   array_clear(&self->budget_choices);
   for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > 1;) {
-    bool is_affordable = !self->tree_pool.exceeds_work_budget || !wb_ts_stack_error_cost(self->stack, i);
+    bool is_affordable = !ts_subtree_pool_exceeds_work_budget(&self->tree_pool) || !wb_ts_stack_error_cost(self->stack, i);
     if (is_affordable && (i < MAX_VERSION_COUNT || wb_ts_stack_is_first_viable_version_in_state(
       self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, &self->budget_choices
     ))) continue;
@@ -4063,8 +4064,7 @@ static bool ts_parser__has_better_version_ahead(TSParser *self, StackVersion ver
   return false;
 }
 
-static void ts_parser__check_work_budget(TSParser *self);
-static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position);
+static void ts_parser__extend_work_budget(TSParser *self, uint32_t position);
 
 TSTree *wb_ts_parser_parse(
   TSParser *self,
@@ -4099,8 +4099,7 @@ TSTree *wb_ts_parser_parse(
     if (self->canceled_balancing) goto balance;
   } else {
     self->tree_pool.work = 0;
-    self->tree_pool.exceeds_work_budget = false;
-    self->work_budget = INITIAL_WORK_BUDGET;
+    self->tree_pool.work_budget = INITIAL_WORK_BUDGET;
     self->budgeted_position = 0;
     self->budgeted_range_index = 0;
     self->pending_reductions_byte = UINT32_MAX;
@@ -4159,8 +4158,6 @@ TSTree *wb_ts_parser_parse(
           wb_ts_stack_position(self->stack, version).extent.column
         );
 
-        // Not left to condensation, because at the end of the input one pass can advance many versions without any.
-        if (version > 0) ts_parser__check_work_budget(self);
         if (!ts_parser__advance(self, version)) {
           if (self->has_scanner_error || self->exceeded_max_operations) goto exit;
           return NULL;
@@ -4173,6 +4170,7 @@ TSTree *wb_ts_parser_parse(
         LOG_STACK();
 
         position = wb_ts_stack_position(self->stack, version).bytes;
+        if (position > self->budgeted_position + WORK_BUDGET_STEP) ts_parser__extend_work_budget(self, position);
         if (position > last_position || (version > 0 && position == last_position)) {
           last_position = position;
           // A lone active version with confirmed recovery has nothing to merge or compare.
@@ -4240,25 +4238,15 @@ exit:
   return result;
 }
 
-static void ts_parser__check_work_budget(TSParser *self) {
-  uint32_t position = wb_ts_stack_position(self->stack, 0).bytes;
-  if (position > self->budgeted_position) {
-    self->work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * ts_parser__count_unbudgeted_bytes(self, position);
-    self->budgeted_position = position;
-  }
-  self->tree_pool.exceeds_work_budget = self->tree_pool.work > self->work_budget;
-}
-
-static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position) {
-  uint32_t count = 0;
+static void ts_parser__extend_work_budget(TSParser *self, uint32_t position) {
   for (; self->budgeted_range_index < self->lexer.included_range_count; self->budgeted_range_index++) {
     TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
     uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
     uint32_t end = range.end_byte < position ? range.end_byte : position;
-    if (end > start) count += end - start;
+    if (end > start) self->tree_pool.work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * (end - start);
     if (range.end_byte > position) break;
   }
-  return count;
+  self->budgeted_position = position;
 }
 
 TSTree *wb_ts_parser_parse_with_options(

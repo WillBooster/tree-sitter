@@ -168,11 +168,15 @@ typedef struct {
   // An estimate of the work since the parse started: the child links of created nodes, the iterators at each step of a
   // stack traversal, and the extras taken out of their groups.
   uint64_t work;
-  // Whether `work` exceeded its budget at the last condensation. Several stack versions can keep histories that span one
-  // long construct, and process them again at every later error. While this is set, condensing and merging keep only the
-  // first of the competing versions that contain errors, so that recovery takes time linear in the input size.
-  bool exceeds_work_budget;
+  // Several stack versions can keep histories that span one long construct, and process them again at every later error.
+  // While `work` exceeds this budget, which grows with the parsed bytes, condensing and merging keep only the first of
+  // the competing versions that contain errors, so that recovery takes time linear in the input size.
+  uint64_t work_budget;
 } SubtreePool;
+
+static inline bool ts_subtree_pool_exceeds_work_budget(const SubtreePool *self) {
+  return self->work > self->work_budget;
+}
 
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
 void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self);
