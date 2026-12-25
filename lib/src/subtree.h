@@ -166,7 +166,8 @@ typedef struct {
   MutableSubtreeArray tree_stack;
   CompareState compare_state;
   // An estimate of the work since the parse started: the child links of created nodes, the iterators at each step of a
-  // stack traversal, and the extras taken out of their groups.
+  // stack traversal, the extras taken out of their groups, and the comparisons of stack versions while condensing.
+  // Counting the comparisons outside of condensing too made some repeated errors take six times as long.
   uint64_t work;
   // Several stack versions can keep histories that span one long construct, and process them again at every later error.
   // While `work` exceeds this budget, which grows with the parsed bytes, condensing and merging keep only the first of
