@@ -127,6 +127,7 @@ pub(super) fn minimize_parse_table(
                 (!blockers.is_empty()).then_some((external.corresponding_internal_token?, blockers))
             })
             .collect(),
+        contextual_keywords: contextual_keywords(syntax_grammar, name_roles),
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -442,6 +443,17 @@ impl ConflictBits {
         }
         false
     }
+}
+
+fn contextual_keywords(grammar: &SyntaxGrammar, name_roles: Option<&NameRoles>) -> TokenSet {
+    let sets = &grammar.reserved_word_sets;
+    if name_roles.is_none_or(|roles| roles.guarded_uses.is_empty()) {
+        return TokenSet::new();
+    }
+    sets.iter()
+        .flat_map(TokenSet::iter)
+        .filter(|&keyword| !sets.iter().all(|set| set.contains(keyword)))
+        .collect()
 }
 
 /// The first pass of [`Minimizer::merge_compatible_states`]: splits states whose terminal
@@ -948,27 +960,16 @@ struct Minimizer<'a> {
     /// The nonempty [`ExternalToken::merge_blockers`] of tokens that are both internal and
     /// external, by their internal token.
     internal_merge_blockers: FxHashMap<Symbol, &'a [Symbol]>,
+    /// The words that only some of the declared sets reserve, in a grammar with guarded names.
+    ///
+    /// The parser retries a keyword that a guard rejects as the word token unless the state
+    /// reserves it. The reserved words of a state do not tell whether every use of the word token
+    /// in it reserves the keyword, because `ParseTableBuilder` keeps only one set per state, so
+    /// merged states that accept such a keyword must not reserve it.
+    contextual_keywords: TokenSet,
 }
 
 impl Minimizer<'_> {
-    /// Collect the keywords that the state accepts without reserving them, next to the word
-    /// token. The parser retries such a keyword as the word token when a guard rejects it, so a
-    /// merged state must not reserve it either.
-    fn collect_contextual_keywords(&self, state: &ParseState, keywords: &mut TokenSet) {
-        let grammar = self.syntax_grammar;
-        let reserves_words = !grammar.reserved_word_sets.iter().all(TokenSet::is_empty);
-        let accepts_word = grammar
-            .word_token
-            .is_some_and(|word| state.terminal_entries.contains_key(word));
-        if reserves_words && accepts_word {
-            for &token in state.terminal_entries.keys() {
-                if !state.reserved_words.contains(token) {
-                    keywords.insert(token);
-                }
-            }
-        }
-    }
-
     /// Whether the state's lexer reads the word token, for the word token itself or for a
     /// keyword that it replaces.
     fn lexes_word(&self, state: &ParseState) -> bool {
@@ -1212,10 +1213,6 @@ impl Minimizer<'_> {
         for state_ids in &state_ids_by_group_id {
             // Initialize the new state based on the first old state in the group.
             let mut parse_state = mem::take(&mut self.parse_table.states[state_ids[0] as usize]);
-            let mut contextual_keywords = TokenSet::new();
-            if state_ids.len() > 1 {
-                self.collect_contextual_keywords(&parse_state, &mut contextual_keywords);
-            }
             set_positions(&parse_state.terminal_entries, &mut positions, self.indexer);
             set_positions(
                 &parse_state.nonterminal_entries,
@@ -1227,7 +1224,6 @@ impl Minimizer<'_> {
             // in the group.
             for state_id in &state_ids[1..] {
                 let other_parse_state = mem::take(&mut self.parse_table.states[*state_id as usize]);
-                self.collect_contextual_keywords(&other_parse_state, &mut contextual_keywords);
                 merge_state(
                     &mut parse_state,
                     other_parse_state,
@@ -1235,8 +1231,16 @@ impl Minimizer<'_> {
                     self.indexer,
                 );
             }
-            for keyword in contextual_keywords.iter() {
-                parse_state.reserved_words.remove(keyword);
+            let accepts_word = self
+                .syntax_grammar
+                .word_token
+                .is_some_and(|word| parse_state.terminal_entries.contains_key(word));
+            if state_ids.len() > 1 && accepts_word {
+                for keyword in self.contextual_keywords.iter() {
+                    if parse_state.terminal_entries.contains_key(keyword) {
+                        parse_state.reserved_words.remove(keyword);
+                    }
+                }
             }
 
             for symbol in parse_state

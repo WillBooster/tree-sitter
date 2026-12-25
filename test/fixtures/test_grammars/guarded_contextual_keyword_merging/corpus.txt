@@ -1,8 +1,9 @@
 ================================================================================
-Contextual keyword merged with a state that reserves it
+Keyword reserved before one of two endings
 ================================================================================
 
 a: foo is;
+b: foo is;
 %foo;
 a: foo is x;
 b: foo is x;
@@ -10,6 +11,10 @@ b: foo is x;
 --------------------------------------------------------------------------------
 
 (source
+  (statement
+    (plain
+      (identifier))
+    (identifier))
   (statement
     (plain
       (identifier))
