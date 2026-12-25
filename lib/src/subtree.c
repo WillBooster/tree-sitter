@@ -141,6 +141,7 @@ TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self) {
 }
 
 SubtreeHeapData *wb_ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child_count) {
+  self->work += child_count;
   TreeArena *arena = &self->arena;
   size_t words = (size_t)child_count + SUBTREE_HEADER_WORDS;
   uint64_t *slot;

@@ -46,6 +46,10 @@ uint32_t wb_ts_stack_version_count(const Stack *self);
 // Get the stack's current number of halted versions.
 uint32_t wb_ts_stack_halted_version_count(Stack *self);
 
+// Count a reduction of the given version, and get how many were counted since its position last changed, up to
+// UINT8_MAX.
+unsigned wb_ts_stack_count_reduction(Stack *self, StackVersion version);
+
 // Get the state at the top of the given version of the stack. If the stack is
 // empty, this returns the initial state, 1.
 TSStateId wb_ts_stack_state(const Stack *self, StackVersion version);

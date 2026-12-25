@@ -111,11 +111,13 @@ typedef struct {
   unsigned node_count_at_last_error;
   uint32_t extra_context_id;
   uint32_t name_role_context_id;
+  uint32_t counted_reduction_position;
   LookaheadToken lookahead_when_paused;
   uint64_t unconfirmed_recovery;
   unsigned node_count_at_recovery;
   bool capture_fallback;
-  bool has_unconfirmed_missing_token;
+  uint8_t counted_reductions;
+  bool has_unconfirmed_missing_token : 1;
   bool recovering_rejected_guard : 1;
   bool guarded_recovery_history : 1;
   uint8_t status;
@@ -568,6 +570,8 @@ static StackVersion ts_stack__add_version(
     .node_count_at_recovery = original->node_count_at_recovery,
     .recovering_rejected_guard = original->recovering_rejected_guard,
     .guarded_recovery_history = original->guarded_recovery_history,
+    .counted_reduction_position = original->counted_reduction_position,
+    .counted_reductions = original->counted_reductions,
   };
   array_push(&self->heads, head);
   stack_node_retain(node);
@@ -786,6 +790,7 @@ static StackSliceArray stack__iter(
       break;
     }
     stack__skip_idle_steps(self);
+    self->subtree_pool->work += self->iterators.size;
     // Coalescing bounds summary-only traversal. The order-dependent summary callback
     // can change candidate selection when duplicate visits are removed.
     if (!include_subtrees) {
@@ -1280,6 +1285,17 @@ void wb_ts_stack_push(
     stack_node_new(head->node, subtree, state, head->extra_context_id, &self->node_pool, self->subtree_pool->role_store);
   if (!subtree.ptr) head->node_count_at_last_error = new_node->node_count;
   head->node = new_node;
+}
+
+unsigned wb_ts_stack_count_reduction(Stack *self, StackVersion version) {
+  StackHead *head = array_get(&self->heads, version);
+  uint32_t position = head->node->position.bytes;
+  if (position != head->counted_reduction_position) {
+    head->counted_reduction_position = position;
+    head->counted_reductions = 0;
+  }
+  if (head->counted_reductions < UINT8_MAX) head->counted_reductions++;
+  return head->counted_reductions;
 }
 
 void wb_ts_stack_record_ambiguous_extra(Stack *self) {
@@ -1787,7 +1803,7 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
                                   StackMerge merge, StackVersion *discarded) {
   StackHead *head1 = array_get(&self->heads, version1);
   StackHead *head2 = array_get(&self->heads, version2);
-  if (merge.preferred) {
+  if (merge.preferred || (head1->node->error_cost && ts_subtree_pool_exceeds_work_budget(self->subtree_pool))) {
     if (discarded) *discarded = merge.preferred > 0 ? version1 : version2;
     if (merge.preferred > 0) wb_ts_stack_swap_versions(self, version1, version2);
     wb_ts_stack_remove_version(self, version2);
@@ -2146,6 +2162,7 @@ static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
     while (ts_subtree_stack_link_count(link->subtree) > 1) {
       ts_assert(ts_subtree_child_count(link->subtree) == 2);
       ts_assert(link->node->state == node->state);
+      stack->subtree_pool->work++;
       stack__invalidate_extra_chains(stack, node);
       Subtree group = link->subtree;
       const Subtree *children = ts_subtree_children(group);

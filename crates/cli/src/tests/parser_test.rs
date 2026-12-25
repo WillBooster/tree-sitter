@@ -9627,6 +9627,38 @@ fn test_repeated_errors_in_nested_constructs_take_linear_time() {
 }
 
 #[test]
+fn test_histories_spanning_long_constructs_take_linear_time() {
+    for (language, unit) in [
+        ("cpp", "a += ;"),
+        ("go", "]\n}\nok :\n"),
+        ("javascript", ": a\n="),
+        ("javascript", "=: \n\n  c "),
+        ("python", ",\n        a= "),
+        ("ruby", "a)\n  ,\n< "),
+    ] {
+        assert_recovery_is_linear(language, unit, 200);
+    }
+}
+
+#[test]
+fn test_error_long_after_costly_recovery_is_repaired_as_if_alone() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("python")).unwrap();
+    let mut parse_last_statement = |prefix: &str| {
+        let source = format!("{prefix}void f() {{ if (a {{ b(); }} }}\n");
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        root.children(&mut root.walk()).last().unwrap().to_sexp()
+    };
+    let costly = ",\n        a= ".repeat(300);
+    let affordable = "\nv = 1\n".repeat(4000);
+    assert_eq!(
+        parse_last_statement(&format!("{costly};\n{affordable}")),
+        parse_last_statement("\nv = 1\n")
+    );
+}
+
+#[test]
 fn test_closing_ambiguous_nested_construct_in_vain_stays_cheap() {
     let mut parser = Parser::new();
     parser
