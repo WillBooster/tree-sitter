@@ -1403,6 +1403,54 @@ bool tree_sitter_NAME_external_scanner_scan(void *payload, TSLexer *lexer, const
 }
 
 #[test]
+fn test_keywords_that_prefix_each_other_share_parse_states() {
+    let parse = |name: &str, block_end: &str| {
+        let keyword_statement = |start: &str, end: &str| {
+            serde_json::json!({"type": "SEQ", "members": [
+                {"type": "STRING", "value": start},
+                {"type": "SYMBOL", "name": "group"},
+                {"type": "STRING", "value": end},
+                {"type": "SYMBOL", "name": "identifier"},
+            ]})
+        };
+        let grammar = serde_json::json!({
+            "name": name,
+            "word": "identifier",
+            "extras": [{"type": "PATTERN", "value": " "}],
+            "rules": {
+                "program": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+                    {"type": "SYMBOL", "name": "loop"},
+                    {"type": "SYMBOL", "name": "block"},
+                ]}},
+                "loop": keyword_statement("while", "do"),
+                "block": keyword_statement("begin", block_end),
+                "group": {"type": "SEQ", "members": [
+                    {"type": "STRING", "value": "("},
+                    {"type": "STRING", "value": ")"},
+                ]},
+                "identifier": {"type": "PATTERN", "value": "[a-z]+"},
+            },
+        });
+        let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+        let language = get_test_language(&name, &code, None);
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let source = format!("while () do a begin () {block_end} b while () do nea");
+        let tree = parser.parse(source).unwrap();
+        (language.parse_state_count(), tree.root_node().to_sexp())
+    };
+
+    let unrelated_keywords = parse("keywords_without_shared_prefix", "end");
+    let prefix_keywords = parse("keywords_with_shared_prefix", "done");
+    assert!(
+        !prefix_keywords.1.contains("ERROR"),
+        "{}",
+        prefix_keywords.1
+    );
+    assert_eq!(prefix_keywords, unrelated_keywords);
+}
+
+#[test]
 fn test_recovery_accepts_keywords_as_command_names() {
     let path = fixtures_dir().join("test_grammars/keyword_reuse");
     let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();

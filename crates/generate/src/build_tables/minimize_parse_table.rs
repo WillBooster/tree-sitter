@@ -1523,13 +1523,14 @@ impl Minimizer<'_> {
                 // word token instead takes the place of the word token for its text, which only
                 // parses the same when both reduce the same way: the parser then retries the
                 // keyword as the word token in any state that has no actions for it.
-                let interchangeable = (word == Some(symbol)
-                    && self
-                        .keyword_constraints
-                        .always_substituted
-                        .contains(existing))
+                //
+                // Keywords never conflict with each other. In every state, the lexer reads the
+                // longest word, and the keyword lexer looks that word up among all keywords.
+                let always_substituted = &self.keyword_constraints.always_substituted;
+                let interchangeable = (always_substituted.contains(existing)
+                    && (word == Some(symbol) || always_substituted.contains(symbol)))
                     || (word == Some(existing)
-                        && self.keyword_constraints.always_substituted.contains(symbol)
+                        && always_substituted.contains(symbol)
                         && self
                             .parse_table
                             .action_lists
