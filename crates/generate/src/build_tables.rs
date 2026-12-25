@@ -171,7 +171,7 @@ pub fn build_tables(
         .any(|&(_, other)| lexical_grammar.variables[other.index as usize].is_nonkeyword)
     {
         for keyword in immediate_keywords.iter().chain(
-            directly_matched_keywords(
+            unbounded_keywords(
                 syntax_grammar,
                 lexical_grammar,
                 &keywords,
@@ -288,10 +288,10 @@ pub fn build_tables(
     })
 }
 
-/// The keywords that some lexer states can match directly, and not as the word token, because of
+/// The keywords that some lexer states can match even where a longer word continues, because of
 /// another token that a merge can add to the state: a reserved one with the same spelling, or an
 /// overlapping one that opted out of being a keyword.
-fn directly_matched_keywords(
+fn unbounded_keywords(
     syntax_grammar: &SyntaxGrammar,
     lexical_grammar: &LexicalGrammar,
     keywords: &TokenSet,
