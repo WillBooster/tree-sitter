@@ -1,11 +1,12 @@
 mod base_selection;
 mod block_table;
+mod scanner_states;
 
 use std::{
     cmp,
     collections::{BTreeMap, BTreeSet},
     fmt::{Display, Write},
-    mem::swap,
+    mem::{swap, take},
 };
 
 use indexmap::IndexMap;
@@ -16,6 +17,7 @@ use thiserror::Error;
 
 use crate::tables::ActionListId;
 
+use self::scanner_states::ScannerStates;
 use super::{
     LANGUAGE_VERSION,
     build_tables::Tables,
@@ -216,6 +218,7 @@ struct Generator {
     alias_sequence_count: usize,
     lex_mode_count: usize,
     uses_reserved_word_slices: bool,
+    scanner_states: ScannerStates,
     profile: Option<GenerationProfile>,
     syntax_grammar: SyntaxGrammar,
     lexical_grammar: LexicalGrammar,
@@ -483,6 +486,10 @@ impl Generator {
                 .then_with(|| a.is_named.cmp(&b.is_named))
         });
 
+        self.scanner_states = ScannerStates::new(
+            &self.parse_table.external_lex_states,
+            self.syntax_grammar.external_tokens.len(),
+        );
         let empty_reserved_words = TokenSet::new();
         let mut reserved_word_set_ids = FxHashMap::default();
         reserved_word_set_ids.insert(&empty_reserved_words, 0);
@@ -1161,6 +1168,7 @@ impl Generator {
             "static const TSLexerMode ts_lex_modes[STATE_COUNT] = {{"
         );
         indent!(self);
+        let scanner_positions = &self.scanner_states.positions;
         for (i, state) in self.parse_table.states.iter().enumerate() {
             add_whitespace!(self);
             add!(self, "[{i}] = {{");
@@ -1184,8 +1192,8 @@ impl Generator {
                     add!(
                         self,
                         ", .external_lex_state = {}, .external_lex_state_after_extra = {}",
-                        state.external_lex_state_id,
-                        state.external_lex_state_id_after_extra
+                        scanner_positions[state.external_lex_state_id as usize],
+                        scanner_positions[state.external_lex_state_id_after_extra as usize]
                     );
                 }
 
@@ -1221,8 +1229,9 @@ impl Generator {
                 (
                     state.lex_state_id,
                     state.lex_state_id_after_extra,
-                    state.external_lex_state_id,
-                    state.external_lex_state_id_after_extra,
+                    self.scanner_states.positions[state.external_lex_state_id as usize] as u32,
+                    self.scanner_states.positions[state.external_lex_state_id_after_extra as usize]
+                        as u32,
                     self.reserved_word_set_ids_by_parse_state[id],
                 )
             };
@@ -1372,33 +1381,10 @@ impl Generator {
         add_line!(self, "");
     }
 
-    // `bool` rows that scanners read in place. Packing them into bits saved about 2 KB for C and C++ but made every
-    // scanner call expand its row first, which cost up to 0.8% of all parse instructions.
+    // Scanners read the `bool` rows in place. Packing them into bits would make every scanner call expand its row.
     fn add_external_scanner_states_list(&mut self) {
-        add_line!(
-            self,
-            "static const bool ts_external_scanner_states[{}][EXTERNAL_TOKEN_COUNT] = {{",
-            self.parse_table.external_lex_states.len(),
-        );
-        indent!(self);
-        for i in 0..self.parse_table.external_lex_states.len() {
-            if !self.parse_table.external_lex_states[i].is_empty() {
-                add_line!(self, "[{i}] = {{");
-                indent!(self);
-                for token in self.parse_table.external_lex_states[i].iter() {
-                    add_line!(
-                        self,
-                        "[{}] = true,",
-                        self.external_token_id(token.index as usize)
-                    );
-                }
-                dedent!(self);
-                add_line!(self, "}},");
-            }
-        }
-        dedent!(self);
-        add_line!(self, "}};");
-        add_line!(self, "");
+        let values = take(&mut self.scanner_states.values);
+        self.add_integer_array("static const bool ts_external_scanner_states[]", &values);
     }
 
     fn add_parse_table_with_abi(&mut self) -> RenderResult<()> {
@@ -2742,9 +2728,14 @@ impl Generator {
 
     fn add_language_external_and_reserved_fields(&mut self, external_scanner_name: &str) {
         if !self.syntax_grammar.external_tokens.is_empty() {
+            add_line!(
+                self,
+                ".external_state_stride = {},",
+                self.scanner_states.stride
+            );
             add_line!(self, ".external_scanner = {{");
             indent!(self);
-            add_line!(self, "(const bool *)&ts_external_scanner_states[0][0],");
+            add_line!(self, "ts_external_scanner_states,");
             add_line!(self, "ts_external_scanner_symbol_map,");
             add_line!(self, "{external_scanner_name}_create,");
             add_line!(self, "{external_scanner_name}_destroy,");

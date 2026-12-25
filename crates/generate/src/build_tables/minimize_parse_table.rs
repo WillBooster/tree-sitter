@@ -127,6 +127,7 @@ pub(super) fn minimize_parse_table(
                 (!blockers.is_empty()).then_some((external.corresponding_internal_token?, blockers))
             })
             .collect(),
+        contextual_keywords: contextual_keywords(syntax_grammar, name_roles),
     };
     if optimizations.contains(OptLevel::MergeStates) {
         minimizer.merge_compatible_states();
@@ -442,6 +443,17 @@ impl ConflictBits {
         }
         false
     }
+}
+
+fn contextual_keywords(grammar: &SyntaxGrammar, name_roles: Option<&NameRoles>) -> TokenSet {
+    let sets = &grammar.reserved_word_sets;
+    if name_roles.is_none_or(|roles| roles.guarded_uses.is_empty()) {
+        return TokenSet::new();
+    }
+    sets.iter()
+        .flat_map(TokenSet::iter)
+        .filter(|&keyword| !sets.iter().all(|set| set.contains(keyword)))
+        .collect()
 }
 
 /// The first pass of [`Minimizer::merge_compatible_states`]: splits states whose terminal
@@ -948,6 +960,13 @@ struct Minimizer<'a> {
     /// The nonempty [`ExternalToken::merge_blockers`] of tokens that are both internal and
     /// external, by their internal token.
     internal_merge_blockers: FxHashMap<Symbol, &'a [Symbol]>,
+    /// The words that only some of the declared sets reserve, in a grammar with guarded names.
+    ///
+    /// The parser retries a keyword that a guard rejects as the word token unless the state
+    /// reserves it. The reserved words of a state do not tell whether every use of the word token
+    /// in it reserves the keyword, because `ParseTableBuilder` keeps only one set per state, so
+    /// merged states that accept such a keyword must not reserve it.
+    contextual_keywords: TokenSet,
 }
 
 impl Minimizer<'_> {
@@ -1116,7 +1135,6 @@ impl Minimizer<'_> {
         retained_symbols
     }
 
-    // code-gauge-allow functionCognitiveComplexity -- grouping states, ordering the groups, and building merged states are one pass over the groups
     // code-gauge-allow functionNcss -- grouping states, ordering the groups, and building merged states are one pass over the groups
     fn merge_compatible_states(&mut self) {
         let core_count = 1 + self
@@ -1213,9 +1231,15 @@ impl Minimizer<'_> {
                     self.indexer,
                 );
             }
-            if state_ids.len() > 1 {
-                for &symbol in parse_state.terminal_entries.keys() {
-                    parse_state.reserved_words.remove(symbol);
+            let accepts_word = self
+                .syntax_grammar
+                .word_token
+                .is_some_and(|word| parse_state.terminal_entries.contains_key(word));
+            if state_ids.len() > 1 && accepts_word {
+                for keyword in self.contextual_keywords.iter() {
+                    if parse_state.terminal_entries.contains_key(keyword) {
+                        parse_state.reserved_words.remove(keyword);
+                    }
                 }
             }
 
