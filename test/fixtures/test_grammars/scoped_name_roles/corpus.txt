@@ -294,7 +294,8 @@ prefix T entry;
   (decorated_item (attribute_name (name)) (comment) (bare_item))
   (undef name: (name))
   (prefix_item (ordinary_name (name)) (comment))
-  (prefix_item (ordinary_name (name)) (ERROR))
+  (prefix_item (ordinary_name (name)) (MISSING ";"))
+  (bare_item)
   (attribute_directive (ERROR))
   (bare_item))
 

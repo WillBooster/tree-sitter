@@ -887,7 +887,7 @@ static StackSliceArray stack__iter(
                             ts_subtree_dynamic_precedence(link.subtree));
               uint32_t error_cost = ts_subtree_error_cost(link.subtree);
               if (ts_subtree_symbol(link.subtree) == ts_builtin_sym_error_repeat && !ts_subtree_extra(link.subtree)) {
-                uint32_t extent_cost = ts_subtree__error_extent_cost(ts_subtree_size(link.subtree));
+                uint32_t extent_cost = ts_subtree__error_extent_cost(self->subtree_pool, ts_subtree_size(link.subtree));
                 error_cost -= extent_cost;
                 next_iterator->total_error_cost -= extent_cost;
               }

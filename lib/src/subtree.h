@@ -173,6 +173,9 @@ typedef struct {
   // While `work` exceeds this budget, which grows with the parsed bytes, condensing and merging keep only the first of
   // the competing versions that contain errors, so that recovery takes time linear in the input size.
   uint64_t work_budget;
+  // The binary logarithm of the size of the input's code unit. Error costs and the work budget count code units, so that
+  // they are the same for the UTF-8 and the UTF-16 encoding of ASCII text.
+  uint8_t code_unit_shift;
 } SubtreePool;
 
 static inline bool ts_subtree_pool_exceeds_work_budget(const SubtreePool *self) {
@@ -444,10 +447,10 @@ static inline uint32_t ts_subtree_visible_child_count(Subtree self) {
   return ts_subtree_child_count(self) > 0 ? self.ptr->visible_child_count : 0;
 }
 
-static inline uint32_t ts_subtree__error_extent_cost(Length size) {
+static inline uint32_t ts_subtree__error_extent_cost(const SubtreePool *pool, Length size) {
   return
     ERROR_COST_PER_RECOVERY +
-    ERROR_COST_PER_SKIPPED_CHAR * size.bytes +
+    ERROR_COST_PER_SKIPPED_CODE_UNIT * (size.bytes >> pool->code_unit_shift) +
     ERROR_COST_PER_SKIPPED_LINE * size.extent.row;
 }
 

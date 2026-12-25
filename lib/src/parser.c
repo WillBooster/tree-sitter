@@ -85,9 +85,9 @@ static const unsigned MAX_REPEATED_REDUCTION_COUNT = 256;
 // Bounds the stack nodes that the dry runs of all missing tokens on one stack version visit. Beyond it, tokens are
 // inserted for real.
 static const unsigned MAX_DRY_RUN_STEPS = 512;
-// Bounds the bytes that recovery reads after the last token of the input. It closes nested constructs one at a time, and
-// a scanner can read all trailing whitespace again for each of them.
-static const uint32_t MAX_END_SCAN_BYTES = 1 << 20;
+// Bounds the code units that recovery reads after the last token of the input. It closes nested constructs one at a
+// time, and a scanner can read all trailing whitespace again for each of them.
+static const uint32_t MAX_END_SCAN_CODE_UNITS = 1 << 20;
 #define DRY_RUN_MEMO_SIZE 1024
 static const unsigned DRY_RUN_MEMO_LIMIT = DRY_RUN_MEMO_SIZE * 3 / 4;
 // A version that closes a long nested construct in vain, while another version continues it, would build all its trees at
@@ -104,8 +104,9 @@ static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // version has pushed this many more nodes counts as confirmed; on the C and C++ example corpora, smaller bounds leave
 // more C files with additional ERROR nodes.
 static const unsigned MAX_PROVISIONAL_RECOVERY_NODE_COUNT = 300;
-// The example corpora of the WillBooster grammars and files broken on purpose need at most 11 units of work per byte.
-static const unsigned WORK_BUDGET_PER_BYTE = 32;
+// The example corpora of the WillBooster grammars and files broken on purpose need at most 11 units of work per
+// byte of UTF-8.
+static const unsigned WORK_BUDGET_PER_CODE_UNIT = 32;
 static const unsigned INITIAL_WORK_BUDGET = 20000;
 // Extending the budget at every token would take 0.6 % more instructions.
 static const unsigned WORK_BUDGET_STEP = 128;
@@ -227,7 +228,7 @@ struct TSParser {
   SubtreeArray scratch_trees;
   StackBudgetChoices budget_choices;
   Array(DryRunStep) dry_run_steps;
-  uint32_t end_scan_bytes;
+  uint32_t end_scan_code_units;
   uint32_t budgeted_position;
   uint32_t budgeted_range_index;
   // Where the last missing token was inserted. UINT32_MAX if there is none.
@@ -527,7 +528,7 @@ static bool ts_parser__should_prune_recovery(
 
   unsigned cost = current_cost +
     skipped_trees * ERROR_COST_PER_SKIPPED_TREE +
-    skipped_bytes * ERROR_COST_PER_SKIPPED_CHAR +
+    (skipped_bytes >> self->tree_pool.code_unit_shift) * ERROR_COST_PER_SKIPPED_CODE_UNIT +
     skipped_rows * ERROR_COST_PER_SKIPPED_LINE;
   return ts_parser__better_version_exists(self, version, version_count, cost);
 }
@@ -2703,14 +2704,15 @@ static void ts_parser__reduce_before_recovery(TSParser *self, StackVersion versi
 static bool ts_parser__is_at_end(TSParser *self, Subtree lookahead, Length position) {
   if (ts_subtree_symbol(lookahead) == ts_builtin_sym_end) return true;
   if (!ts_subtree_has_external_tokens(lookahead) || ts_subtree_size(lookahead).bytes) return false;
-  if (self->end_scan_bytes >= MAX_END_SCAN_BYTES) return false;
+  if (self->end_scan_code_units >= MAX_END_SCAN_CODE_UNITS) return false;
   TSLexer *lexer = &self->lexer.data;
   Length token_position = length_add(position, ts_subtree_padding(lookahead));
   wb_ts_lexer_goto_dead_end(&self->lexer, token_position);
   while (!lexer->eof(lexer) && (lexer->lookahead == ' ' || (lexer->lookahead >= '\t' && lexer->lookahead <= '\r'))) {
     lexer->advance(lexer, true);
   }
-  self->end_scan_bytes += self->lexer.current_position.bytes - token_position.bytes;
+  self->end_scan_code_units +=
+    (self->lexer.current_position.bytes - token_position.bytes) >> self->tree_pool.code_unit_shift;
   return lexer->eof(lexer);
 }
 
@@ -2901,14 +2903,15 @@ static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion versi
   TSStateId lex_states[] = {state, ERROR_STATE};
   for (unsigned i = 0; i < 2; i++) {
     TSLexerMode lex_mode = wb_ts_language_lex_mode_for_state(self->language, lex_states[i]);
-    if (lex_mode.lex_state == (uint16_t)-1 || self->end_scan_bytes >= MAX_END_SCAN_BYTES) return 0;
+    if (lex_mode.lex_state == (uint16_t)-1 || self->end_scan_code_units >= MAX_END_SCAN_CODE_UNITS) return 0;
     LexLoopState st;
     ts_parser__init_lex_loop(self, version, lex_states[i], lex_mode, &st);
     if (!st.lex_mode.external_lex_state) continue;
     wb_ts_lexer_reset(&self->lexer, st.start_position);
     bool found_token = false;
     if (ts_parser__run_ext_scan(self, st.start_position, &st, &found_token) < 0) return 0;
-    self->end_scan_bytes += self->lexer.current_position.bytes - st.start_position.bytes;
+    self->end_scan_code_units +=
+      (self->lexer.current_position.bytes - st.start_position.bytes) >> self->tree_pool.code_unit_shift;
     if (!found_token) continue;
     // An empty token can follow skipped whitespace.
     bool is_empty = self->lexer.token_end_position.bytes <= self->lexer.token_start_position.bytes;
@@ -4092,12 +4095,13 @@ TSTree *wb_ts_parser_parse(
     LOG("resume_parsing");
     if (self->canceled_balancing) goto balance;
   } else {
+    self->tree_pool.code_unit_shift = ts_lexer_code_unit_shift(&self->lexer);
     self->tree_pool.work = 0;
     self->tree_pool.work_budget = INITIAL_WORK_BUDGET;
     self->budgeted_position = 0;
     self->budgeted_range_index = 0;
     self->pending_reductions_byte = UINT32_MAX;
-    self->end_scan_bytes = 0;
+    self->end_scan_code_units = 0;
     self->missing_token_byte = UINT32_MAX;
     ts_parser__external_scanner_create(self);
     if (self->has_scanner_error) goto exit;
@@ -4164,7 +4168,8 @@ TSTree *wb_ts_parser_parse(
         LOG_STACK();
 
         position = wb_ts_stack_position(self->stack, version).bytes;
-        if (position > self->budgeted_position + WORK_BUDGET_STEP) ts_parser__extend_work_budget(self, position);
+        uint32_t budget_step = WORK_BUDGET_STEP << self->tree_pool.code_unit_shift;
+        if (position > self->budgeted_position + budget_step) ts_parser__extend_work_budget(self, position);
         if (position > last_position || (version > 0 && position == last_position)) {
           last_position = position;
           // A lone active version with confirmed recovery has nothing to merge or compare.
@@ -4237,7 +4242,10 @@ static void ts_parser__extend_work_budget(TSParser *self, uint32_t position) {
     TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
     uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
     uint32_t end = range.end_byte < position ? range.end_byte : position;
-    if (end > start) self->tree_pool.work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * (end - start);
+    if (end > start) {
+      uint32_t code_units = (end - start) >> self->tree_pool.code_unit_shift;
+      self->tree_pool.work_budget += (uint64_t)WORK_BUDGET_PER_CODE_UNIT * code_units;
+    }
     if (range.end_byte > position) break;
   }
   self->budgeted_position = position;

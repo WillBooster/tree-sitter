@@ -465,7 +465,7 @@ typedef struct {
   uint32_t structural_index;
   bool charges_error_extent;
   bool is_extra_group;
-  TSNameRoleStore *store;
+  const SubtreePool *pool;
 } ChildSummary;
 
 static inline void ts_subtree__summarize_extent(
@@ -540,7 +540,7 @@ static inline void ts_subtree__summarize_error_cost(
   uint32_t grandchild_count = data->child_count;
   bool extra = ts_subtree_heap_flag(data, SUBTREE_FLAG_EXTRA);
   if (data->symbol == ts_builtin_sym_error_repeat && !extra) {
-    uint32_t extent_cost = ts_subtree__error_extent_cost(data->size);
+    uint32_t extent_cost = ts_subtree__error_extent_cost(summary->pool, data->size);
     ts_assert(ts_subtree_error_cost(child) >= extent_cost);
     node->error_cost += ts_subtree_error_cost(child) - extent_cost;
   } else {
@@ -571,7 +571,7 @@ static void ts_subtree__summarize_heap_child(
   uint32_t grandchild_count = data->child_count;
   if (!summary->is_extra_group) {
     node->dynamic_precedence =
-      ts_rank_add(summary->store, node->dynamic_precedence, ts_subtree_dynamic_precedence(child));
+      ts_rank_add(summary->pool->role_store, node->dynamic_precedence, ts_subtree_dynamic_precedence(child));
   }
   node->visible_descendant_count += ts_subtree_visible_descendant_count(child);
   bool extra = ts_subtree_heap_flag(data, SUBTREE_FLAG_EXTRA);
@@ -657,7 +657,7 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
     (self.ptr->symbol == ts_builtin_sym_error_repeat && !ts_subtree_heap_flag(self.ptr, SUBTREE_FLAG_EXTRA));
   ChildSummary summary = {
     .language = language,
-    .store = pool->role_store,
+    .pool = pool,
     .alias_sequence =
       ts_language_alias_sequence(language, ts_subtree_production_id(ts_subtree_from_mut(self))),
     .structural_index = 0,
@@ -684,7 +684,7 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
 
   self.ptr->repetition_item_count = repetition_item_count;
   if (charges_error_extent) {
-    self.ptr->error_cost += ts_subtree__error_extent_cost(self.ptr->size);
+    self.ptr->error_cost += ts_subtree__error_extent_cost(pool, self.ptr->size);
   }
 
   if (self.ptr->child_count > 0) {
