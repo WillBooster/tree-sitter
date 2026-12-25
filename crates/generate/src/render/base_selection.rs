@@ -157,8 +157,11 @@ fn close_rows(rows: &RowBases, id: usize) -> Vec<usize> {
             (rows.rows[other].1.len() as i64 - 2 * shared as i64, other)
         })
         .collect::<Vec<_>>();
+    if close.len() > MAX_CANDIDATES {
+        close.select_nth_unstable(MAX_CANDIDATES);
+        close.truncate(MAX_CANDIDATES);
+    }
     close.sort_unstable();
-    close.truncate(MAX_CANDIDATES);
     close.into_iter().map(|(_, other)| other).collect()
 }
 
