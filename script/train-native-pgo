@@ -73,9 +73,13 @@ def train(rows, clang, profdata, output, directory):
         grammar = directory / f"grammar-{index}.so"
         sources = [src / "parser.c", *src.glob("scanner.c")]
         run([clang, "-O2", "-shared", "-fPIC", "-I", src, *sources, "-o", grammar])
+        samples = directory / f"samples-{index}"
+        samples.mkdir()
         profile = directory / f"grammar-{index}.profraw"
         run(
-            [trainer, grammar, f'tree_sitter_{row["language"]}', *inputs],
+            [trainer, grammar, f'tree_sitter_{row["language"]}'],
+            input="".join(f"{sample}\n" for sample in write_samples(inputs, samples)),
+            text=True,
             env={**os.environ, "LLVM_PROFILE_FILE": str(profile)},
         )
         profiles.append(profile)
@@ -83,6 +87,29 @@ def train(rows, clang, profdata, output, directory):
     text_profile = directory / "merged.proftext"
     run([profdata, "merge", "-text", "-o", text_profile, *profiles])
     output.write_text(text_profile.read_text().rstrip() + "\n")
+
+
+def write_samples(inputs, directory):
+    """Write each input as UTF-8 for native users and UTF-16LE for the Web binding, valid and damaged."""
+    samples = []
+    for index, path in enumerate(inputs):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for variant, source in enumerate(dict.fromkeys((text, damage(text)))):
+            for encoding, extension in (("utf-8", "utf8"), ("utf-16-le", "utf16le")):
+                sample = directory / f"{index}-{variant}.{extension}"
+                sample.write_bytes(source.encode(encoding))
+                samples.append(sample)
+    return samples
+
+
+def damage(text):
+    """Overwrite a few characters every 2,000, so that error recovery is trained without dominating the profile."""
+    characters = list(text)
+    for start in range(min(1000, len(text) // 2), len(text), 2000):
+        gap = characters[start : start + 8]
+        # Text without a few characters is often still valid, but an unmatched parenthesis rarely is.
+        characters[start : start + 8] = [")", *("\n" if character == "\n" else " " for character in gap[1:])]
+    return "".join(characters)
 
 
 def run(args, **kwargs):

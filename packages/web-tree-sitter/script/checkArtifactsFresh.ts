@@ -20,6 +20,7 @@ const inputFiles = [
   '../lib/exports.txt',
   '../lib/imports.js',
   '../lib/prefix.js',
+  '../../../lib/binding_rust/native-pgo.proftext',
   ...listFiles('../../../lib/include/tree_sitter'),
   ...listFiles('../../../lib/src'),
 ];

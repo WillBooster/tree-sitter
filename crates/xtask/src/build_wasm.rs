@@ -29,6 +29,9 @@ const JS_LIBRARY: &str = "packages/web-tree-sitter/lib/imports.js";
 const PREFIX: &str = "packages/web-tree-sitter/lib/prefix.js";
 const BINDING: &str = "packages/web-tree-sitter/lib/tree-sitter.c";
 const RUNTIME: &str = "lib/src/lib.c";
+const COMPILER_PROFILE: &str = "lib/binding_rust/native-pgo.proftext";
+const EMCC: &str = if cfg!(windows) { "emcc.bat" } else { "emcc" };
+const INDEXED_COMPILER_PROFILE: &str = "target/scratch/web-pgo.profdata";
 
 const EXPORTED_RUNTIME_METHODS: [&str; 8] = [
     "AsciiToString",
@@ -120,6 +123,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
                 IMPORTS,
                 JS_LIBRARY,
                 PREFIX,
+                COMPILER_PROFILE,
                 "lib/src/**/*.[ch]",
                 "lib/include/**/*.h",
             ],
@@ -130,6 +134,7 @@ pub fn run_wasm(args: &BuildWasm) -> Result<()> {
 }
 
 fn compile_wasm(args: &BuildWasm) -> Result<()> {
+    let profile_flag = format!("-fprofile-instr-use={INDEXED_COMPILER_PROFILE}");
     let mut emscripten_flags = if args.debug {
         vec![
             "-O0",
@@ -142,15 +147,35 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
             "-g",
         ]
     } else {
-        vec!["-Os", "-flto", "--minify", "0"]
+        vec![
+            "-Os",
+            "-flto",
+            "--minify",
+            "0",
+            &profile_flag,
+            // Clang optimizes the code that makes up the cutoff's share of all profile counts for
+            // speed. Both values were chosen by measurement: together they keep the runtime at the
+            // size of a build without the profile. The linker optimizes again and does not inherit
+            // the options of the compiler.
+            "-mllvm",
+            "-profile-summary-cutoff-hot=800000",
+            "-mllvm",
+            "-inline-threshold=0",
+            "-Wl,-mllvm,-profile-summary-cutoff-hot=800000",
+            "-Wl,-mllvm,-inline-threshold=0",
+        ]
     };
 
     if args.verbose {
         emscripten_flags.extend(["-s", "VERBOSE=1", "-v"]);
     }
 
-    let mut command = emcc_command(args)?;
+    let source = detect_emcc_source(args)?;
     fs::create_dir_all("target/scratch").unwrap();
+    if !args.debug {
+        index_compiler_profile(&source)?;
+    }
+    let mut command = emscripten_command(&source, EMCC)?;
 
     let exported_functions = exported_functions_flag()?;
     let exported_runtime_methods = format!(
@@ -210,14 +235,26 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
     build_wasm(command.args(emscripten_flags), args.emit_tsd, runtime_path)
 }
 
-fn emcc_command(args: &BuildWasm) -> Result<Command> {
-    let emcc_name = if cfg!(windows) { "emcc.bat" } else { "emcc" };
-    let source = detect_emcc_source(args, emcc_name)?;
-    if source == EmccSource::Native {
-        return Ok(Command::new(emcc_name));
+fn index_compiler_profile(source: &EmccSource) -> Result<()> {
+    let profdata = if *source == EmccSource::Native {
+        let output = Command::new("em-config").arg("LLVM_ROOT").output()?;
+        bail_on_err(&output, "Failed to locate the LLVM tools of Emscripten")?;
+        format!("{}/llvm-profdata", String::from_utf8(output.stdout)?.trim())
+    } else {
+        "/emsdk/upstream/bin/llvm-profdata".to_owned()
+    };
+    let output = emscripten_command(source, &profdata)?
+        .args(["merge", "-o", INDEXED_COMPILER_PROFILE, COMPILER_PROFILE])
+        .output()?;
+    bail_on_err(&output, "Failed to index the compiler profile")
+}
+
+fn emscripten_command(source: &EmccSource, program: &str) -> Result<Command> {
+    if *source == EmccSource::Native {
+        return Ok(Command::new(program));
     }
 
-    let mut command = Command::new(if source == EmccSource::Docker {
+    let mut command = Command::new(if *source == EmccSource::Docker {
         "docker"
     } else {
         "podman"
@@ -240,7 +277,7 @@ fn emcc_command(args: &BuildWasm) -> Result<Command> {
         .env("PODMAN_USERNS", "keep-id");
 
     #[cfg(unix)]
-    if source == EmccSource::Docker {
+    if *source == EmccSource::Docker {
         #[link(name = "c")]
         unsafe extern "C" {
             fn getuid() -> u32;
@@ -248,7 +285,7 @@ fn emcc_command(args: &BuildWasm) -> Result<Command> {
         command.args(["--user", &unsafe { getuid() }.to_string()]);
     }
 
-    command.args([EMSCRIPTEN_TAG, "emcc"]);
+    command.args([EMSCRIPTEN_TAG, program]);
     Ok(command)
 }
 
@@ -304,8 +341,8 @@ fn clean_previous_wasm_outputs(args: &BuildWasm) -> Result<()> {
     Ok(())
 }
 
-fn detect_emcc_source(args: &BuildWasm, emcc_name: &str) -> Result<EmccSource> {
-    if !args.docker && Command::new(emcc_name).output().is_ok() {
+fn detect_emcc_source(args: &BuildWasm) -> Result<EmccSource> {
+    if !args.docker && Command::new(EMCC).output().is_ok() {
         Ok(EmccSource::Native)
     } else if Command::new("docker")
         .output()
