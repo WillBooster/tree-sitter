@@ -8,6 +8,7 @@
 #include "./error_costs.h"
 #include "./language.h"
 #include "./name_map.h"
+#include "./format.h"
 #include "./length.h"
 #include "./lexer.h"
 #include "./lex_table.h"
@@ -21,7 +22,7 @@
 
 #define LOG(...)                                                                            \
   if (self->lexer.logger.log || self->dot_graph_file) {                                     \
-    snprintf(self->lexer.debug_buffer, TREE_SITTER_SERIALIZATION_BUFFER_SIZE, __VA_ARGS__); \
+    wb_ts_format(self->lexer.debug_buffer, TREE_SITTER_SERIALIZATION_BUFFER_SIZE, __VA_ARGS__); \
     ts_parser__log(self);                                                                   \
   }
 
@@ -345,7 +346,7 @@ static void ts_parser__log_lookahead(TSParser *self, const char *symbol, uint32_
     if (escape) buf[off++] = '\\';
     buf[off++] = escape ? escape : *symbol;
   }
-  snprintf(buf + off, capacity - off, ", size:%u", (unsigned)size);
+  wb_ts_format(buf + off, capacity - off, ", size:%u", (unsigned)size);
   ts_parser__log(self);
 }
 

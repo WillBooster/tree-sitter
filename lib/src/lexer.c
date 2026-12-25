@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- the lexer keeps its position, column, and ASCII fast-path state private to this file
+#include "./format.h"
 #include "./length.h"
 #include "./lexer.h"
 #include "./ts_assert.h"
@@ -7,12 +8,11 @@
 #include "tree_sitter/api.h"
 
 #include <stdarg.h>
-#include <stdio.h>
 #include <string.h>
 
 #define LOG(message, character)              \
   if (self->logger.log) {                    \
-    snprintf(                                \
+    wb_ts_format(                            \
       self->debug_buffer,                    \
       TREE_SITTER_SERIALIZATION_BUFFER_SIZE, \
       32 <= character && character < 127 ?   \
@@ -790,7 +790,7 @@ static void ts_lexer__log(const TSLexer *_self, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
   if (self->logger.log) {
-    vsnprintf(self->debug_buffer, TREE_SITTER_SERIALIZATION_BUFFER_SIZE, fmt, args);
+    wb_ts_format_args(self->debug_buffer, TREE_SITTER_SERIALIZATION_BUFFER_SIZE, fmt, args);
     self->logger.log(self->logger.payload, TSLogTypeLex, self->debug_buffer);
   }
   va_end(args);
