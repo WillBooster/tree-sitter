@@ -35,7 +35,7 @@ use crate::{
 pub use self::expand_tokens::expand_tokens;
 use self::{
     expand_repeats::{ExpandRepeatsError, expand_repeats},
-    extract_default_aliases::extract_default_aliases,
+    extract_default_aliases::{extract_default_aliases, remove_default_aliases},
     extract_tokens::extract_tokens,
     flatten_grammar::flatten_grammar,
     intern_symbols::intern_symbols,
@@ -174,11 +174,13 @@ pub fn prepare_grammar(
         &nullable_variables,
     )?;
 
+    // Sharing changes how often an alias occurs, which must not change the choice of the default.
+    let default_aliases = extract_default_aliases(&g, &ext_meta, &out);
     let tail_owners = match tail_sharing {
         TailSharing::Enabled => share_tails(&mut g, &mut ext_meta, &mut out),
         TailSharing::Disabled => FxHashMap::default(),
     };
-    let default_aliases = extract_default_aliases(&g, &ext_meta, &mut out);
+    remove_default_aliases(&default_aliases, &mut out);
     let inlines = process_inlines(&g, &ext_meta, &mut out)?;
 
     let (mut syntax_grammar, str_pool) = assemble_syntax_grammar(g, ext_meta, out);
