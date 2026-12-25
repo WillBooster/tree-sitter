@@ -42,7 +42,8 @@ impl ScannerStates {
     }
 }
 
-/// Append the row that shares the most bytes with the end, until every row occurs.
+/// Append the row that shares the most bytes with the end until none remains. The rows have the same length and are
+/// distinct, so appending one never completes another.
 fn overlap(rows: &[Vec<u8>]) -> (Vec<u8>, Vec<usize>) {
     let mut values = rows.first().cloned().unwrap_or_default();
     let mut positions = vec![0; rows.len()];
@@ -55,19 +56,7 @@ fn overlap(rows: &[Vec<u8>]) -> (Vec<u8>, Vec<usize>) {
     {
         let id = remaining.remove(index);
         positions[id] = values.len() - shared;
-        let searched_from = values.len().saturating_sub(rows[id].len()) + 1;
         values.extend(&rows[id][shared..]);
-        // The row may complete others across its seam.
-        remaining.retain(|&other| {
-            let row = &rows[other];
-            let found = values[searched_from..]
-                .windows(row.len())
-                .position(|window| window == row);
-            if let Some(position) = found {
-                positions[other] = searched_from + position;
-            }
-            found.is_none()
-        });
     }
     (values, positions)
 }
