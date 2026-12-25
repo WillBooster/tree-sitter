@@ -343,6 +343,14 @@ impl SyntaxGrammar {
         self.conflict_owners.get(&symbol).copied().unwrap_or(symbol)
     }
 
+    /// Whether `share_tails` split the hidden rule `symbol` from another rule.
+    #[must_use]
+    pub fn is_shared_tail(&self, symbol: Symbol) -> bool {
+        self.conflict_owners.get(&symbol).is_some_and(|owner| {
+            self.variables[symbol.index as usize].name == self.variables[owner.index as usize].name
+        })
+    }
+
     pub fn supertype_alias(&self, symbol: Symbol, aliases: &AliasMap) -> Option<Symbol> {
         if !self.supertype_symbols.contains(&symbol) {
             return None;

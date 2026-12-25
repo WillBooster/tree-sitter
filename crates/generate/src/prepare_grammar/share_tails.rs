@@ -209,7 +209,6 @@ fn split_best_tail(
 ) -> Option<(Vec<Steps>, Vec<Steps>)> {
     let mut tree = TailTree::default();
     let root = tree.insert(productions, is_pinned);
-    let ambiguous_tails = tree.ambiguous_tails(root, productions);
     let mut path_counts = vec![0; tree.tails.len()];
     let mut pending = vec![root];
     while let Some(tail) = pending.pop() {
@@ -226,9 +225,7 @@ fn split_best_tail(
         })
         .enumerate()
         .filter(|&(tail, removed)| {
-            removed >= MIN_REMOVED_STEPS
-                && !tree.tails[tail].has_pinned_step
-                && !ambiguous_tails.contains(&tail)
+            removed >= MIN_REMOVED_STEPS && !tree.tails[tail].has_pinned_step
         })
         .max_by_key(|&(tail, removed)| (removed, Reverse(tail)))?;
 
@@ -360,41 +357,6 @@ impl TailTree {
         id
     }
 
-    /// The tails that follow the same symbols with different fields or aliases.
-    ///
-    /// Without a split, the end of the rule is ambiguous together with every other rule that matches
-    /// the same text, and `conflicts` names them all. After a hidden rule, only this rule would be left
-    /// in the conflict.
-    fn ambiguous_tails(&self, root: usize, productions: &[Steps]) -> FxHashSet<usize> {
-        let mut prefixes = FxHashMap::<(usize, Vec<Symbol>), &[ProductionStep]>::default();
-        let mut result = FxHashSet::default();
-        let mut symbol_counts = FxHashMap::<Vec<Symbol>, usize>::default();
-        let symbols =
-            |steps: &[ProductionStep]| steps.iter().map(|step| step.symbol()).collect::<Vec<_>>();
-        for steps in productions {
-            *symbol_counts.entry(symbols(steps)).or_default() += 1;
-        }
-        for steps in productions {
-            if symbol_counts[&symbols(steps)] == 1 {
-                continue;
-            }
-            let mut tail = root;
-            for (index, step) in steps.iter().enumerate() {
-                let prefix = &steps[..index];
-                if *prefixes.entry((tail, symbols(prefix))).or_insert(prefix) != prefix {
-                    result.insert(tail);
-                }
-                tail = self.next(tail, step);
-            }
-        }
-        result
-    }
-
-    fn next(&self, tail: usize, step: &ProductionStep) -> usize {
-        let edges = &self.tails[tail].edges;
-        edges.iter().find(|edge| edge.step == *step).unwrap().tail
-    }
-
     /// The position in `steps` where `tail` starts, or the end if it does not occur.
     fn find(&self, root: usize, tail: usize, steps: &[ProductionStep]) -> usize {
         let mut current = root;
@@ -402,7 +364,8 @@ impl TailTree {
             if current == tail {
                 return index;
             }
-            current = self.next(current, step);
+            let edges = &self.tails[current].edges;
+            current = edges.iter().find(|edge| edge.step == *step).unwrap().tail;
         }
         steps.len()
     }

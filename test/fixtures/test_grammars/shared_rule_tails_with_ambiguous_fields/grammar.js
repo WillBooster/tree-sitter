@@ -1,7 +1,9 @@
-// The conflict names both rules. If only `declaration` ended with a hidden rule, its two readings would be
-// a conflict that the grammar does not declare.
+// The conflict names both rules. After the hidden rule for the end of `declaration`, only its two readings
+// are left in the conflict.
 export default grammar({
   name: 'shared_rule_tails_with_ambiguous_fields',
+
+  inline: $ => [$._name],
 
   conflicts: $ => [[$.declaration, $.expression]],
 
@@ -9,7 +11,7 @@ export default grammar({
     program: $ => repeat(choice($.declaration, $.expression)),
 
     declaration: $ => prec.dynamic(1, seq(
-      choice(field('type', $.identifier), field('name', $.identifier)),
+      $._name,
       optional('a:'), optional('b:'), optional('c:'), optional('d:'),
       '(', ')', '=>', '{', '}', ';',
     )),
@@ -19,6 +21,8 @@ export default grammar({
       optional('a:'), optional('b:'), optional('c:'), optional('d:'),
       '(', ')', '=>', '{', '}', ';',
     ),
+
+    _name: $ => choice(field('type', $.identifier), field('name', $.identifier)),
 
     identifier: _ => /[A-Z]+/,
   },
