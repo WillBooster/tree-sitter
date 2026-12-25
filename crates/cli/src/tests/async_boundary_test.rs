@@ -102,7 +102,7 @@ where
     let waker = noop_waker();
     let mut cx = Context::from_waker(&waker);
     let mut yields = 0;
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
 
     loop {
         match future.as_mut().poll(&mut cx) {
