@@ -1446,7 +1446,9 @@ static uint64_t scanner_state_hash(const char *data, uint32_t length) {
     data += size;
     length -= size;
   }
-  return hash;
+  // Without another round, the upper bytes of the last word would hardly reach the low bits that select the bucket.
+  hash *= UINT64_C(0x9e3779b97f4a7c15);
+  return hash ^ (hash >> 32);
 }
 
 static inline bool ts_parser__token_in_single_included_range(
