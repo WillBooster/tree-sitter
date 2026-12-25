@@ -3527,8 +3527,6 @@ static bool ts_parser__complete_paused_version(TSParser *self, StackVersion firs
   return false;
 }
 
-static void ts_parser__check_work_budget(TSParser *self);
-static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position);
 static bool ts_parser__prune_versions(TSParser *self);
 
 static unsigned ts_parser__condense_stack(TSParser *self) {
@@ -3546,7 +3544,6 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     if (wb_ts_stack_is_halted(self->stack, i)) wb_ts_stack_remove_version(self->stack, i);
   }
 
-  ts_parser__check_work_budget(self);
   bool made_changes = ts_parser__compact_binding_versions(self);
   unsigned min_error_cost = UINT_MAX;
   for (StackVersion i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
@@ -3687,28 +3684,6 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
   }
 
   return min_error_cost;
-}
-
-static void ts_parser__check_work_budget(TSParser *self) {
-  if (!wb_ts_stack_version_count(self->stack)) return;
-  uint32_t position = wb_ts_stack_position(self->stack, 0).bytes;
-  if (position > self->budgeted_position) {
-    self->work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * ts_parser__count_unbudgeted_bytes(self, position);
-    self->budgeted_position = position;
-  }
-  self->tree_pool.exceeds_work_budget = self->tree_pool.work > self->work_budget;
-}
-
-static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position) {
-  uint32_t count = 0;
-  for (; self->budgeted_range_index < self->lexer.included_range_count; self->budgeted_range_index++) {
-    TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
-    uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
-    uint32_t end = range.end_byte < position ? range.end_byte : position;
-    if (end > start) count += end - start;
-    if (range.end_byte > position) break;
-  }
-  return count;
 }
 
 static bool ts_parser__prune_versions(TSParser *self) {
@@ -4088,6 +4063,9 @@ static bool ts_parser__has_better_version_ahead(TSParser *self, StackVersion ver
   return false;
 }
 
+static void ts_parser__check_work_budget(TSParser *self);
+static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position);
+
 TSTree *wb_ts_parser_parse(
   TSParser *self,
   TSInput input
@@ -4181,6 +4159,8 @@ TSTree *wb_ts_parser_parse(
           wb_ts_stack_position(self->stack, version).extent.column
         );
 
+        // Not left to condensation, because at the end of the input one pass can advance many versions without any.
+        if (version > 0) ts_parser__check_work_budget(self);
         if (!ts_parser__advance(self, version)) {
           if (self->has_scanner_error || self->exceeded_max_operations) goto exit;
           return NULL;
@@ -4258,6 +4238,27 @@ exit:
   wb_ts_lexer_flush_operations(&self->lexer);
   wb_ts_parser_reset(self);
   return result;
+}
+
+static void ts_parser__check_work_budget(TSParser *self) {
+  uint32_t position = wb_ts_stack_position(self->stack, 0).bytes;
+  if (position > self->budgeted_position) {
+    self->work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * ts_parser__count_unbudgeted_bytes(self, position);
+    self->budgeted_position = position;
+  }
+  self->tree_pool.exceeds_work_budget = self->tree_pool.work > self->work_budget;
+}
+
+static uint32_t ts_parser__count_unbudgeted_bytes(TSParser *self, uint32_t position) {
+  uint32_t count = 0;
+  for (; self->budgeted_range_index < self->lexer.included_range_count; self->budgeted_range_index++) {
+    TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
+    uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
+    uint32_t end = range.end_byte < position ? range.end_byte : position;
+    if (end > start) count += end - start;
+    if (range.end_byte > position) break;
+  }
+  return count;
 }
 
 TSTree *wb_ts_parser_parse_with_options(

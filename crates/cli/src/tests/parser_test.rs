@@ -9534,6 +9534,7 @@ fn test_histories_spanning_long_constructs_take_linear_time() {
         ("cpp", "a += ;"),
         ("go", "]\n}\nok :\n"),
         ("javascript", ": a\n="),
+        ("javascript", "=: \n\n  c "),
         ("python", ",\n        a= "),
         ("ruby", "a)\n  ,\n< "),
     ] {
