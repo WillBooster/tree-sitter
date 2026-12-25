@@ -1845,6 +1845,19 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   return stack__merge_prepared(self, version1, version2, merge, NULL);
 }
 
+bool wb_ts_stack_merge_into_earlier_version(Stack *self, StackVersion version, StackVersion excluded) {
+  const StackHead *head = array_get(&self->heads, version);
+  if (head->status != StackStatusActive) return false;
+  TSStateId state = head->node->state;
+  uint32_t position = head->node->position.bytes;
+  for (StackVersion i = 0; i < version; i++) {
+    const StackNode *node = array_get(&self->heads, i)->node;
+    if (node->state != state || node->position.bytes != position || i == excluded) continue;
+    if (wb_ts_stack_merge(self, i, version)) return true;
+  }
+  return false;
+}
+
 static bool stack__is_viable_budget_head(const StackHead *head) {
   return head->status == StackStatusActive && head->node->state != ERROR_STATE && !head->has_unconfirmed_missing_token;
 }

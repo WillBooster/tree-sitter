@@ -9,7 +9,7 @@ extern "C" {
 #include <string.h>
 #include "./language.h"
 
-#define TABLE_CACHE_BITS 12
+#define TABLE_CACHE_BITS 13
 #define TABLE_CACHE_SLOT_COUNT (1u << TABLE_CACHE_BITS)
 
 typedef struct {

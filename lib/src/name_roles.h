@@ -12,15 +12,16 @@ static uint32_t name_role_intern(TSParser *self, const void *data, uint32_t size
   return scanner_state_table_intern(&self->scanner_states, data, size);
 }
 
-static NameScope name_scope_load(const TSParser *self, uint32_t id) {
+// The next saved scope can move the borrowed record.
+static const NameScope *name_scope_borrow(const TSParser *self, uint32_t id) {
+  static const NameScope empty = {0};
   id &= ~NAME_SCOPE_PENDING;
-  if (!id) {
-    return (NameScope){0};
-  }
   // This table interns only fixed-size NameScope values, so an id also locates its bytes.
-  NameScope scope;
-  memcpy(&scope, self->name_roles->scopes.bytes.contents + (size_t)(id - 1) * sizeof(scope), sizeof(scope));
-  return scope;
+  return id ? (const NameScope *)(const void *)self->name_roles->scopes.bytes.contents + (id - 1) : &empty;
+}
+
+static NameScope name_scope_load(const TSParser *self, uint32_t id) {
+  return *name_scope_borrow(self, id);
 }
 
 static uint32_t name_scope_save(TSParser *self, NameScope scope) {
@@ -30,8 +31,7 @@ static uint32_t name_scope_save(TSParser *self, NameScope scope) {
   NameRolesWorkspace *workspace = self->name_roles;
   uint32_t slot = (scope.parent ^ scope.names ^ scope.pending ^ scope.invalidated ^ scope.file_names ^ scope.scope) & 15;
   uint32_t id = workspace->cached_scopes[slot];
-  NameScope cached = name_scope_load(self, id);
-  if (!id || memcmp(&cached, &scope, sizeof(scope))) {
+  if (!id || memcmp(name_scope_borrow(self, id), &scope, sizeof(scope))) {
     id = scanner_state_table_intern(&workspace->scopes, (const char *)&scope, sizeof(scope));
     workspace->cached_scopes[slot] = id;
   }
@@ -116,18 +116,18 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   array_clear(&workspace->scope_join_path);
   uint32_t depth = NAME_SCOPE_EQUAL_DEPTH;
   while (a != b) {
-    NameScope x = name_scope_load(parser, a), y = name_scope_load(parser, b);
-    bool same_visible = name_map_equal(&workspace->maps, x.names, y.names);
+    const NameScope *x = name_scope_borrow(parser, a), *y = name_scope_borrow(parser, b);
+    bool same_visible = name_map_equal(&workspace->maps, x->names, y->names);
     bool same_entered = same_visible;
-    if (x.pending || y.pending) {
-      uint32_t entered_x = name_scope_entered_names(&workspace->maps, x.names, x.pending);
-      uint32_t entered_y = name_scope_entered_names(&workspace->maps, y.names, y.pending);
+    if (x->pending || y->pending) {
+      uint32_t entered_x = name_scope_entered_names(&workspace->maps, x->names, x->pending);
+      uint32_t entered_y = name_scope_entered_names(&workspace->maps, y->names, y->pending);
       same_entered = name_map_equal(&workspace->maps, entered_x, entered_y);
-      if (same_entered && same_visible && x.pending_scope != y.pending_scope &&
-          !name_map_equal(&workspace->maps, x.names, entered_x)) same_entered = false;
+      if (same_entered && same_visible && x->pending_scope != y->pending_scope &&
+          !name_map_equal(&workspace->maps, x->names, entered_x)) same_entered = false;
     }
-    if (!name_map_equal(&workspace->maps, x.file_names, y.file_names) ||
-        !name_map_equal(&workspace->maps, x.invalidated, y.invalidated)) same_entered = same_visible = false;
+    if (!name_map_equal(&workspace->maps, x->file_names, y->file_names) ||
+        !name_map_equal(&workspace->maps, x->invalidated, y->invalidated)) same_entered = same_visible = false;
     if (!same_entered || !same_visible) {
       depth = same_entered || same_visible ? 1 : 0;
       break;
@@ -139,8 +139,8 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
       break;
     }
     array_push(&workspace->scope_join_path, ((ScopeJoinStep){a, b, index}));
-    a = x.parent;
-    b = y.parent;
+    a = x->parent;
+    b = y->parent;
   }
   while (workspace->scope_join_path.size) {
     ScopeJoinStep pair = array_pop(&workspace->scope_join_path);
@@ -170,11 +170,11 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
 }
 
 static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_t left, uint32_t right) {
-  NameScope scope = name_scope_load(self, joined);
-  if (!scope.collect_locals) return false;
+  const NameScope *scope = name_scope_borrow(self, joined);
+  if (!scope->collect_locals) return false;
   // Nested parameters can still refer to a typedef shadowed in just one enclosing path.
-  return name_scope_load(self, scope.parent).collect_locals ||
-    !name_map_equal(&self->name_roles->maps, name_scope_load(self, left).locals, name_scope_load(self, right).locals);
+  return name_scope_borrow(self, scope->parent)->collect_locals ||
+    !name_map_equal(&self->name_roles->maps, name_scope_borrow(self, left)->locals, name_scope_borrow(self, right)->locals);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
@@ -186,22 +186,22 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, St
   array_clear(&self->name_roles->scope_join_path);
   uint32_t parent;
   NameRolesWorkspace *workspace = self->name_roles;
-  if (require_same_scopes && !name_map_equal(&workspace->maps, name_scope_load(self, a).captures,
-                                            name_scope_load(self, b).captures)) return false;
+  if (require_same_scopes && !name_map_equal(&workspace->maps, name_scope_borrow(self, a)->captures,
+                                            name_scope_borrow(self, b)->captures)) return false;
   // Recovery can repeatedly join the same unequal ancestor pair while moving through unmatched delimiters.
   for (;;) {
     if (a == b) {
       parent = a;
       break;
     }
-    NameScope x = name_scope_load(self, a), y = name_scope_load(self, b);
+    const NameScope *x = name_scope_borrow(self, a), *y = name_scope_borrow(self, b);
     bool different_handoff = require_same_scopes && (
-      x.closing_destination != y.closing_destination || x.pending_scope != y.pending_scope ||
-      !name_map_equal(&workspace->maps, x.transferred_names, y.transferred_names) ||
-      (x.pending_scope && !name_map_equal(&workspace->maps, x.pending, y.pending))
+      x->closing_destination != y->closing_destination || x->pending_scope != y->pending_scope ||
+      !name_map_equal(&workspace->maps, x->transferred_names, y->transferred_names) ||
+      (x->pending_scope && !name_map_equal(&workspace->maps, x->pending, y->pending))
     );
-    if (require_same_scopes && (x.scope != y.scope || different_handoff || x.opening_byte != y.opening_byte ||
-        (mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, &x, &y)))) {
+    if (require_same_scopes && (x->scope != y->scope || different_handoff || x->opening_byte != y->opening_byte ||
+        (mode == StackRoleJoinExact && !name_scope_same_bindings(&workspace->maps, x, y)))) {
       parent = NAME_SCOPE_INCOMPATIBLE;
       break;
     }
@@ -211,17 +211,17 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, St
       parent = cached;
       break;
     }
-    if (x.scope != y.scope) {
+    if (x->scope != y->scope) {
       parent = name_scope_save(self, (NameScope){
-        .file_names = name_map_merge(&workspace->maps, x.file_names, y.file_names, NameMapAgreement),
-        .invalidated = name_map_merge(&workspace->maps, x.invalidated, y.invalidated, NameMapOverlay),
+        .file_names = name_map_merge(&workspace->maps, x->file_names, y->file_names, NameMapAgreement),
+        .invalidated = name_map_merge(&workspace->maps, x->invalidated, y->invalidated, NameMapOverlay),
       });
       *array_get(&workspace->pair_results, index) = parent;
       break;
     }
     array_push(&workspace->scope_join_path, ((ScopeJoinStep){a, b, index}));
-    a = x.parent;
-    b = y.parent;
+    a = x->parent;
+    b = y->parent;
   }
   while (workspace->scope_join_path.size) {
     ScopeJoinStep pair = array_pop(&workspace->scope_join_path);
@@ -643,8 +643,8 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
                                              const uint16_t *op, bool has_lookahead) {
   uint32_t *id = wb_ts_stack_name_roles(self->stack, version);
+  if (!op && !name_scope_borrow(self, *id)->captures) return;
   NameScope original = name_scope_load(self, *id);
-  if (!op && !original.captures) return;
   NameBinding binding = {.scope = original};
   TSTree tree = {.language = self->language, .root = ts_subtree_from_mut(parent)};
   Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(tree.root));
@@ -697,14 +697,14 @@ static bool name_role_reduction(const TSLanguage *language, TableEntry entry, Re
 }
 
 static uint32_t name_roles_at_leaf(TSParser *self, uint32_t context, Subtree child, Length start) {
-  NameScope scope = name_scope_load(self, context);
-  if ((!scope.names && !scope.file_names) || ts_subtree_error_cost(child) || ts_subtree_size(child).extent.row) return 0;
+  const NameScope *scope = name_scope_borrow(self, context);
+  if ((!scope->names && !scope->file_names) || ts_subtree_error_cost(child) || ts_subtree_size(child).extent.row) return 0;
   uint32_t key = name_role_key(self, start, ts_subtree_size(child).bytes, false);
   if (!key) return 0;
   NameMapPool *maps = &self->name_roles->maps;
-  uint16_t local = scope.names && name_map_get(maps, scope.invalidated, key)
-    ? NAME_MAP_BOUND_WITHOUT_ROLE : name_map_get(maps, scope.names, key);
-  return (name_map_get(maps, scope.file_names, key) << 16) | local;
+  uint16_t local = scope->names && name_map_get(maps, scope->invalidated, key)
+    ? NAME_MAP_BOUND_WITHOUT_ROLE : name_map_get(maps, scope->names, key);
+  return (name_map_get(maps, scope->file_names, key) << 16) | local;
 }
 
 static uint16_t name_role_for_use(uint32_t roles, uint16_t flags) {
@@ -830,7 +830,7 @@ static bool name_role_file_rival(TSParser *self, const StackPredecessor *previou
 
 static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t known, uint16_t flags, TSSymbol raw) {
   uint32_t context = *wb_ts_stack_name_roles(self->stack, version);
-  if (!name_scope_load(self, context).collect_locals) return false;
+  if (!name_scope_borrow(self, context)->collect_locals) return false;
   StackPredecessor previous;
   if (!wb_ts_stack_predecessor(self->stack, version, &previous)) return true;
   if (!previous.symbol) return false;

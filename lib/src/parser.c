@@ -1772,13 +1772,6 @@ TS_NOINLINE TSRoleRank wb_ts_rank_add_tuple(TSNameRoleStore *store, TSRoleRank a
   return wb_ts_rank_save(store, sum);
 }
 
-static bool ts_parser__merge_into_earlier_version(TSParser *self, StackVersion version, StackVersion excluded) {
-  for (StackVersion i = 0; i < version; i++) {
-    if (i != excluded && wb_ts_stack_merge(self->stack, i, version)) return true;
-  }
-  return false;
-}
-
 static void ts_parser__shift(
   TSParser *self,
   StackVersion version,
@@ -1823,7 +1816,7 @@ static void ts_parser__shift(
     subtree_to_push = ts_name_roles_shift_token(self, version, subtree_to_push, snapshot_role);
   }
   wb_ts_stack_push(self->stack, version, subtree_to_push, next_state);
-  if (fork) ts_parser__merge_into_earlier_version(self, version, source);
+  if (fork) wb_ts_stack_merge_into_earlier_version(self->stack, version, source);
 }
 
 TS_SPEED_INLINE void ts_parser__confirm_incorporated_recovery(TSParser *self, StackVersion version, const SubtreeArray *children, bool normal_reduction);
@@ -1876,6 +1869,10 @@ static bool ts_parser__make_reduction_room(TSParser *self, StackVersion count, S
   return true;
 }
 
+static bool ts_parser__is_within_version_limit(const TSParser *self, StackVersion version, uint64_t limit) {
+  return version <= limit || version <= limit + wb_ts_stack_halted_version_count(self->stack);
+}
+
 typedef struct {
   StackVersion version;
   bool accepted;
@@ -1896,9 +1893,8 @@ static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion ver
   );
   ts_parser__log_version_limit(self, "reduce_paths", version, reduction_status.was_truncated);
   uint32_t removed_version_count = 0;
-  uint64_t version_limit = (uint64_t)MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW + wb_ts_stack_halted_version_count(self->stack);
   // The caller replaces the original version with a single-action reduction result.
-  if (context == ReductionSingleAction) version_limit++;
+  uint64_t version_limit = (uint64_t)MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW + (context == ReductionSingleAction);
   for (uint32_t i = 0; i < pop.size; i++) {
     StackSlice slice = *array_get(&pop, i);
     StackVersion slice_version = slice.version - removed_version_count;
@@ -1910,17 +1906,14 @@ static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion ver
       ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, action.dynamic_precedence);
     ts_parser__push_reduced_node(self, slice_version, action.symbol, parent, action.is_extra, context != ReductionWithoutLookahead);
 
-    if (ts_parser__merge_into_earlier_version(self, slice_version, version)) {
+    if (wb_ts_stack_merge_into_earlier_version(self->stack, slice_version, version)) {
       removed_version_count++;
       continue;
     }
-    if (slice_version <= version_limit || wb_ts_stack_is_first_viable_version_in_state(
+    if (ts_parser__is_within_version_limit(self, slice_version, version_limit) || wb_ts_stack_is_first_viable_version_in_state(
       self->stack, slice_version, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, NULL
     )) continue;
-    if (ts_parser__make_reduction_room(self, initial_version_count, version)) {
-      version_limit++;
-      continue;
-    }
+    if (ts_parser__make_reduction_room(self, initial_version_count, version)) continue;
     ts_parser__log_version_limit(self, "reduce", slice_version, true);
     wb_ts_stack_remove_version(self->stack, slice_version);
     removed_version_count++;
@@ -3565,7 +3558,7 @@ static unsigned ts_parser__condense_stack(TSParser *self) {
     // versions compared first, since merging changes their node counts. After
     // this, no pair compared below can be merged.
     self->tree_pool.work += i;
-    if (ts_parser__merge_into_earlier_version(self, i, STACK_VERSION_NONE)) {
+    if (wb_ts_stack_merge_into_earlier_version(self->stack, i, STACK_VERSION_NONE)) {
       made_changes = true;
       i--;
       continue;
@@ -4185,7 +4178,7 @@ TSTree *wb_ts_parser_parse(
         if (wb_ts_stack_is_halted(self->stack, version)) {
           wb_ts_stack_remove_version(self->stack, version--);
         } else if (wb_ts_stack_is_active(self->stack, version) &&
-                   ts_parser__merge_into_earlier_version(self, version, STACK_VERSION_NONE)) {
+                   wb_ts_stack_merge_into_earlier_version(self->stack, version, STACK_VERSION_NONE)) {
           version--;
         }
       }
