@@ -153,9 +153,10 @@ fn compile_wasm(args: &BuildWasm) -> Result<()> {
             "--minify",
             "0",
             &profile_flag,
-            // The runtime is at the size of a build without the profile when only the call sites
-            // that make up 80% of the profile are inlined. The linker optimizes again and does not
-            // inherit the options of the compiler.
+            // Clang optimizes the code that makes up the cutoff's share of all profile counts for
+            // speed. Both values were chosen by measurement: together they keep the runtime at the
+            // size of a build without the profile. The linker optimizes again and does not inherit
+            // the options of the compiler.
             "-mllvm",
             "-profile-summary-cutoff-hot=800000",
             "-mllvm",

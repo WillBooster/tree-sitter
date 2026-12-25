@@ -6,7 +6,8 @@ use std::{
 
 const ENABLE: &str = "TREE_SITTER_NATIVE_PGO";
 const PROFDATA: &str = "LLVM_PROFDATA";
-// Inlining only the call sites that make up most of the profile keeps the runtime close to the size of `-O2`.
+// Clang optimizes the code that makes up the cutoff's share of all profile counts for speed. Both values were chosen by
+// measurement: together they keep the runtime smaller than the standard release build.
 const INLINING: [&str; 2] = ["-profile-summary-cutoff-hot=850000", "-inline-threshold=0"];
 
 pub fn compile(config: &mut cc::Build, source: &Path, out_dir: &Path) -> bool {
