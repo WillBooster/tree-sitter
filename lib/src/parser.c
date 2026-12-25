@@ -104,8 +104,9 @@ static const unsigned MAX_COST_DIFFERENCE = 18 * ERROR_COST_PER_SKIPPED_TREE;
 // version has pushed this many more nodes counts as confirmed; on the C and C++ example corpora, smaller bounds leave
 // more C files with additional ERROR nodes.
 static const unsigned MAX_PROVISIONAL_RECOVERY_NODE_COUNT = 300;
-// The example corpora of the WillBooster grammars and files broken on purpose need at most 11 units of work per byte.
-static const unsigned WORK_BUDGET_PER_BYTE = 32;
+// The example corpora of the WillBooster grammars and files broken on purpose need at most 11 units of work per
+// byte of UTF-8.
+static const unsigned WORK_BUDGET_PER_CODE_UNIT = 32;
 static const unsigned INITIAL_WORK_BUDGET = 20000;
 // Extending the budget at every token would take 0.6 % more instructions.
 static const unsigned WORK_BUDGET_STEP = 128;
@@ -527,7 +528,7 @@ static bool ts_parser__should_prune_recovery(
 
   unsigned cost = current_cost +
     skipped_trees * ERROR_COST_PER_SKIPPED_TREE +
-    skipped_bytes * ERROR_COST_PER_SKIPPED_CHAR +
+    (skipped_bytes >> self->tree_pool.code_unit_shift) * ERROR_COST_PER_SKIPPED_CODE_UNIT +
     skipped_rows * ERROR_COST_PER_SKIPPED_LINE;
   return ts_parser__better_version_exists(self, version, version_count, cost);
 }
@@ -4092,6 +4093,7 @@ TSTree *wb_ts_parser_parse(
     LOG("resume_parsing");
     if (self->canceled_balancing) goto balance;
   } else {
+    self->tree_pool.code_unit_shift = ts_lexer_code_unit_shift(&self->lexer);
     self->tree_pool.work = 0;
     self->tree_pool.work_budget = INITIAL_WORK_BUDGET;
     self->budgeted_position = 0;
@@ -4164,7 +4166,8 @@ TSTree *wb_ts_parser_parse(
         LOG_STACK();
 
         position = wb_ts_stack_position(self->stack, version).bytes;
-        if (position > self->budgeted_position + WORK_BUDGET_STEP) ts_parser__extend_work_budget(self, position);
+        uint32_t budget_step = WORK_BUDGET_STEP << self->tree_pool.code_unit_shift;
+        if (position > self->budgeted_position + budget_step) ts_parser__extend_work_budget(self, position);
         if (position > last_position || (version > 0 && position == last_position)) {
           last_position = position;
           // A lone active version with confirmed recovery has nothing to merge or compare.
@@ -4237,7 +4240,10 @@ static void ts_parser__extend_work_budget(TSParser *self, uint32_t position) {
     TSRange range = self->lexer.included_ranges[self->budgeted_range_index];
     uint32_t start = range.start_byte > self->budgeted_position ? range.start_byte : self->budgeted_position;
     uint32_t end = range.end_byte < position ? range.end_byte : position;
-    if (end > start) self->tree_pool.work_budget += (uint64_t)WORK_BUDGET_PER_BYTE * (end - start);
+    if (end > start) {
+      uint32_t code_units = (end - start) >> self->tree_pool.code_unit_shift;
+      self->tree_pool.work_budget += (uint64_t)WORK_BUDGET_PER_CODE_UNIT * code_units;
+    }
     if (range.end_byte > position) break;
   }
   self->budgeted_position = position;
