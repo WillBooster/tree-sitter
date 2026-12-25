@@ -1549,9 +1549,13 @@ fn test_warning_about_unshared_tails() {
             .collect::<Vec<_>>()
     };
     assert_eq!(warnings("shared_rule_tails"), [""; 0]);
-    let warnings = warnings("shared_rule_tails_with_ambiguous_fields");
-    assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].contains("Add a conflict for these rules: `declaration`"));
+    assert_eq!(
+        warnings("shared_rule_tails_with_ambiguous_fields"),
+        [
+            "the parser is larger than usual, because its rules cannot share their ends. \
+            they can with a conflict for these rules: `declaration`"
+        ]
+    );
 }
 
 #[test]

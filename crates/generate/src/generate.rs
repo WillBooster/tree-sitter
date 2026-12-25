@@ -275,8 +275,11 @@ pub enum Diagnostic {
     SupertypeInlined {
         name: String,
     },
-    /// The parser was generated without shared parse states because of the contained error.
-    UnsharedTails(String),
+    /// The parser was generated without shared parse states, because sharing them causes an undeclared
+    /// conflict between the rules.
+    UnsharedTails {
+        rules: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -310,11 +313,18 @@ impl std::fmt::Display for Diagnostic {
                     name.as_deref().unwrap_or("<ANONYMOUS>")
                 )?;
             }
-            Self::UnsharedTails(error) => {
+            Self::UnsharedTails { rules } => {
                 write!(
                     f,
-                    "the parser is larger than usual, because sharing the ends of rules fails. {error}"
+                    "the parser is larger than usual, because its rules cannot share their ends."
                 )?;
+                if !rules.is_empty() {
+                    write!(
+                        f,
+                        " they can with a conflict for these rules: `{}`",
+                        rules.join("`, `")
+                    )?;
+                }
             }
             Self::UnsupportedRegexFlag { flag, pattern } => {
                 write!(f, "unsupported regex flag `{flag}` in pattern `{pattern}`")?;
@@ -596,7 +606,9 @@ fn with_shared_tails<T>(
     );
     if let Err(GenerateError::BuildTables(error)) = &result {
         let unshared = generate(input_grammar, TailSharing::Disabled, diagnostics)?;
-        diagnostics.push(Diagnostic::UnsharedTails(error.to_string()));
+        // The rest of the error shows productions that the grammar does not contain.
+        let rules = error.undeclared_conflict().to_vec();
+        diagnostics.push(Diagnostic::UnsharedTails { rules });
         return Ok(unshared);
     }
     diagnostics.append(&mut shared_diagnostics);
