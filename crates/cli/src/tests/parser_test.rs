@@ -4043,10 +4043,8 @@ fn test_utf16_decode_does_not_read_oob() {
     //
     // The callback returns only buf[0..1] (one code unit = 2 bytes).
     //
-    // When functioning correctly, this test passes a length of 2 bytes, which is
-    // interpreted as 2/2 = 1 code unit, and thus doesn't over-read into the "poison"
-    // fake trail surrogate. If an over-read does occur, the scanner sees a
-    // supplementary token.
+    // If the decoder reads the "poison" fake trail surrogate past these 2 bytes, the
+    // scanner sees a supplementary token.
     let mut parser = Parser::new();
     let language = get_test_fixture_language("utf16_surrogate_oob");
     parser.set_language(&language).unwrap();
