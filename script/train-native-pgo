@@ -77,7 +77,9 @@ def train(rows, clang, profdata, output, directory):
         samples.mkdir()
         profile = directory / f"grammar-{index}.profraw"
         run(
-            [trainer, grammar, f'tree_sitter_{row["language"]}', *write_samples(inputs, samples)],
+            [trainer, grammar, f'tree_sitter_{row["language"]}'],
+            input="".join(f"{sample}\n" for sample in write_samples(inputs, samples)),
+            text=True,
             env={**os.environ, "LLVM_PROFILE_FILE": str(profile)},
         )
         profiles.append(profile)

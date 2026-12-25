@@ -78,7 +78,7 @@ lib.c:length_add
 # Num Counters:
 1
 # Counter Values:
-146292244
+156908496
 
 lib.c:length_backtrack
 # Func Hash:
@@ -1136,7 +1136,7 @@ lib.c:point__new
 # Num Counters:
 1
 # Counter Values:
-162931665
+173547917
 
 lib.c:point_add
 # Func Hash:
@@ -1144,8 +1144,8 @@ lib.c:point_add
 # Num Counters:
 2
 # Counter Values:
-146292244
-25745323
+156908496
+27387455
 
 lib.c:point_eq
 # Func Hash:
@@ -1225,10 +1225,10 @@ lib.c:scanner_state_aa_skew
 # Num Counters:
 4
 # Counter Values:
-248466
-112038
-122678
-112038
+248508
+112039
+122667
+112039
 
 lib.c:scanner_state_aa_split
 # Func Hash:
@@ -1236,11 +1236,11 @@ lib.c:scanner_state_aa_split
 # Num Counters:
 5
 # Counter Values:
-248466
-248466
-43001
-49658
-43001
+248508
+248508
+43022
+49667
+43022
 
 lib.c:scanner_state_bucket_find
 # Func Hash:
@@ -1249,9 +1249,9 @@ lib.c:scanner_state_bucket_find
 4
 # Counter Values:
 1413112
-1481263
+1481410
 953125
-180336
+180214
 
 lib.c:scanner_state_bucket_insert
 # Func Hash:
@@ -1260,11 +1260,11 @@ lib.c:scanner_state_bucket_insert
 6
 # Counter Values:
 639744
-431259
-248466
-131548
-248466
-131548
+431222
+248508
+131597
+248508
+131597
 
 lib.c:scanner_state_compare_key
 # Func Hash:
@@ -1272,9 +1272,9 @@ lib.c:scanner_state_compare_key
 # Num Counters:
 5
 # Counter Values:
-1729729
-776582
-297254
+1729918
+776771
+297125
 22
 0
 
@@ -2105,9 +2105,9 @@ lib.c:stack_node__pair_slot
 6
 # Counter Values:
 2808
-2829
+2818
 2808
-33
+22
 12
 12
 
@@ -2625,8 +2625,8 @@ lib.c:ts_language_alias_sequence
 # Num Counters:
 2
 # Counter Values:
-53950949
-2995333
+58637551
+3279463
 
 lib.c:ts_language_alias_sequence_offset
 # Func Hash:
@@ -2634,8 +2634,8 @@ lib.c:ts_language_alias_sequence_offset
 # Num Counters:
 2
 # Counter Values:
-88812922
-88812922
+93499524
+93499524
 
 lib.c:ts_language_block_lookup
 # Func Hash:
@@ -5212,7 +5212,7 @@ lib.c:ts_node__alias
 # Num Counters:
 1
 # Counter Values:
-10825253
+14571291
 
 lib.c:ts_node__child
 # Func Hash:
@@ -5220,12 +5220,12 @@ lib.c:ts_node__child
 # Num Counters:
 6
 # Counter Values:
-6143179
-13146836
-22358027
-11609630
-6143179
-7003657
+8402369
+17833438
+30009454
+15527055
+8402369
+9431069
 
 lib.c:ts_node__child_with_descendant_checked
 # Func Hash:
@@ -5437,10 +5437,10 @@ lib.c:ts_node__is_relevant
 # Num Counters:
 7
 # Counter Values:
-22358027
-22358027
-10825253
-10748397
+30009454
+30009454
+14571291
+14482399
 0
 0
 0
@@ -5513,12 +5513,12 @@ lib.c:ts_node__relevant_child_count
 # Num Counters:
 6
 # Counter Values:
-10748397
+14482399
 0
 0
 0
-10158067
-10158067
+13706609
+13706609
 
 lib.c:ts_node__starts_at
 # Func Hash:
@@ -5534,7 +5534,7 @@ lib.c:ts_node__subtree
 # Num Counters:
 1
 # Counter Values:
-52986594
+71468044
 
 lib.c:ts_node_child_iterator_done
 # Func Hash:
@@ -5542,7 +5542,7 @@ lib.c:ts_node_child_iterator_done
 # Num Counters:
 1
 # Counter Values:
-22572707
+30224134
 
 lib.c:ts_node_child_iterator_next
 # Func Hash:
@@ -5550,14 +5550,14 @@ lib.c:ts_node_child_iterator_next
 # Num Counters:
 8
 # Counter Values:
-22572707
+30224134
 0
-22572707
-22572707
+30224134
+30224134
 0
-21165818
-1252166
-9257202
+28618555
+1824796
+12222027
 
 lib.c:ts_node_iterate_children
 # Func Hash:
@@ -5565,7 +5565,7 @@ lib.c:ts_node_iterate_children
 # Num Counters:
 2
 # Counter Values:
-13315505
+18002107
 0
 
 lib.c:ts_packed_parse_action_is_reduce
@@ -6394,11 +6394,11 @@ lib.c:ts_parser__dry_run_state
 # Counter Values:
 283708
 0
-142114
+142054
 141704
 141704
 141704
-141942
+141914
 141704
 
 lib.c:ts_parser__empty_token_at_end
@@ -8414,8 +8414,8 @@ lib.c:ts_subtree_child_count
 # Num Counters:
 2
 # Counter Values:
-235090597
-25754982
+250607222
+27451407
 
 lib.c:ts_subtree_clone
 # Func Hash:
@@ -8463,8 +8463,8 @@ lib.c:ts_subtree_extra
 # Num Counters:
 2
 # Counter Values:
-266196461
-94518060
+273847888
+97497633
 
 lib.c:ts_subtree_from_mut
 # Func Hash:
@@ -8528,7 +8528,7 @@ lib.c:ts_subtree_heap_flag
 # Num Counters:
 1
 # Counter Values:
-593559521
+607589831
 
 lib.c:ts_subtree_heap_ref_count
 # Func Hash:
@@ -8576,7 +8576,7 @@ lib.c:ts_subtree_inline_raw
 # Num Counters:
 1
 # Counter Values:
-320888681
+330990340
 
 lib.c:ts_subtree_is_eof
 # Func Hash:
@@ -8600,7 +8600,7 @@ lib.c:ts_subtree_is_inline
 # Num Counters:
 1
 # Counter Values:
-1375687658
+1424771064
 
 lib.c:ts_subtree_is_repetition
 # Func Hash:
@@ -8653,9 +8653,9 @@ lib.c:ts_subtree_padding
 # Num Counters:
 3
 # Counter Values:
-75104589
-31605717
-4257485
+78065662
+32768657
+4415538
 
 lib.c:ts_subtree_pool_exceeds_work_budget
 # Func Hash:
@@ -8684,10 +8684,10 @@ lib.c:ts_subtree_production_id
 # Num Counters:
 4
 # Counter Values:
-106768357
-106673652
-106754272
-106673652
+111454959
+111355054
+111440874
+111355054
 
 lib.c:ts_subtree_repeat_depth
 # Func Hash:
@@ -8729,8 +8729,8 @@ lib.c:ts_subtree_size
 # Num Counters:
 2
 # Counter Values:
-109745686
-44125889
+117397113
+47105462
 
 lib.c:ts_subtree_stack_link_count
 # Func Hash:
@@ -8797,8 +8797,8 @@ lib.c:ts_subtree_visible
 # Num Counters:
 2
 # Counter Values:
-133556491
-39256076
+141207918
+42235649
 
 lib.c:ts_subtree_visible_child_count
 # Func Hash:
@@ -9691,7 +9691,7 @@ wb_ts_node_child
 # Num Counters:
 1
 # Counter Values:
-6143179
+8402369
 
 wb_ts_node_child_by_field_id
 # Func Hash:
@@ -9751,8 +9751,8 @@ wb_ts_node_child_count
 # Num Counters:
 2
 # Counter Values:
-6146931
-2242839
+8556350
+3091948
 
 wb_ts_node_child_with_descendant
 # Func Hash:
@@ -9979,7 +9979,7 @@ wb_ts_node_new
 # Num Counters:
 1
 # Counter Values:
-31300584
+38948259
 
 wb_ts_node_next_named_sibling
 # Func Hash:
@@ -10033,7 +10033,7 @@ wb_ts_node_start_byte
 # Num Counters:
 1
 # Counter Values:
-13453531
+18140133
 
 wb_ts_node_start_point
 # Func Hash:
@@ -10041,7 +10041,7 @@ wb_ts_node_start_point
 # Num Counters:
 1
 # Counter Values:
-13372536
+18059138
 
 wb_ts_node_string
 # Func Hash:
@@ -11883,7 +11883,7 @@ wb_ts_tree_root_node
 # Num Counters:
 1
 # Counter Values:
-7504
+3752
 
 wb_ts_wasm_language_release
 # Func Hash:
