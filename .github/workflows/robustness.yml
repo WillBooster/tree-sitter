@@ -13,32 +13,38 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 jobs:
+  # Each sanitizer needs a job of its own: the tests reuse grammars compiled by an earlier run, which would lack the
+  # instrumentation of a later one.
   sanitize:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: undefined
+            library: ubsan
+          - sanitizer: address
+            library: asan
+            rustflags: --cfg sanitizing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: sudo apt-get update -y && sudo apt-get install -y libubsan1
       - run: rustup toolchain install
-      - run: cargo build --release --locked
       - uses: ./.github/actions/cache
         id: cache
-      - run: cargo xtask fetch-fixtures
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo xtask fetch-fixtures
       - if: steps.cache.outputs.cache-hit != 'true'
         run: cargo xtask generate-fixtures
-      - name: Run the tests with the undefined behavior sanitizer
-        run: cargo test --locked -- --test-threads 1
-        env:
-          CFLAGS: -fsanitize=undefined
-          RUSTFLAGS: -lubsan
-      - name: Run the tests with the address sanitizer
-        run: cargo test --locked -- --test-threads 1
+      - name: Run the tests with the sanitizer
+        run: cargo test --locked
         env:
           ASAN_OPTIONS: verify_asan_link_order=0
-          CFLAGS: -fsanitize=address
-          RUSTFLAGS: -lasan --cfg sanitizing
+          CFLAGS: -fsanitize=${{ matrix.sanitizer }} -fno-sanitize-recover=all
+          RUSTFLAGS: -l${{ matrix.library }} ${{ matrix.rustflags }}
   # lib/binding_rust/bindings.rs is generated from lib/include/tree_sitter/api.h and must match it.
   bindgen:
     runs-on: ubuntu-latest
