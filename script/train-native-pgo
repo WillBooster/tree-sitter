@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -93,17 +92,22 @@ def write_samples(inputs, directory):
     samples = []
     for index, path in enumerate(inputs):
         text = path.read_text(encoding="utf-8", errors="replace")
-        for kind, source in (("valid", text), ("damaged", damage(text))):
+        for variant, source in enumerate(dict.fromkeys((text, damage(text)))):
             for encoding, extension in (("utf-8", "utf8"), ("utf-16-le", "utf16le")):
-                sample = directory / f"{index}-{kind}.{extension}"
+                sample = directory / f"{index}-{variant}.{extension}"
                 sample.write_bytes(source.encode(encoding))
                 samples.append(sample)
     return samples
 
 
 def damage(text):
-    """Blank a few characters every 2,000, so that error recovery is trained without dominating the profile."""
-    return re.sub(r"(?s)(.{1992})[^\n]{1,8}", r"\1 ", text)
+    """Overwrite a few characters every 2,000, so that error recovery is trained without dominating the profile."""
+    characters = list(text)
+    for start in range(min(1000, len(text) // 2), len(text), 2000):
+        gap = characters[start : start + 8]
+        # Text without a few characters is often still valid, but an unmatched parenthesis rarely is.
+        characters[start : start + 8] = [")", *("\n" if character == "\n" else " " for character in gap[1:])]
+    return "".join(characters)
 
 
 def run(args, **kwargs):
