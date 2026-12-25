@@ -137,7 +137,8 @@ struct SmallParseRow {
 
 /// The encoded rows, and the map entry of each state for them.
 struct SmallRows {
-    tables: SmallTables,
+    rows: Vec<SmallParseRow>,
+    next_index: usize,
     terminal_map: Vec<usize>,
     goto_by_state: Vec<usize>,
 }
@@ -1526,7 +1527,8 @@ impl Generator {
             })
             .collect::<Vec<_>>();
         let SmallRows {
-            tables,
+            rows,
+            next_index,
             terminal_map,
             goto_by_state,
         } = self.smallest_rows(&groups, next_index)?;
@@ -1534,7 +1536,7 @@ impl Generator {
         if let Some(values) = self.block_table(
             parse_table_entries,
             next_parse_action_list_index,
-            tables.next_index + 2 * terminal_map.len(),
+            next_index + 2 * terminal_map.len(),
         ) {
             self.uses_block_table = true;
             add_line!(self, "static const uint16_t ts_small_parse_table[] = {{");
@@ -1554,7 +1556,7 @@ impl Generator {
             dir_words,
             goto_map_index,
             goto_map_words,
-            tables.rows,
+            rows,
         );
         self.emit_small_parse_table_map(&terminal_map);
         Ok(())
@@ -1607,11 +1609,12 @@ impl Generator {
         next_index: usize,
     ) -> RenderResult<SmallRows> {
         let hot = self.hot_parse_states();
-        let rows = self.encode_small_rows(groups, hot.as_deref(), None, next_index)?;
-        let is_base =
-            [0, 1].map(|half| self.choose_bases(groups, hot.as_deref(), half, &rows.tables));
-        let based = self.encode_small_rows(groups, hot.as_deref(), Some(&is_base), next_index)?;
-        Ok(if based.tables.next_index < rows.tables.next_index {
+        let hot = hot.as_deref();
+        let (rows, dictionaries) = self.encode_small_rows(groups, hot, None, next_index)?;
+        let is_base = [0, 1].map(|half| self.choose_bases(groups, hot, half, &dictionaries));
+        drop(dictionaries);
+        let (based, _) = self.encode_small_rows(groups, hot, Some(&is_base), next_index)?;
+        Ok(if based.next_index < rows.next_index {
             based
         } else {
             rows
@@ -1623,14 +1626,14 @@ impl Generator {
     }
 
     /// Encodes the terminal rows, then the goto rows. A row can only be based on an earlier one, so hot rows and chosen
-    /// bases come first.
+    /// bases come first. The returned tables only have the dictionaries that `plain_row_words` needs.
     fn encode_small_rows(
         &self,
         groups: &[[SmallStateGroups; 2]],
         hot: Option<&[bool]>,
         is_base: Option<&[Vec<bool>; 2]>,
         next_index: usize,
-    ) -> RenderResult<SmallRows> {
+    ) -> RenderResult<(SmallRows, SmallTables)> {
         let state_count = groups.len();
         let mut tables = SmallTables {
             next_index,
@@ -1658,11 +1661,25 @@ impl Generator {
         }
         let [mut terminal_map, goto_by_state] = map;
         terminal_map.drain(..self.large_state_count);
-        Ok(SmallRows {
-            tables,
+        let SmallTables {
+            next_index,
+            rows,
+            symbol_sets,
+            bitmap_headers,
+            ..
+        } = tables;
+        let rows = SmallRows {
+            rows,
+            next_index,
             terminal_map,
             goto_by_state,
-        })
+        };
+        let dictionaries = SmallTables {
+            symbol_sets,
+            bitmap_headers,
+            ..SmallTables::default()
+        };
+        Ok((rows, dictionaries))
     }
 
     fn hot_parse_states(&self) -> Option<Vec<bool>> {
