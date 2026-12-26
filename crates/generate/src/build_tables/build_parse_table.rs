@@ -1553,7 +1553,15 @@ impl<'a> ParseTableBuilder<'a> {
         for item in conflicting_items {
             if item.is_done() {
                 reduce_items.push(item);
-            } else {
+            } else if !has_named_alternatives
+                || item
+                    .production(self.syntax_grammar)
+                    .steps
+                    .iter()
+                    .any(|step| {
+                        step.symbol().index != variable_index || !step.symbol().is_non_terminal()
+                    })
+            {
                 shift_items.push(item);
             }
         }
