@@ -13,5 +13,5 @@ Repetition rules used in this conflict:
 
 Possible resolutions:
 
-  1:  Specify precedences or associativities in the repeated alternatives
+  1:  Specify precedences in the repeated alternatives
   2:  Add a conflict for these rules: `source`

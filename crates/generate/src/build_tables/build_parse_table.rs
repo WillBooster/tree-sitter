@@ -604,10 +604,7 @@ impl std::fmt::Display for Resolution {
                 "",
             ),
             Self::RepeatedAlternatives => {
-                return write!(
-                    f,
-                    "Specify precedences or associativities in the repeated alternatives"
-                );
+                return write!(f, "Specify precedences in the repeated alternatives");
             }
             Self::AddConflict { symbols } if symbols.is_empty() => {
                 return write!(f, "Add an empty set `[]` to `conflicts`");
