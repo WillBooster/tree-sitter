@@ -2211,6 +2211,27 @@ fn test_hidden_node_fields_respect_inner_shadowing() {
             outer,
             "{case}"
         );
+        cursor.reset(root);
+        assert!(cursor.goto_last_child());
+        let last_field = match case {
+            "shadow" => "inner",
+            "shadowed_tail" => "other",
+            _ => "outer",
+        };
+        assert_eq!(cursor.field_name(), Some(last_field), "{case}");
+        if source.len() == 2 {
+            assert!(cursor.goto_previous_sibling());
+            assert_eq!(cursor.field_name(), root.field_name_for_child(0));
+            assert!(cursor.goto_next_sibling());
+            assert_eq!(cursor.field_name(), Some(last_field));
+        }
+        cursor.reset(root);
+        let last = source.len() - 1;
+        assert_eq!(cursor.goto_first_child_for_byte(last), Some(last));
+        assert_eq!(cursor.field_name(), Some(last_field));
+        cursor.reset(root);
+        cursor.goto_descendant(last + 1);
+        assert_eq!(cursor.field_name(), Some(last_field));
     }
 }
 
