@@ -4949,18 +4949,18 @@ fn test_repeated_skips_to_the_same_token_are_linear() {
     let (name, code) = generate_parser(&grammar.to_string()).unwrap();
     let language = get_test_language(&name, &code, None);
     let count_lexer_calls = |count: usize| {
-        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
         let logged_calls = calls.clone();
         parser.set_logger(Some(Box::new(move |_, message| {
             if message.starts_with("lex_internal") {
-                logged_calls.set(logged_calls.get() + 1);
+                logged_calls.fetch_add(1, Ordering::Relaxed);
             }
         })));
         let tree = parser.parse("1 ".repeat(count)).unwrap();
         assert!(tree.root_node().has_error());
-        calls.get()
+        calls.load(Ordering::Relaxed)
     };
     let small = count_lexer_calls(100);
     let large = count_lexer_calls(400);
