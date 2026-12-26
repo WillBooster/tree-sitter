@@ -1598,7 +1598,7 @@ impl Generator {
     }
 
     /// Encodes the terminal rows (half 0) or the goto rows (half 1) in the order of the states, then again with chosen
-    /// bases, and returns the smaller result.
+    /// bases, and returns the smallest result.
     fn smallest_rows(
         &self,
         groups: &[[SmallStateGroups; 2]],
@@ -1608,16 +1608,17 @@ impl Generator {
         let hot = self.hot_parse_states();
         let hot = hot.as_deref();
         let any_role = vec![RowRole::Any; groups.len()];
-        let (rows, dictionaries) =
+        let (mut smallest, dictionaries) =
             self.encode_small_rows(groups, half, hot, &any_role, next_index)?;
-        let roles = self.choose_bases(groups, hot, half, &dictionaries);
+        let choices = self.choose_bases(groups, hot, half, &dictionaries);
         drop(dictionaries);
-        let (based, _) = self.encode_small_rows(groups, half, hot, &roles, next_index)?;
-        Ok(if based.next_index < rows.next_index {
-            based
-        } else {
-            rows
-        })
+        for roles in choices {
+            let (based, _) = self.encode_small_rows(groups, half, hot, &roles, next_index)?;
+            if based.next_index < smallest.next_index {
+                smallest = based;
+            }
+        }
+        Ok(smallest)
     }
 
     fn is_cold(&self, hot: Option<&[bool]>, state_id: usize) -> bool {
