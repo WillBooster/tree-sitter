@@ -4051,6 +4051,7 @@ void wb_ts_parser_reset(TSParser *self) {
     wb_ts_wasm_store_reset(self->wasm_store);
   }
 
+  wb_ts_lexer_clear_dead_ends(&self->lexer);
   wb_ts_lexer_reset(&self->lexer, length_zero());
   wb_ts_stack_clear(self->stack);
   ts_parser__clear_cached_token(self);
