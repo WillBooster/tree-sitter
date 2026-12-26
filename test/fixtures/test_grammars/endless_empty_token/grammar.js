@@ -3,7 +3,7 @@ export default grammar({
   externals: $ => [$._indent],
   rules: {
     document: $ => repeat(choice($.word, $.block)),
-    block: $ => seq('do', $._indent, $.word),
+    block: $ => seq('do', repeat1(seq($._indent, $.word)), 'end'),
     word: _ => /[a-c]+/,
   },
 });

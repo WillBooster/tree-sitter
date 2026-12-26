@@ -1,18 +1,6 @@
-==============================================
-Blocks with an empty external token
-==============================================
-
-a do b
-
----
-
-(document
-  (word)
-  (block (word)))
-
-==============================================
-Text where the scanner never stops returning it
-==============================================
+==================================
+Text that no token can start with
+==================================
 
 # # #
 
@@ -20,3 +8,18 @@ Text where the scanner never stops returning it
 
 (document
   (ERROR (UNEXPECTED '#')))
+
+==================================
+Blocks with missing words
+==================================
+
+do #
+
+---
+
+(document
+  (ERROR
+    (ERROR (UNEXPECTED '#'))
+    (MISSING word)
+    (MISSING word)
+    (MISSING word)))
