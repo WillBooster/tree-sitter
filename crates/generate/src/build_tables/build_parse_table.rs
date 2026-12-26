@@ -1758,14 +1758,17 @@ impl<'a> ParseTableBuilder<'a> {
     }
 
     fn is_rest_repeatable(grammar: &SyntaxGrammar, item: &ParseItem) -> bool {
-        let rest = &item.production(grammar).steps[item.step_index as usize..];
+        let longer = item.production(grammar);
+        let rest = &longer.steps[item.step_index as usize..];
         grammar
             .variable_prod_ids(item.variable_index as usize)
-            .any(|id| {
-                let alternative = grammar.production(id).steps;
-                rest.iter()
-                    .map(|step| step.symbol())
-                    .eq(alternative.iter().map(|step| step.symbol()))
+            .map(|id| grammar.production(id))
+            .any(|alternative| {
+                (longer.requires_eof_lookahead || !alternative.requires_eof_lookahead)
+                    && rest
+                        .iter()
+                        .map(|step| step.symbol())
+                        .eq(alternative.steps.iter().map(|step| step.symbol()))
             })
     }
 
