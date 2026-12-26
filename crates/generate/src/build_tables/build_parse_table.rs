@@ -606,7 +606,7 @@ impl std::fmt::Display for Resolution {
             Self::RepeatedAlternatives => {
                 return write!(
                     f,
-                    "Write the interpretations as separate repeated alternatives with different precedences"
+                    "Write the interpretations as separate repeated alternatives with different precedences, or specify an associativity if they are the same production"
                 );
             }
             Self::AddConflict { symbols } if symbols.is_empty() => {
