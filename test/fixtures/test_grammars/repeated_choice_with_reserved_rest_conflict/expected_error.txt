@@ -13,5 +13,7 @@ Repetition rules used in this conflict:
 
 Possible resolutions:
 
-  1:  Specify a left or right associativity in `source_repeat1`
-  2:  Add a conflict for these rules: `source`
+  1:  Specify a higher precedence in `'static' id` than in the other rules.
+  2:  Specify a higher precedence in `'static'` than in the other rules.
+  3:  Specify a left or right associativity in `'static'`
+  4:  Add a conflict for these rules: `source`

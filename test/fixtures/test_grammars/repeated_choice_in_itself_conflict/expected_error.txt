@@ -13,7 +13,7 @@ Repetition rules used in this conflict:
 
 Possible resolutions:
 
-  1:  Specify a higher precedence in `source_repeat1` than in the other rules.
-  2:  Specify a higher precedence in `source_repeat1` than in the other rules.
-  3:  Specify a left or right associativity in `source_repeat1`
+  1:  Specify a higher precedence in `'if' id ';'` than in the other rules.
+  2:  Specify a higher precedence in `id` than in the other rules.
+  3:  Specify a left or right associativity in `id`
   4:  Add a conflict for these rules: `source`, `block`

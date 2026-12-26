@@ -1518,6 +1518,25 @@ impl<'a> ParseTableBuilder<'a> {
             .collect::<Vec<_>>();
         conflict_error.possible_interpretations = interpretations;
 
+        // The generated rule of a repetition has no declaration to edit, so name its alternatives.
+        let variable_index = conflicting_items.iter().next().unwrap().variable_index;
+        let is_in_repeat = self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
+            && conflicting_items
+                .iter()
+                .all(|item| item.variable_index == variable_index);
+        let item_name = |item: &ParseItem| {
+            if is_in_repeat {
+                item.production(self.syntax_grammar)
+                    .steps
+                    .iter()
+                    .map(|step| self.symbol_name(step.symbol()))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                self.symbol_name(Symbol::non_terminal(item.variable_index as usize))
+            }
+        };
+
         let mut shift_items = Vec::new();
         let mut reduce_items = Vec::new();
         for item in conflicting_items {
@@ -1531,20 +1550,12 @@ impl<'a> ParseTableBuilder<'a> {
         reduce_items.sort_unstable();
 
         let get_rule_names = |items: &[&ParseItem]| -> Vec<String> {
-            let mut last_rule_id = None;
-            let mut result = Vec::with_capacity(items.len());
-            for item in items {
-                if last_rule_id == Some(item.variable_index) {
-                    continue;
-                }
-                last_rule_id = Some(item.variable_index);
-                result.push(self.symbol_name(Symbol::non_terminal(item.variable_index as usize)));
-            }
-
-            result
+            let mut names = items.iter().map(|item| item_name(item)).collect::<Vec<_>>();
+            names.dedup();
+            names
         };
 
-        if actual_conflict.len() > 1 {
+        if is_in_repeat || actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
                 let names = get_rule_names(&shift_items);
                 conflict_error
@@ -1553,11 +1564,10 @@ impl<'a> ParseTableBuilder<'a> {
             }
 
             for item in &reduce_items {
-                let name = self.symbol_name(Symbol::non_terminal(item.variable_index as usize));
                 conflict_error
                     .possible_resolutions
                     .push(Resolution::Precedence {
-                        symbols: vec![name],
+                        symbols: vec![item_name(item)],
                     });
             }
         }
