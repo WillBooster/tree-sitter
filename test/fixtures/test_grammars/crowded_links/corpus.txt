@@ -1,0 +1,9 @@
+===============================
+The ninth reading of an item has the highest precedence
+===============================
+
+xxxxxxxxx;
+
+---
+
+(program (item (group (x) (x) (x) (x) (x) (x) (x) (x)) (x)))
