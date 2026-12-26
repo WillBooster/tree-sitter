@@ -1401,7 +1401,8 @@ impl<'a> ParseTableBuilder<'a> {
                                 item.step_index == step_index
                                     && (item.is_done()
                                         || self.is_rest_repeatable(item, conflicting_lookahead))
-                            });
+                            })
+                            && !self.can_follow_repetition(repeat, conflicting_lookahead);
                     }
                 }
             }
@@ -1809,6 +1810,38 @@ impl<'a> ParseTableBuilder<'a> {
                         .map(content)
                         .eq(alternative.steps.iter().map(content))
             })
+    }
+
+    fn can_follow_repetition(&self, repeat: Symbol, lookahead: Symbol) -> bool {
+        let mut seen = FxHashSet::default();
+        let mut pending = vec![repeat];
+        while let Some(symbol) = pending.pop() {
+            if !seen.insert(symbol) {
+                continue;
+            }
+            for index in 0..self.syntax_grammar.variables.len() {
+                let variable = Symbol::non_terminal(index);
+                for id in self.syntax_grammar.variable_prod_ids(index) {
+                    let steps = self.syntax_grammar.production(id).steps;
+                    for (position, _) in steps
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, step)| step.symbol() == symbol)
+                    {
+                        match steps.get(position + 1).map(|next| next.symbol()) {
+                            None => pending.push(variable),
+                            Some(next) if variable == repeat && next == repeat => {}
+                            Some(next) => {
+                                if self.item_set_builder.first_set(next).contains(lookahead) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        false
     }
 
     fn compare_precedence(
