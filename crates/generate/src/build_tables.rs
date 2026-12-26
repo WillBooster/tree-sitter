@@ -918,7 +918,7 @@ fn report_state_info<'a>(
     if let Some(state_indices) = state_indices {
         let mut state_indices = state_indices.iter().copied().collect::<Vec<_>>();
         state_indices.sort_unstable_by_key(|i| (states[*i].core_id, *i));
-        let (syntax_grammar, str_pool) = &label_shared_tails(syntax_grammar, str_pool);
+        let (syntax_grammar, str_pool) = &number_repeated_names(syntax_grammar, str_pool);
 
         for state_index in state_indices {
             info!("state index: {state_index}");
@@ -961,8 +961,8 @@ fn report_state_info<'a>(
     }
 }
 
-/// Give the ends split from a rule, which have its name, names of their own.
-fn label_shared_tails(
+/// Number the names that several rules have, such as a rule and the ends split from it.
+fn number_repeated_names(
     syntax_grammar: &SyntaxGrammar,
     str_pool: &StrPool,
 ) -> (SyntaxGrammar, StrPool) {
@@ -971,7 +971,7 @@ fn label_shared_tails(
     let mut names = FxHashSet::default();
     for (index, variable) in grammar.variables.iter_mut().enumerate() {
         if !names.insert(variable.name) {
-            let label = format!("{} (end {index})", str_pool.resolve(variable.name));
+            let label = format!("{} #{index}", str_pool.resolve(variable.name));
             variable.name = pool.intern(&label);
         }
     }
