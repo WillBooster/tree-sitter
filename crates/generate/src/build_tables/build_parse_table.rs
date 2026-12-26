@@ -1543,10 +1543,11 @@ impl<'a> ParseTableBuilder<'a> {
             conflict_error
                 .possible_resolutions
                 .push(Resolution::RepeatedAlternativePrecedence);
+            // An associativity decides only if all reductions have one.
             if considered_associativity
                 && !reduce_items
                     .iter()
-                    .all(|item| Self::is_generated_concatenation(self.syntax_grammar, item))
+                    .any(|item| Self::is_generated_concatenation(self.syntax_grammar, item))
             {
                 conflict_error
                     .possible_resolutions

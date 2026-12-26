@@ -1,11 +1,13 @@
 Unresolved conflict for symbol sequence:
 
-  '<'  _list  _list  •  'x'  …
+  'a'  _list  _list  •  'a'  …
 
 Possible interpretations:
 
-  1:  '<'  (_list  _list  _list  •  'x')
-  2:  '<'  (_list  _list  _list)  •  'x'  …
+  1:  'a'  (_list  _list  _list)  •  'a'  …
+  2:  'a'  (_list  _list  _list)  •  'a'  …
+  3:  'a'  _list  (_list  _list  •  _list)
+  4:  'a'  _list  (_list  _list  •  _list)
 
 Repetition rules used in this conflict:
 

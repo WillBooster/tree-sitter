@@ -1,8 +1,9 @@
-// Only the generated concatenation of the repetition ends before `x`, so no associativity can be specified there.
+// Before the fourth `a`, the written pair and the generated concatenation of the repetition both end. An associativity of
+// the pair alone decides nothing.
 module.exports = grammar({
   name: 'repeated_choice_with_competing_concatenation_conflict',
   rules: {
-    source: ($) => seq('<', $._list, optional('x'), '>'),
-    _list: ($) => repeat1(choice('a', seq($._list, $._list, 'x'))),
+    source: ($) => seq('a', $._list, '>'),
+    _list: ($) => repeat1(choice('a', seq(alias($._list, $.left), alias($._list, $.right)))),
   },
 });
