@@ -1518,20 +1518,31 @@ impl<'a> ParseTableBuilder<'a> {
             .collect::<Vec<_>>();
         conflict_error.possible_interpretations = interpretations;
 
-        // The generated rule of a repetition has no declaration to edit, so name its alternatives.
+        // The generated rule of a repetition has no declaration to edit, so name its alternatives
+        // unless they differ only in aliases or fields, which the message does not show.
         let variable_index = conflicting_items.iter().next().unwrap().variable_index;
-        let is_in_repeat = self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
+        let alternative_name = |item: &ParseItem| {
+            item.production(self.syntax_grammar)
+                .steps
+                .iter()
+                .map(|step| self.symbol_name(step.symbol()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let has_named_alternatives = self.syntax_grammar.variables[variable_index as usize]
+            .is_auxiliary()
             && conflicting_items
                 .iter()
-                .all(|item| item.variable_index == variable_index);
+                .all(|item| item.variable_index == variable_index)
+            && conflicting_items
+                .iter()
+                .map(|item| alternative_name(item))
+                .collect::<BTreeSet<_>>()
+                .len()
+                == conflicting_items.len();
         let item_name = |item: &ParseItem| {
-            if is_in_repeat {
-                item.production(self.syntax_grammar)
-                    .steps
-                    .iter()
-                    .map(|step| self.symbol_name(step.symbol()))
-                    .collect::<Vec<_>>()
-                    .join(" ")
+            if has_named_alternatives {
+                alternative_name(item)
             } else {
                 self.symbol_name(Symbol::non_terminal(item.variable_index as usize))
             }
@@ -1555,7 +1566,7 @@ impl<'a> ParseTableBuilder<'a> {
             names
         };
 
-        if is_in_repeat || actual_conflict.len() > 1 {
+        if has_named_alternatives || actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
                 let names = get_rule_names(&shift_items);
                 conflict_error
