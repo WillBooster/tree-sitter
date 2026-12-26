@@ -10,3 +10,20 @@ Alternative that takes the rest of the list
   (item)
   body: (item)
   body: (item))
+
+================================================================================
+Alternative of two repetitions
+================================================================================
+
+< b b b >
+
+--------------------------------------------------------------------------------
+
+(source
+  (left
+    (pair_item))
+  (right
+    (left
+      (pair_item))
+    (right
+      (pair_item))))

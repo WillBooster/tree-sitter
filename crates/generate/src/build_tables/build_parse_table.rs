@@ -1316,12 +1316,13 @@ impl<'a> ParseTableBuilder<'a> {
                     .all(|item| item.variable_index == conflicting_variable_index);
 
             // The binary rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
-            // reduce.
+            // reduce. An alternative of a hidden rule can have the same symbols, but only the
+            // generated rule has plain steps.
+            let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
             if is_in_repeat
-                && conflicting_items.iter().all(|item| {
-                    let steps = item.production(self.syntax_grammar).steps;
-                    steps.iter().all(|step| step.symbol() == repeat)
-                })
+                && conflicting_items
+                    .iter()
+                    .all(|item| item.production(self.syntax_grammar).steps == [plain_step; 2])
             {
                 entry.actions.pop();
                 return Ok(());
