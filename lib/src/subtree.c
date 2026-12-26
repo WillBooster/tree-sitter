@@ -105,15 +105,6 @@ static void ts_tree_arena_push_slab(TreeArena *arena) {
   arena->head = slab;
 }
 
-SubtreePool wb_ts_subtree_pool_new(uint32_t capacity) {
-  (void)capacity;
-  return (SubtreePool) {
-    .arena = {0},
-    .tree_stack = array_new(),
-    .compare_state = {.pairs = array_new(), .cursors = array_new()},
-  };
-}
-
 void wb_ts_subtree_pool_clear(SubtreePool *self) {
   self->has_promoted_identifiers = false;
   wb_ts_tree_arena_slab_free_all(self->arena.head);

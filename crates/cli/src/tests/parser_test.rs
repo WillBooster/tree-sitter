@@ -1124,6 +1124,17 @@ fn test_recovery_after_malformed_declarator() {
 }
 
 #[test]
+fn test_simple_parse_allocation_budget() {
+    let language = get_language("json");
+    let ((), bytes) = allocations::record_allocated_bytes(|| {
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        assert!(!parser.parse("[1, 2]").unwrap().root_node().has_error());
+    });
+    assert!(bytes < 48 * 1024, "allocated {bytes} bytes");
+}
+
+#[test]
 fn test_parser_that_never_parses_allocates_no_table_cache() {
     let language = get_language("c");
     let ((), without_language) = allocations::record_allocated_bytes(|| {

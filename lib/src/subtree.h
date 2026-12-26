@@ -192,7 +192,6 @@ void wb_ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self);
 void wb_ts_subtree_array_remove_trailing_extras(SubtreeArray *self, SubtreeArray *destination);
 void wb_ts_subtree_array_reverse(SubtreeArray *self);
 
-SubtreePool wb_ts_subtree_pool_new(uint32_t capacity);
 void wb_ts_subtree_pool_clear(SubtreePool *self);
 void wb_ts_subtree_pool_delete(SubtreePool *self);
 TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self);

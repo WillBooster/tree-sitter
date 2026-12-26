@@ -212,7 +212,7 @@ typedef struct {
 // over instead of evicting single entries, because those depend on the hash of a node's address, and through the step
 // budget the tree would too.
 typedef struct {
-  DryRunState entries[DRY_RUN_MEMO_SIZE];
+  DryRunState *entries;
   uint32_t generation;
   uint32_t size;
 } DryRunMemo;
@@ -3055,6 +3055,7 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
   DryRunMemo *memo = &self->dry_run_memo;
+  if (!memo->entries) memo->entries = ts_calloc(DRY_RUN_MEMO_SIZE, sizeof(*memo->entries));
   if (memo->size == DRY_RUN_MEMO_LIMIT) ts_dry_run_memo_clear(memo);
   uint32_t slot = ((uint32_t)((uintptr_t)node >> 4) ^ state) * 0x9E3779B1u >> 16;
   DryRunState *rejected;
@@ -3097,7 +3098,7 @@ static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackN
 static void ts_dry_run_memo_clear(DryRunMemo *self) {
   self->size = 0;
   if (++self->generation) return;
-  memset(self->entries, 0, sizeof(self->entries));
+  if (self->entries) memset(self->entries, 0, DRY_RUN_MEMO_SIZE * sizeof(*self->entries));
   self->generation = 1;
 }
 
@@ -3918,21 +3919,8 @@ TSParser *wb_ts_parser_new(void) {
   TSParser *self = ts_calloc(1, sizeof(TSParser));
   wb_ts_lexer_init(&self->lexer);
   wb_ts_lexer_set_progress_callback(&self->lexer, ts_parser__check_lexer_progress, self);
-  array_init(&self->reduce_actions);
-  array_reserve(&self->reduce_actions, 4);
-  self->tree_pool = wb_ts_subtree_pool_new(32);
   self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture, name_scope_shared_depth);
-  self->finished_tree = NULL_SUBTREE;
-  self->dot_graph_file = NULL;
-  self->language = NULL;
-  self->has_scanner_error = false;
-  self->has_error = false;
-  self->performed_guard_repair = false;
-  self->canceled_balancing = false;
-  self->external_scanner_payload = NULL;
-  self->operation_count = 0;
   self->accept_version = STACK_VERSION_NONE;
-  self->token_cache = (TokenCache) {.token = NULL_LOOKAHEAD};
   return self;
 }
 
@@ -3941,9 +3929,7 @@ void wb_ts_parser_delete(TSParser *self) {
 
   wb_ts_parser_set_language(self, NULL);
   wb_ts_stack_delete(self->stack);
-  if (self->reduce_actions.contents) {
-    array_delete(&self->reduce_actions);
-  }
+  array_delete(&self->reduce_actions);
   wb_ts_wasm_store_delete(self->wasm_store);
   wb_ts_lexer_delete(&self->lexer);
   ts_parser__clear_cached_token(self);
@@ -3957,6 +3943,7 @@ void wb_ts_parser_delete(TSParser *self) {
   array_delete(&self->scratch_trees);
   array_delete(&self->budget_choices);
   array_delete(&self->dry_run_steps);
+  ts_free(self->dry_run_memo.entries);
   ts_free(self->table_cache.slots);
   ts_free(self);
 }
