@@ -1313,7 +1313,7 @@ impl<'a> ParseTableBuilder<'a> {
             if is_in_repeat
                 && conflicting_items.iter().all(|item| {
                     let steps = item.production(self.syntax_grammar).steps;
-                    item.is_done() || steps.iter().all(|step| step.symbol() == repeat)
+                    steps.iter().all(|step| step.symbol() == repeat)
                 })
             {
                 entry.actions.pop();
