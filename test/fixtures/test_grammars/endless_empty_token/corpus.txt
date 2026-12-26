@@ -1,0 +1,22 @@
+==============================================
+Blocks with an empty external token
+==============================================
+
+a do b
+
+---
+
+(document
+  (word)
+  (block (word)))
+
+==============================================
+Text where the scanner never stops returning it
+==============================================
+
+# # #
+
+---
+
+(document
+  (ERROR (UNEXPECTED '#')))

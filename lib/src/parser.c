@@ -52,6 +52,8 @@
 
 #define TREE_NAME(tree) SYM_NAME(ts_subtree_symbol(tree))
 
+#define MIN_EMPTY_RECOVERY_TOKENS 1024
+#define MAX_EMPTY_RECOVERY_TOKENS_PER_BYTE 4
 #define MAX_VERSION_COUNT_OVERFLOW 4
 #ifndef TREE_SITTER_MAX_VERSION_COUNT
 #define TREE_SITTER_MAX_VERSION_COUNT 6
@@ -244,6 +246,8 @@ struct TSParser {
   void *external_scanner_payload;
   FILE *dot_graph_file;
   unsigned accept_count;
+  // How many empty external tokens the error state accepted.
+  uint32_t empty_recovery_token_count;
   uint64_t operation_count;
   uint64_t total_operation_count;
   uint64_t max_operations;
@@ -1006,6 +1010,15 @@ TS_SPEED_INLINE bool ts_parser__accept_empty_ext_token(
     LOG("ignore_empty_external_token symbol:%s", SYM_NAME(symbol));
     return false;
   }
+  if (parse_state != ERROR_STATE) return true;
+  // The error state skips the token and calls the scanner again at the same position. A scanner that changes its state
+  // each time would never let it move on.
+  uint64_t limit = MIN_EMPTY_RECOVERY_TOKENS + (uint64_t)MAX_EMPTY_RECOVERY_TOKENS_PER_BYTE * st->start_position.bytes;
+  if (self->empty_recovery_token_count >= limit) {
+    LOG("limit_empty_external_tokens symbol:%s", SYM_NAME(symbol));
+    return false;
+  }
+  self->empty_recovery_token_count++;
   return true;
 }
 
@@ -4022,6 +4035,7 @@ void wb_ts_parser_reset(TSParser *self) {
   scanner_state_table_reset(&self->scanner_states);
   ts_parser__reset_name_roles(self);
   self->accept_count = 0;
+  self->empty_recovery_token_count = 0;
   self->accept_version = STACK_VERSION_NONE;
   self->accept_slices = (StackSliceArray) array_new();
   self->accept_from_condense = false;
