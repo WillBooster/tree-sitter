@@ -23,3 +23,15 @@ do #
     (MISSING word)
     (MISSING word)
     (MISSING word)))
+
+==================================
+Repetitions of the same empty token
+==================================
+
+[ a [ b
+
+---
+
+(document
+  (list (word))
+  (list (word)))

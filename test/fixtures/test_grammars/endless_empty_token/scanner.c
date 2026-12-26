@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+enum TokenType { INDENT, SAME };
+
 void *tree_sitter_endless_empty_token_external_scanner_create(void) { return ts_calloc(1, sizeof(uint32_t)); }
 void tree_sitter_endless_empty_token_external_scanner_destroy(void *payload) { ts_free(payload); }
 
@@ -17,8 +19,9 @@ void tree_sitter_endless_empty_token_external_scanner_deserialize(void *payload,
 }
 
 bool tree_sitter_endless_empty_token_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
-  if (!valid_symbols[0]) return false;
-  ++*(uint32_t *)payload;
+  if (!valid_symbols[INDENT] && !valid_symbols[SAME]) return false;
+  lexer->result_symbol = valid_symbols[INDENT] ? INDENT : SAME;
+  if (lexer->result_symbol == INDENT) ++*(uint32_t *)payload;
   lexer->mark_end(lexer);
   return true;
 }
