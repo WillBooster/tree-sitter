@@ -12,6 +12,7 @@ extern "C" {
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "./host.h"
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -66,13 +67,13 @@ extern "C" {
 
 /// Free any memory allocated for this array. Note that this does not free any
 /// memory allocated for the array's contents.
-#define array_delete(self)                           \
-  do {                                               \
-    if ((self)->contents) ts_free((self)->contents); \
-    (self)->contents = NULL;                         \
-    (self)->size = 0;                                \
-    (self)->capacity = 0;                            \
-  } while (0)
+#define array_delete(self) _array__delete(self, (self)->contents, sizeof(*(self)))
+
+// Inlining this cleanup at every call site adds over a kilobyte to the Wasm runtime.
+static TS_NOINLINE void _array__delete(void *self, void *contents, size_t size) {
+  if (contents) ts_free(contents);
+  memset(self, 0, size);
+}
 
 /// Push a new `element` onto the end of the array.
 #define array_push(self, element)                                 \

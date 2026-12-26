@@ -955,16 +955,18 @@ static StackSliceArray stack__iter(
     }
   }
 
-  array_delete(&slots);
-  array_delete(&paths);
-  array_delete(&winners);
-  array_delete(&candidates);
-  if (reduction_status) reduction_status->has_multiple_paths = pop_count > 1;
-  if (compact && invalid_path) {
-    StackSliceArray result = stack__iter(self, version, callback, payload, goal_subtree_count, 0, reduction_status, NULL);
-    reduction_status->has_multiple_paths = result.size > 1;
-    return result;
+  if (compact) {
+    array_delete(&slots);
+    array_delete(&paths);
+    array_delete(&winners);
+    array_delete(&candidates);
+    if (invalid_path) {
+      StackSliceArray result = stack__iter(self, version, callback, payload, goal_subtree_count, 0, reduction_status, NULL);
+      reduction_status->has_multiple_paths = result.size > 1;
+      return result;
+    }
   }
+  if (reduction_status) reduction_status->has_multiple_paths = pop_count > 1;
   return self->slices;
 }
 
