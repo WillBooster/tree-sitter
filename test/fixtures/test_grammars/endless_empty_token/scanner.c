@@ -13,7 +13,7 @@ unsigned tree_sitter_endless_empty_token_external_scanner_serialize(void *payloa
 
 void tree_sitter_endless_empty_token_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {
   *(uint32_t *)payload = 0;
-  memcpy(payload, buffer, length);
+  if (length > 0) memcpy(payload, buffer, length);
 }
 
 bool tree_sitter_endless_empty_token_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
