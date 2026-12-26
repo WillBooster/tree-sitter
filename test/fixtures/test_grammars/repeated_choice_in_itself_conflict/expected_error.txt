@@ -13,7 +13,5 @@ Repetition rules used in this conflict:
 
 Possible resolutions:
 
-  1:  Specify a higher precedence in `'if' id ';'` than in the other rules.
-  2:  Specify a higher precedence in `id` than in the other rules.
-  3:  Specify a left or right associativity in `id`
-  4:  Add a conflict for these rules: `source`, `block`
+  1:  Specify a precedence or an associativity in one of the repeated alternatives
+  2:  Add a conflict for these rules: `source`, `block`

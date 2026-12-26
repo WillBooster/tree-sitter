@@ -484,6 +484,7 @@ pub struct Interpretation {
 pub enum Resolution {
     Precedence { symbols: Vec<String> },
     Associativity { symbols: Vec<String> },
+    RepeatedAlternative,
     AddConflict { symbols: Vec<String> },
 }
 
@@ -602,6 +603,12 @@ impl std::fmt::Display for Resolution {
                 ", ",
                 "",
             ),
+            Self::RepeatedAlternative => {
+                return write!(
+                    f,
+                    "Specify a precedence or an associativity in one of the repeated alternatives"
+                );
+            }
             Self::AddConflict { symbols } if symbols.is_empty() => {
                 return write!(f, "Add an empty set `[]` to `conflicts`");
             }
@@ -1518,50 +1525,18 @@ impl<'a> ParseTableBuilder<'a> {
             .collect::<Vec<_>>();
         conflict_error.possible_interpretations = interpretations;
 
-        // The generated rule of a repetition has no declaration to edit, so name its alternatives
-        // unless they differ only in aliases or fields, which the message does not show.
         let variable_index = conflicting_items.iter().next().unwrap().variable_index;
-        let alternative_name = |item: &ParseItem| {
-            item.production(self.syntax_grammar)
-                .steps
-                .iter()
-                .map(|step| self.symbol_name(step.symbol()))
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        let has_named_alternatives = self.syntax_grammar.variables[variable_index as usize]
-            .is_auxiliary()
+        let is_in_repeat = self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
             && conflicting_items
                 .iter()
-                .all(|item| item.variable_index == variable_index)
-            && conflicting_items
-                .iter()
-                .map(|item| alternative_name(item))
-                .collect::<BTreeSet<_>>()
-                .len()
-                == conflicting_items.len();
-        let item_name = |item: &ParseItem| {
-            if has_named_alternatives {
-                alternative_name(item)
-            } else {
-                self.symbol_name(Symbol::non_terminal(item.variable_index as usize))
-            }
-        };
+                .all(|item| item.variable_index == variable_index);
 
         let mut shift_items = Vec::new();
         let mut reduce_items = Vec::new();
         for item in conflicting_items {
             if item.is_done() {
                 reduce_items.push(item);
-            } else if !has_named_alternatives
-                || item
-                    .production(self.syntax_grammar)
-                    .steps
-                    .iter()
-                    .any(|step| {
-                        step.symbol().index != variable_index || !step.symbol().is_non_terminal()
-                    })
-            {
+            } else {
                 shift_items.push(item);
             }
         }
@@ -1569,12 +1544,25 @@ impl<'a> ParseTableBuilder<'a> {
         reduce_items.sort_unstable();
 
         let get_rule_names = |items: &[&ParseItem]| -> Vec<String> {
-            let mut names = items.iter().map(|item| item_name(item)).collect::<Vec<_>>();
-            names.dedup();
-            names
+            let mut last_rule_id = None;
+            let mut result = Vec::with_capacity(items.len());
+            for item in items {
+                if last_rule_id == Some(item.variable_index) {
+                    continue;
+                }
+                last_rule_id = Some(item.variable_index);
+                result.push(self.symbol_name(Symbol::non_terminal(item.variable_index as usize)));
+            }
+
+            result
         };
 
-        if has_named_alternatives || actual_conflict.len() > 1 {
+        // The generated rule of a repetition has no declaration to edit, so do not name it.
+        if is_in_repeat {
+            conflict_error
+                .possible_resolutions
+                .push(Resolution::RepeatedAlternative);
+        } else if actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
                 let names = get_rule_names(&shift_items);
                 conflict_error
@@ -1583,15 +1571,16 @@ impl<'a> ParseTableBuilder<'a> {
             }
 
             for item in &reduce_items {
+                let name = self.symbol_name(Symbol::non_terminal(item.variable_index as usize));
                 conflict_error
                     .possible_resolutions
                     .push(Resolution::Precedence {
-                        symbols: vec![item_name(item)],
+                        symbols: vec![name],
                     });
             }
         }
 
-        if considered_associativity {
+        if considered_associativity && !is_in_repeat {
             let names = get_rule_names(&reduce_items);
             conflict_error
                 .possible_resolutions
