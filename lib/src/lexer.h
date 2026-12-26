@@ -53,6 +53,15 @@ typedef struct {
   uint32_t tab_width;
 } ColumnCheckpoint;
 
+#define TS_COLUMN_QUERY_COUNT 4u
+
+// The positions of the last column queries. Stack versions ask for columns at their own positions in turn, so with a
+// single checkpoint every step back to an earlier position would count the line from its start.
+typedef struct {
+  ColumnCheckpoint checkpoints[TS_COLUMN_QUERY_COUNT];
+  uint32_t oldest;
+} ColumnQueries;
+
 typedef struct {
   uint32_t lo;
   uint32_t span;
@@ -112,6 +121,34 @@ typedef struct {
   bool valid;
 } TSLexExtScanCache;
 
+// The end of text that the lexer skipped in the error state because no token started in it.
+typedef struct {
+  Length end;
+  uint32_t scanner_state_id;
+  uint16_t lex_state;
+  uint16_t external_lex_state;
+} TSLexErrorSkip;
+
+#define TS_LEX_ERROR_ATTEMPT_DISTANCE 16u
+
+typedef struct {
+  uint32_t byte;
+  uint32_t skip_index_plus_1;
+} TSLexErrorAttempt;
+
+// The rest of a skip depends only on where the lexer tries to find a token, its mode and the scanner state, so every
+// position that it tried leads to the same end again. Only some of these positions are remembered to save memory: a skip
+// that meets an earlier one tries the same positions from there on, and soon reaches a remembered one.
+typedef struct {
+  Array(TSLexErrorSkip) skips;
+  // The positions of the current skip to remember.
+  Array(uint32_t) attempts;
+  // A hash table of the remembered positions of all earlier skips.
+  TSLexErrorAttempt *slots;
+  uint32_t slot_count;
+  uint32_t used_slot_count;
+} TSLexErrorSkips;
+
 typedef struct {
   uint32_t start;
   uint32_t stops;
@@ -164,14 +201,15 @@ typedef struct {
   uint32_t display_tab_width;
   ColumnCheckpoint start_column_checkpoint;
   ColumnCheckpoint end_column_checkpoint;
-  ColumnCheckpoint query_column_checkpoint;
-  ColumnCheckpoint query_display_column_checkpoint;
+  ColumnQueries column_queries;
+  ColumnQueries display_column_queries;
   TSLexDeadEndCache *dead_ends;
   TSLexExtEofGuard ext_eof_guard;
   TSUnterminatedComments comments;
   bool scanned_comment;
   uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
+  TSLexErrorSkips error_skips;
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
 
@@ -183,6 +221,8 @@ void wb_ts_lexer_init(Lexer *self);
 void wb_ts_lexer_delete(Lexer *self);
 void wb_ts_lexer_clear_cache(Lexer *self);
 void wb_ts_lexer_clear_dead_ends(Lexer *self);
+uint32_t wb_ts_lexer_find_error_skip(const TSLexErrorSkips *self, uint32_t byte, const TSLexErrorSkip *skip);
+void wb_ts_lexer_record_error_attempts(TSLexErrorSkips *self, uint32_t skip_index);
 void wb_ts_lexer_goto_dead_end(Lexer *self, Length position);
 TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *, uint32_t);
 void wb_ts_lexer_arm_ext_eof_guard(Lexer *self);

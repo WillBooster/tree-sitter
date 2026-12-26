@@ -747,6 +747,9 @@ static inline bool ts_parser__resolve_empty_recovery_token(TSParser *, TSStateId
 static inline void ts_parser__enter_lex_error_mode(TSParser *, StackVersion, bool, LexLoopState *);
 static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
 static inline bool ts_parser__advance_skipped_error(TSParser *, LexLoopState *);
+static bool ts_parser__reuse_error_skip(TSParser *, LexLoopState *);
+static void ts_parser__record_error_skip(TSParser *, const LexLoopState *);
+static inline TSLexErrorSkip ts_parser__error_skip(const LexLoopState *);
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *, bool
 );
@@ -1113,6 +1116,7 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
     st->error_end_position = st->error_start_position;
     st->error_token_end_position = st->error_start_position;
     st->first_error_character = self->lexer.data.lookahead;
+    array_clear(&self->lexer.error_skips.attempts);
   }
   if (self->lexer.current_position.bytes == st->error_end_position.bytes) {
     if (self->lexer.data.eof(&self->lexer.data)) {
@@ -1124,7 +1128,42 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   }
   st->error_end_position = self->lexer.current_position;
   st->error_token_end_position = wb_ts_lexer_current_end(&self->lexer);
-  return false;
+  return ts_parser__reuse_error_skip(self, st);
+}
+
+// Ends the current skip where an earlier one ended that tried to find a token at the same position. Without this, each
+// version that recovers inside a long run of such text reads the rest of the run again.
+static bool ts_parser__reuse_error_skip(TSParser *self, LexLoopState *st) {
+  if (st->internal_eof) return false;
+  TSLexErrorSkips *skips = &self->lexer.error_skips;
+  uint32_t position = st->error_end_position.bytes;
+  TSLexErrorSkip skip = ts_parser__error_skip(st);
+  uint32_t index = wb_ts_lexer_find_error_skip(skips, position, &skip);
+  if (index == UINT32_MAX) {
+    if (skips->attempts.size == 0 || position - *array_back(&skips->attempts) >= TS_LEX_ERROR_ATTEMPT_DISTANCE) {
+      array_push(&skips->attempts, position);
+    }
+    return false;
+  }
+  st->error_token_end_position = array_get(&skips->skips, index)->end;
+  wb_ts_lexer_record_error_attempts(skips, index);
+  return true;
+}
+
+static void ts_parser__record_error_skip(TSParser *self, const LexLoopState *st) {
+  TSLexErrorSkips *skips = &self->lexer.error_skips;
+  if (skips->attempts.size == 0) return;
+  array_push(&skips->skips, ts_parser__error_skip(st));
+  wb_ts_lexer_record_error_attempts(skips, skips->skips.size - 1);
+}
+
+static inline TSLexErrorSkip ts_parser__error_skip(const LexLoopState *st) {
+  return (TSLexErrorSkip){
+    .end = st->error_token_end_position,
+    .scanner_state_id = st->external_scanner_state_id,
+    .lex_state = st->lex_mode.lex_state,
+    .external_lex_state = st->lex_mode.external_lex_state,
+  };
 }
 
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
@@ -1136,6 +1175,7 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
 ) {
   LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
+    ts_parser__record_error_skip(self, st);
     Length padding = length_sub(st->error_start_position, st->start_position);
     Length size = length_sub(st->error_token_end_position, st->error_start_position);
     result.subtree = wb_ts_subtree_new_error(
@@ -4010,6 +4050,7 @@ void wb_ts_parser_reset(TSParser *self) {
     wb_ts_wasm_store_reset(self->wasm_store);
   }
 
+  wb_ts_lexer_clear_dead_ends(&self->lexer);
   wb_ts_lexer_reset(&self->lexer, length_zero());
   wb_ts_stack_clear(self->stack);
   ts_parser__clear_cached_token(self);
