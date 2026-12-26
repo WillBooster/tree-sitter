@@ -484,8 +484,7 @@ pub struct Interpretation {
 pub enum Resolution {
     Precedence { symbols: Vec<String> },
     Associativity { symbols: Vec<String> },
-    RepeatedAlternativePrecedence,
-    RepeatedAlternativeAssociativity,
+    RepeatedAlternatives,
     AddConflict { symbols: Vec<String> },
 }
 
@@ -604,16 +603,10 @@ impl std::fmt::Display for Resolution {
                 ", ",
                 "",
             ),
-            Self::RepeatedAlternativePrecedence => {
+            Self::RepeatedAlternatives => {
                 return write!(
                     f,
-                    "Specify a higher precedence in one of the repeated alternatives"
-                );
-            }
-            Self::RepeatedAlternativeAssociativity => {
-                return write!(
-                    f,
-                    "Specify a left or right associativity in the repeated alternative that ends at the `•`"
+                    "Specify precedences or associativities in the repeated alternatives"
                 );
             }
             Self::AddConflict { symbols } if symbols.is_empty() => {
@@ -1310,22 +1303,17 @@ impl<'a> ParseTableBuilder<'a> {
         }
 
         if matches!(entry.actions.last(), Some(ParseAction::Shift { .. })) {
-            // If all of the items in the conflict belong to one auxiliary rule, the conflict is
-            // about where one repetition ends.
-            let conflicting_variable_index =
-                conflicting_items.iter().next().unwrap().variable_index;
-            let is_in_repeat = self.syntax_grammar.variables[conflicting_variable_index as usize]
-                .is_auxiliary()
-                && conflicting_items
-                    .iter()
-                    .all(|item| item.variable_index == conflicting_variable_index);
-
-            // The binary rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
-            // reduce.
-            if is_in_repeat
-                && conflicting_items
-                    .iter()
-                    .all(|item| Self::is_generated_concatenation(self.syntax_grammar, item))
+            // The generated rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
+            // reduce. An alternative of a hidden rule can have the same symbols, but only the
+            // generated production has plain steps.
+            let variable_index = conflicting_items.iter().next().unwrap().variable_index;
+            let repeat = Symbol::non_terminal(variable_index as usize);
+            let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
+            if self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
+                && conflicting_items.iter().all(|item| {
+                    item.variable_index == variable_index
+                        && item.production(self.syntax_grammar).steps == [plain_step; 2]
+                })
             {
                 entry.actions.pop();
                 return Ok(());
@@ -1542,17 +1530,7 @@ impl<'a> ParseTableBuilder<'a> {
         if is_in_repeat {
             conflict_error
                 .possible_resolutions
-                .push(Resolution::RepeatedAlternativePrecedence);
-            // An associativity decides only if all reductions have one.
-            if considered_associativity
-                && !reduce_items
-                    .iter()
-                    .any(|item| Self::is_generated_concatenation(self.syntax_grammar, item))
-            {
-                conflict_error
-                    .possible_resolutions
-                    .push(Resolution::RepeatedAlternativeAssociativity);
-            }
+                .push(Resolution::RepeatedAlternatives);
         } else if actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
                 let names = get_rule_names(&shift_items);
@@ -1780,15 +1758,6 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
         parents
-    }
-
-    /// Whether the item belongs to the production `repeat -> repeat repeat` that the generator adds
-    /// to a repetition. An alternative of a hidden rule can have the same symbols, but not plain
-    /// steps.
-    fn is_generated_concatenation(grammar: &SyntaxGrammar, item: &ParseItem) -> bool {
-        let repeat = Symbol::non_terminal(item.variable_index as usize);
-        let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
-        item.production(grammar).steps == [plain_step; 2]
     }
 
     fn compare_precedence(
