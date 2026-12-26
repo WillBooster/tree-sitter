@@ -14,4 +14,5 @@ Repetition rules used in this conflict:
 Possible resolutions:
 
   1:  Specify a higher precedence in one of the repeated alternatives
-  2:  Add a conflict for these rules: `source`, `block`
+  2:  Specify a left or right associativity in one of the repeated alternatives
+  3:  Add a conflict for these rules: `source`, `block`

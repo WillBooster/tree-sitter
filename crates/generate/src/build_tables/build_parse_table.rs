@@ -484,7 +484,7 @@ pub struct Interpretation {
 pub enum Resolution {
     Precedence { symbols: Vec<String> },
     Associativity { symbols: Vec<String> },
-    RepeatedAlternative,
+    RepeatedAlternative { associativity: bool },
     AddConflict { symbols: Vec<String> },
 }
 
@@ -603,11 +603,13 @@ impl std::fmt::Display for Resolution {
                 ", ",
                 "",
             ),
-            Self::RepeatedAlternative => {
-                return write!(
-                    f,
-                    "Specify a higher precedence in one of the repeated alternatives"
-                );
+            Self::RepeatedAlternative { associativity } => {
+                let property = if *associativity {
+                    "a left or right associativity"
+                } else {
+                    "a higher precedence"
+                };
+                return write!(f, "Specify {property} in one of the repeated alternatives");
             }
             Self::AddConflict { symbols } if symbols.is_empty() => {
                 return write!(f, "Add an empty set `[]` to `conflicts`");
@@ -1316,13 +1318,11 @@ impl<'a> ParseTableBuilder<'a> {
                     .all(|item| item.variable_index == conflicting_variable_index);
 
             // The binary rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
-            // reduce. An alternative of a hidden rule can have the same symbols, but only the
-            // generated rule has plain steps.
-            let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
+            // reduce.
             if is_in_repeat
-                && conflicting_items
-                    .iter()
-                    .all(|item| item.production(self.syntax_grammar).steps == [plain_step; 2])
+                && conflicting_items.iter().all(|item| {
+                    is_concatenation(item.production(self.syntax_grammar).steps, repeat)
+                })
             {
                 entry.actions.pop();
                 return Ok(());
@@ -1562,7 +1562,16 @@ impl<'a> ParseTableBuilder<'a> {
         if is_in_repeat {
             conflict_error
                 .possible_resolutions
-                .push(Resolution::RepeatedAlternative);
+                .push(Resolution::RepeatedAlternative {
+                    associativity: false,
+                });
+            if considered_associativity {
+                conflict_error
+                    .possible_resolutions
+                    .push(Resolution::RepeatedAlternative {
+                        associativity: true,
+                    });
+            }
         } else if actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
                 let names = get_rule_names(&shift_items);
@@ -1811,13 +1820,11 @@ impl<'a> ParseTableBuilder<'a> {
             .variable_prod_ids(item.variable_index as usize)
             .map(|id| self.syntax_grammar.production(id))
             .filter(|alternative| {
-                alternative
-                    .steps
-                    .first()
-                    .map(|step| step.symbol())
-                    .is_some_and(|first| {
-                        first != repeat
-                            && self.item_set_builder.first_set(first).contains(lookahead)
+                !is_concatenation(alternative.steps, repeat)
+                    && alternative.steps.first().is_some_and(|step| {
+                        self.item_set_builder
+                            .first_set(step.symbol())
+                            .contains(lookahead)
                     })
             })
             .peekable();
@@ -1842,6 +1849,9 @@ impl<'a> ParseTableBuilder<'a> {
                 let variable = Symbol::non_terminal(index);
                 for id in self.syntax_grammar.variable_prod_ids(index) {
                     let steps = self.syntax_grammar.production(id).steps;
+                    if is_concatenation(steps, repeat) {
+                        continue;
+                    }
                     for (position, _) in steps
                         .iter()
                         .enumerate()
@@ -1849,7 +1859,6 @@ impl<'a> ParseTableBuilder<'a> {
                     {
                         match steps.get(position + 1).map(|next| next.symbol()) {
                             None => pending.push(variable),
-                            Some(next) if variable == repeat && next == repeat => {}
                             Some(next) => {
                                 if self.item_set_builder.first_set(next).contains(lookahead) {
                                     return true;
@@ -2032,4 +2041,10 @@ pub fn build_parse_table<'a>(
         str_pool,
     )
     .build(diagnostics)
+}
+
+/// Whether these are the steps of the production `repeat -> repeat repeat` that the generator adds
+/// to a repetition. An alternative of a hidden rule can have the same symbols, but not plain steps.
+fn is_concatenation(steps: &[ProductionStep], repeat: Symbol) -> bool {
+    steps == [ProductionStep::pack(repeat, Precedence::None, None, None, None, 0); 2]
 }
