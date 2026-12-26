@@ -53,6 +53,15 @@ typedef struct {
   uint32_t tab_width;
 } ColumnCheckpoint;
 
+#define TS_COLUMN_QUERY_COUNT 4u
+
+// The positions of the last column queries. Stack versions ask for columns at their own positions in turn, so with a
+// single checkpoint every step back to an earlier position would count the line from its start.
+typedef struct {
+  ColumnCheckpoint checkpoints[TS_COLUMN_QUERY_COUNT];
+  uint32_t oldest;
+} ColumnQueries;
+
 typedef struct {
   uint32_t lo;
   uint32_t span;
@@ -176,8 +185,8 @@ typedef struct {
   uint32_t display_tab_width;
   ColumnCheckpoint start_column_checkpoint;
   ColumnCheckpoint end_column_checkpoint;
-  ColumnCheckpoint query_column_checkpoint;
-  ColumnCheckpoint query_display_column_checkpoint;
+  ColumnQueries column_queries;
+  ColumnQueries display_column_queries;
   TSLexDeadEndCache *dead_ends;
   TSLexExtEofGuard ext_eof_guard;
   TSUnterminatedComments comments;

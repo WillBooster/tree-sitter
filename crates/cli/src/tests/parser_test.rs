@@ -4895,6 +4895,79 @@ fn test_column_replay_work_is_linear_after_scanner_lookahead() {
 }
 
 #[test]
+fn test_column_replay_work_is_linear_when_versions_alternate() {
+    let language = get_test_fixture_language("column_replay");
+    let mut parser = Parser::new();
+    parser.set_language(&language).unwrap();
+    for unit in ["x # ", "x # x ", "x = = "] {
+        let mut count_reads = |count: usize| {
+            let source = unit.repeat(count);
+            let mut reads = 0;
+            let tree = parser
+                .parse_with_options(
+                    &mut |offset, _| {
+                        let chunk = &source.as_bytes()[offset..(offset + 64).min(source.len())];
+                        reads += chunk.len();
+                        chunk
+                    },
+                    None,
+                )
+                .unwrap();
+            assert!(tree.root_node().has_error());
+            reads
+        };
+        let small = count_reads(500);
+        let large = count_reads(2000);
+        assert!(large < small * 6, "{unit:?}: {small} to {large} bytes");
+    }
+}
+
+#[test]
+fn test_repeated_skips_to_the_same_token_are_linear() {
+    // `&` keeps `number` out of the error state and `:=` keeps that state's lexer apart, so each number is lexed as a
+    // token by the versions that insert `:` and is only skippable text for the version that recovers after it.
+    let grammar = serde_json::json!({
+        "name": "repeated_skips",
+        "extras": [{"type": "PATTERN", "value": "\\s"}],
+        "rules": {
+            "program": {"type": "REPEAT", "content": {"type": "CHOICE", "members": [
+                {"type": "SYMBOL", "name": "label"},
+                {"type": "SYMBOL", "name": "assignment"},
+            ]}},
+            "label": {"type": "SEQ", "members": [
+                {"type": "SYMBOL", "name": "number"}, {"type": "STRING", "value": ":"},
+            ]},
+            "assignment": {"type": "SEQ", "members": [
+                {"type": "SYMBOL", "name": "name"}, {"type": "STRING", "value": ":="},
+                {"type": "SYMBOL", "name": "name"}, {"type": "STRING", "value": "&"},
+                {"type": "SYMBOL", "name": "name"},
+            ]},
+            "number": {"type": "PATTERN", "value": "[0-9]+|&h[0-9]+"},
+            "name": {"type": "PATTERN", "value": "[a-z]+"},
+        },
+    });
+    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+    let language = get_test_language(&name, &code, None);
+    let count_lexer_calls = |count: usize| {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let logged_calls = calls.clone();
+        parser.set_logger(Some(Box::new(move |_, message| {
+            if message.starts_with("lex_internal") {
+                logged_calls.set(logged_calls.get() + 1);
+            }
+        })));
+        let tree = parser.parse("1 ".repeat(count)).unwrap();
+        assert!(tree.root_node().has_error());
+        calls.get()
+    };
+    let small = count_lexer_calls(100);
+    let large = count_lexer_calls(400);
+    assert!(large < small * 6, "{small} to {large} calls");
+}
+
+#[test]
 fn test_column_replay_preserves_unicode_columns() {
     let language = get_test_fixture_language("column_replay");
     let mut parser = Parser::new();
