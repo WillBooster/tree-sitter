@@ -94,9 +94,14 @@ static void ts_lexer__restore_columns(Lexer *self) {
 }
 
 static void ts_lexer__checkpoint_query_columns(Lexer *self, bool display) {
-  ColumnCheckpoint *checkpoint = display
-    ? &self->query_display_column_checkpoint
-    : &self->query_column_checkpoint;
+  ColumnQueries *queries = display ? &self->display_column_queries : &self->column_queries;
+  uint32_t index = 0;
+  while (index < TS_COLUMN_QUERY_COUNT && !ts_lexer__at_position(self, queries->checkpoints[index].position)) index++;
+  if (index == TS_COLUMN_QUERY_COUNT) {
+    index = queries->oldest;
+    queries->oldest = (index + 1) % TS_COLUMN_QUERY_COUNT;
+  }
+  ColumnCheckpoint *checkpoint = &queries->checkpoints[index];
   *checkpoint = ts_lexer__column_checkpoint(self);
   checkpoint->column.valid &= self->column_data.valid_for_replay;
   checkpoint->display_column.valid &= self->display_column_data.valid_for_replay;
@@ -105,8 +110,10 @@ static void ts_lexer__checkpoint_query_columns(Lexer *self, bool display) {
 static void ts_lexer__clear_column_checkpoints(Lexer *self) {
   self->start_column_checkpoint.position = LENGTH_UNDEFINED;
   self->end_column_checkpoint.position = LENGTH_UNDEFINED;
-  self->query_column_checkpoint.position = LENGTH_UNDEFINED;
-  self->query_display_column_checkpoint.position = LENGTH_UNDEFINED;
+  for (unsigned i = 0; i < TS_COLUMN_QUERY_COUNT; i++) {
+    self->column_queries.checkpoints[i].position = LENGTH_UNDEFINED;
+    self->display_column_queries.checkpoints[i].position = LENGTH_UNDEFINED;
+  }
   ts_lexer__invalidate_column_data(self);
 }
 
@@ -707,26 +714,28 @@ static void ts_lexer__mark_end(TSLexer *_self) {
 }
 
 static bool ts_lexer__restore_query_checkpoint(Lexer *self, bool display) {
-  ColumnCheckpoint checkpoint = display
-    ? self->query_display_column_checkpoint
-    : self->query_column_checkpoint;
+  const ColumnQueries *queries = display ? &self->display_column_queries : &self->column_queries;
   Length goal = self->current_position;
-  Length position = checkpoint.position;
-  bool display_valid = checkpoint.display_column.valid &&
-    checkpoint.tab_width == self->display_tab_width;
-  bool valid = display
-    ? display_valid
-    : checkpoint.column.valid && (!self->display_tab_width || display_valid);
-  if (
-    !valid || length_is_undefined(position) || position.bytes > goal.bytes ||
-    !ts_lexer__same_line_origin(position, goal)
-  ) return false;
+  const ColumnCheckpoint *nearest = NULL;
+  for (unsigned i = 0; i < TS_COLUMN_QUERY_COUNT; i++) {
+    const ColumnCheckpoint *checkpoint = &queries->checkpoints[i];
+    Length position = checkpoint->position;
+    bool display_valid = checkpoint->display_column.valid && checkpoint->tab_width == self->display_tab_width;
+    bool valid = display
+      ? display_valid
+      : checkpoint->column.valid && (!self->display_tab_width || display_valid);
+    if (
+      valid && !length_is_undefined(position) && position.bytes <= goal.bytes &&
+      (!nearest || position.bytes > nearest->position.bytes) && ts_lexer__same_line_origin(position, goal)
+    ) nearest = checkpoint;
+  }
+  if (!nearest) return false;
 
-  ts_lexer_goto(self, position);
-  if (!ts_lexer__at_position(self, position)) return false;
-  self->column_data = checkpoint.column;
-  self->display_column_data = checkpoint.display_column;
-  if (checkpoint.tab_width != self->display_tab_width) self->display_column_data.valid = false;
+  ts_lexer_goto(self, nearest->position);
+  if (!ts_lexer__at_position(self, nearest->position)) return false;
+  self->column_data = nearest->column;
+  self->display_column_data = nearest->display_column;
+  if (nearest->tab_width != self->display_tab_width) self->display_column_data.valid = false;
   return true;
 }
 
