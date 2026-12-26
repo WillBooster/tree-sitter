@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     node_types::ChildType,
@@ -32,7 +32,7 @@ pub enum PrecedenceEntry {
 }
 
 /// The parsed grammar.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct InputGrammar {
     pub(crate) name_roles: Option<crate::name_roles::NameRoles>,
     pub pool: RulePool,
@@ -87,7 +87,7 @@ pub struct LexicalGrammar {
     pub eof_states: std::ops::Range<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct ProductionStep {
     pub sym_index: u32,
     pub prec_val: i32,
@@ -318,12 +318,14 @@ pub struct ExternalToken {
     pub merge_blockers: Option<Vec<Symbol>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SyntaxGrammar {
     pub variables: Vec<SyntaxVariable>,
     pub extra_symbols: Vec<Symbol>,
     pub external_only_extra_symbols: Vec<Symbol>,
     pub conflict_owners: FxHashMap<Symbol, Symbol>,
+    /// The hidden rules that `share_tails` split from other rules.
+    pub shared_tails: FxHashSet<Symbol>,
     pub expected_conflicts: Vec<Vec<Symbol>>,
     pub external_tokens: Vec<ExternalToken>,
     pub supertype_symbols: Vec<Symbol>,

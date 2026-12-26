@@ -538,14 +538,12 @@ impl Generator {
             .symbols
             .iter()
             .filter(|symbol| {
-                if symbol.is_terminal() || symbol.is_eof() {
-                    true
-                } else {
-                    symbol.is_external()
+                symbol.is_terminal()
+                    || symbol.is_eof()
+                    || (symbol.is_external()
                         && self.syntax_grammar.external_tokens[symbol.index as usize]
                             .corresponding_internal_token
-                            .is_none()
-                }
+                            .is_none())
             })
             .count()
     }
@@ -955,6 +953,7 @@ impl Generator {
             | (u8::from(named) << 1)
             | (u8::from(supertype) << 2)
             | (u8::from(immediate) << 3)
+            | (u8::from(self.syntax_grammar.shared_tails.contains(&symbol)) << 4)
     }
 
     fn add_alias_sequences(&mut self) {

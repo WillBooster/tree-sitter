@@ -40,7 +40,7 @@ pub use node_types::{InvalidSupertypeError, SuperTypeCycleError, VariableInfoErr
 pub use parse_grammar::ParseGrammarError;
 use parse_grammar::parse_grammar;
 pub use prepare_grammar::PrepareGrammarError;
-use prepare_grammar::prepare_grammar;
+use prepare_grammar::{TailSharing, prepare_grammar};
 use render::render_c_code;
 pub use render::{GenerationProfile, RenderError, parser_fingerprint};
 
@@ -64,7 +64,7 @@ struct GeneratedParser {
     node_types_json: String,
 }
 
-const LANGUAGE_VERSION: usize = 0x5742_0015;
+const LANGUAGE_VERSION: usize = 0x5742_0016;
 
 pub const ALLOC_HEADER: &str = include_str!("templates/alloc.h");
 pub const ARRAY_HEADER: &str = include_str!("templates/array.h");
@@ -262,10 +262,21 @@ impl Default for OptLevel {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Diagnostic {
     UnnecessaryConflicts(Vec<Vec<String>>),
-    UnaryChoice { name: Option<String> },
-    UnarySeq { name: Option<String> },
-    UnsupportedRegexFlag { flag: char, pattern: String },
-    SupertypeInlined { name: String },
+    UnaryChoice {
+        name: Option<String>,
+    },
+    UnarySeq {
+        name: Option<String>,
+    },
+    UnsupportedRegexFlag {
+        flag: char,
+        pattern: String,
+    },
+    SupertypeInlined {
+        name: String,
+    },
+    /// The parser was generated without shared parse states, because its tables fail to build with them.
+    UnsharedTails,
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -297,6 +308,12 @@ impl std::fmt::Display for Diagnostic {
                     f,
                     "rule {} contains a `seq` rule with a single element. this is unnecessary.",
                     name.as_deref().unwrap_or("<ANONYMOUS>")
+                )?;
+            }
+            Self::UnsharedTails => {
+                write!(
+                    f,
+                    "the parser is larger than usual, because its rules cannot share their ends."
                 )?;
             }
             Self::UnsupportedRegexFlag { flag, pattern } => {
@@ -428,24 +445,8 @@ where
     let input_grammar = parse_grammar(&grammar_json, diagnostics)?;
 
     if !generate_parser {
-        let prepared = prepare_node_types_grammar(input_grammar, diagnostics)?;
-        let surviving_productions = build_tables::surviving_productions(
-            &prepared.syntax_grammar,
-            &prepared.lexical_grammar,
-            &prepared.variable_info,
-            &prepared.inlines,
-            &prepared.str_pool,
-            diagnostics,
-        )?;
-        let node_types_json = node_types::generate_node_types_json(
-            &prepared.syntax_grammar,
-            &prepared.inlines,
-            &prepared.lexical_grammar,
-            &prepared.simple_aliases,
-            &prepared.variable_info,
-            &prepared.str_pool,
-            &surviving_productions,
-        )?;
+        let node_types_json =
+            with_shared_tails(input_grammar, diagnostics, generate_node_types_for_grammar)?;
         write_file(&src_path.join("node-types.json"), node_types_json)?;
         return Ok(());
     }
@@ -514,11 +515,12 @@ pub fn generate_parser_for_grammar(
 }
 
 fn prepare_node_types_grammar(
-    mut input_grammar: InputGrammar,
+    input_grammar: InputGrammar,
+    tail_sharing: TailSharing,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> GenerateResult<PreparedOutput> {
-    let name_roles = input_grammar.name_roles.take();
-    let prepared = prepare_grammar(input_grammar, diagnostics)?;
+    let name_roles = input_grammar.name_roles.clone();
+    let prepared = prepare_grammar(input_grammar, tail_sharing, diagnostics)?;
     if let Some(roles) = &name_roles {
         roles
             .validate_use_rules(&prepared)
@@ -560,6 +562,82 @@ fn generate_parser_for_grammar_with_opts(
     diagnostics: &mut Vec<Diagnostic>,
     profile: Option<&GenerationProfile>,
 ) -> GenerateResult<GeneratedParser> {
+    with_shared_tails(
+        input_grammar,
+        diagnostics,
+        |grammar, tail_sharing, diagnostics| {
+            generate_parser_with_tail_sharing(
+                grammar,
+                tail_sharing,
+                semantic_version,
+                report_symbol_name,
+                optimizations,
+                diagnostics,
+                profile,
+            )
+        },
+    )
+}
+
+/// Generate with hidden rules for shared tails, or without them if building the tables fails.
+///
+/// A hidden rule can split a declared conflict into one that the grammar does not declare, and errors
+/// must show the productions of the grammar.
+fn with_shared_tails<T>(
+    input_grammar: InputGrammar,
+    diagnostics: &mut Vec<Diagnostic>,
+    generate: impl Fn(InputGrammar, TailSharing, &mut Vec<Diagnostic>) -> GenerateResult<T>,
+) -> GenerateResult<T> {
+    let mut shared_diagnostics = Vec::new();
+    let result = generate(
+        input_grammar.clone(),
+        TailSharing::Enabled,
+        &mut shared_diagnostics,
+    );
+    if matches!(result, Err(GenerateError::BuildTables(_))) {
+        let unshared = generate(input_grammar, TailSharing::Disabled, diagnostics)?;
+        diagnostics.push(Diagnostic::UnsharedTails);
+        return Ok(unshared);
+    }
+    diagnostics.append(&mut shared_diagnostics);
+    result
+}
+
+#[cfg(feature = "load")]
+fn generate_node_types_for_grammar(
+    input_grammar: InputGrammar,
+    tail_sharing: TailSharing,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> GenerateResult<String> {
+    let prepared = prepare_node_types_grammar(input_grammar, tail_sharing, diagnostics)?;
+    let surviving_productions = build_tables::surviving_productions(
+        &prepared.syntax_grammar,
+        &prepared.lexical_grammar,
+        &prepared.variable_info,
+        &prepared.inlines,
+        &prepared.str_pool,
+        diagnostics,
+    )?;
+    Ok(node_types::generate_node_types_json(
+        &prepared.syntax_grammar,
+        &prepared.inlines,
+        &prepared.lexical_grammar,
+        &prepared.simple_aliases,
+        &prepared.variable_info,
+        &prepared.str_pool,
+        &surviving_productions,
+    )?)
+}
+
+fn generate_parser_with_tail_sharing(
+    input_grammar: InputGrammar,
+    tail_sharing: TailSharing,
+    semantic_version: Option<(u8, u8, u8)>,
+    report_symbol_name: Option<&str>,
+    optimizations: OptLevel,
+    diagnostics: &mut Vec<Diagnostic>,
+    profile: Option<&GenerationProfile>,
+) -> GenerateResult<GeneratedParser> {
     let grammar_name = input_grammar.name;
     let PreparedOutput {
         name_roles,
@@ -569,7 +647,7 @@ fn generate_parser_for_grammar_with_opts(
         simple_aliases,
         variable_info,
         str_pool,
-    } = prepare_node_types_grammar(input_grammar, diagnostics)?;
+    } = prepare_node_types_grammar(input_grammar, tail_sharing, diagnostics)?;
     let supertype_symbol_map =
         node_types::get_supertype_symbol_map(&syntax_grammar, &simple_aliases, &variable_info);
     let tables = build_tables(

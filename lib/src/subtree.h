@@ -155,11 +155,15 @@ typedef struct {
 // arrays of finished cursors for reuse; only the first `active` are in use.
 typedef struct {
   SubtreeArray pairs;
+  // The children of the current pair where a shared tail is replaced by its children.
+  SubtreeArray left_children;
+  SubtreeArray right_children;
   Array(RepetitionCursor) cursors;
   uint32_t active;
 } CompareState;
 
 typedef struct {
+  const TSLanguage *language;
   TSNameRoleStore *role_store;
   bool has_promoted_identifiers;
   TreeArena arena;
@@ -237,6 +241,7 @@ MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);
 void wb_ts_subtree_release(SubtreePool *pool, Subtree self);
 int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
+uint32_t wb_ts_subtree_unshared_child_count(Subtree self, const TSLanguage *language);
 void wb_ts_subtree_set_symbol(
   SubtreePool *pool, MutableSubtree *self, TSSymbol symbol, const TSLanguage *language
 );

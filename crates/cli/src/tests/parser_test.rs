@@ -1501,6 +1501,58 @@ fn test_keywords_that_prefix_each_other_share_parse_states() {
 }
 
 #[test]
+fn test_tokens_after_optional_parts_share_parse_states() {
+    let state_count = |tail: &str| {
+        let token = |text: String| serde_json::json!({"type": "STRING", "value": text});
+        let optional = |text: char| {
+            serde_json::json!({
+                "type": "CHOICE",
+                "members": [token(text.to_string()), {"type": "BLANK"}],
+            })
+        };
+        let mut members = "abcd".chars().map(optional).collect::<Vec<_>>();
+        members.extend(tail.chars().map(|text| token(text.to_string())));
+        let grammar = serde_json::json!({
+            "name": format!("tokens_after_optional_parts_{}", tail.len()),
+            "rules": {"program": {
+                "type": "REPEAT",
+                "content": {"type": "SYMBOL", "name": "item"},
+            }, "item": {"type": "SEQ", "members": members}},
+        });
+        let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+        let language = get_test_language(&name, &code, None);
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let tree = parser.parse(format!("abcd{tail}bd{tail}{tail}")).unwrap();
+        assert_eq!(tree.root_node().to_sexp(), "(program (item) (item) (item))");
+        language.parse_state_count()
+    };
+    assert_eq!(state_count("efghijkl"), state_count("efgh") + 4);
+}
+
+#[test]
+fn test_warning_about_unshared_tails() {
+    let warnings = |fixture: &str| {
+        let path = fixtures_dir().join("test_grammars").join(fixture);
+        let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();
+        let mut diagnostics = Vec::new();
+        tree_sitter_generate::generate_parser_for_grammar(
+            &grammar,
+            None,
+            tree_sitter_generate::OptLevel::default(),
+            &mut diagnostics,
+        )
+        .unwrap();
+        diagnostics
+    };
+    assert_eq!(warnings("shared_rule_tails"), []);
+    assert_eq!(
+        warnings("shared_rule_tails_with_ambiguous_fields"),
+        [tree_sitter_generate::Diagnostic::UnsharedTails]
+    );
+}
+
+#[test]
 fn test_recovery_accepts_keywords_as_command_names() {
     let path = fixtures_dir().join("test_grammars/keyword_reuse");
     let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();
@@ -3847,8 +3899,7 @@ fn test_parsing_with_logging() {
         .unwrap();
 
     assert!(messages.iter().any(|(kind, message)| {
-        *kind == LogType::Parse
-            && message.starts_with("reduce sym:struct_item, child_count:3, state:")
+        *kind == LogType::Parse && message.starts_with("reduce sym:struct_item, child_count:")
     }));
     assert!(messages.contains(&(LogType::Lex, "skip character:' '".to_string())));
 

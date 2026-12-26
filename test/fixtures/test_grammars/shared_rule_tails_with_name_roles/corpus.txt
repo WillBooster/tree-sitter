@@ -1,0 +1,44 @@
+================================
+Name bound through a rule with modifiers
+================================
+
+type T;
+use T;
+let * const * restrict volatile atomic T;
+use T;
+
+---
+
+(program
+  (type_definition
+    name: (name))
+  (use
+    (type_use
+      (name)))
+  (declaration
+    declarator: (pointer
+      declarator: (pointer
+        declarator: (name))))
+  (use
+    (value_use
+      (name))))
+
+================================
+Name bound through an inlined rule
+================================
+
+type T;
+let & const restrict volatile atomic T [ ];
+use T;
+
+---
+
+(program
+  (type_definition
+    name: (name))
+  (declaration
+    declarator: (reference
+      declarator: (name)))
+  (use
+    (value_use
+      (name))))

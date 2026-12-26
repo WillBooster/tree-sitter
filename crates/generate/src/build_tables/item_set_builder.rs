@@ -349,8 +349,11 @@ impl<'a> ParseItemSetBuilder<'a> {
                         } else if processed_non_terminals.insert(symbol) {
                             symbols_to_process.push(symbol);
                         }
-                        *reserved_first_set =
-                            (*reserved_first_set).max(ReservedWordSetId(u32::from(step.reserved)));
+                        // Only the steps of the word itself decide what it reserves there.
+                        if syntax_grammar.word_token == Some(symbol) {
+                            *reserved_first_set = (*reserved_first_set)
+                                .max(ReservedWordSetId(u32::from(step.reserved)));
+                        }
                     }
                 }
             }

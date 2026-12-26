@@ -6,6 +6,7 @@ mod flatten_grammar;
 mod intern_symbols;
 mod pattern;
 mod process_inlines;
+mod share_tails;
 
 use std::{
     cmp::Ordering,
@@ -34,11 +35,12 @@ use crate::{
 pub use self::expand_tokens::expand_tokens;
 use self::{
     expand_repeats::{ExpandRepeatsError, expand_repeats},
-    extract_default_aliases::extract_default_aliases,
+    extract_default_aliases::{extract_default_aliases, remove_default_aliases},
     extract_tokens::extract_tokens,
     flatten_grammar::flatten_grammar,
     intern_symbols::intern_symbols,
     process_inlines::process_inlines,
+    share_tails::share_tails,
 };
 use super::{
     Diagnostic,
@@ -120,10 +122,18 @@ pub struct PreparedGrammar {
     pub str_pool: StrPool,
 }
 
+/// Whether the productions of a rule share their ends in hidden rules, for fewer parse states.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TailSharing {
+    Enabled,
+    Disabled,
+}
+
 /// Transform an input grammar into separate components that are ready
 /// for parse table construction.
 pub fn prepare_grammar(
     mut g: InputGrammar,
+    tail_sharing: TailSharing,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> PrepareGrammarResult<PreparedGrammar> {
     validate_precedences(&g)?;
@@ -164,10 +174,21 @@ pub fn prepare_grammar(
         &nullable_variables,
     )?;
 
-    let default_aliases = extract_default_aliases(&g, &ext_meta, &mut out);
+    // Sharing changes how often an alias occurs, which must not change the choice of the default.
+    let default_aliases = extract_default_aliases(&g, &ext_meta, &out);
+    let tail_owners = match tail_sharing {
+        TailSharing::Enabled => share_tails(&mut g, &mut ext_meta, &mut out),
+        TailSharing::Disabled => FxHashMap::default(),
+    };
+    remove_default_aliases(&default_aliases, &mut out);
     let inlines = process_inlines(&g, &ext_meta, &mut out)?;
 
-    let (syntax_grammar, str_pool) = assemble_syntax_grammar(g, ext_meta, out);
+    let (mut syntax_grammar, str_pool) = assemble_syntax_grammar(g, ext_meta, out);
+    for (tail, owner) in tail_owners {
+        let owner = syntax_grammar.conflict_owner(owner);
+        syntax_grammar.conflict_owners.insert(tail, owner);
+        syntax_grammar.shared_tails.insert(tail);
+    }
     Ok(PreparedGrammar {
         syntax_grammar,
         lexical_grammar,

@@ -333,6 +333,7 @@ TSSymbolMetadata wb_ts_language_symbol_metadata(
     .named = (flags & TS_SYMBOL_METADATA_NAMED) != 0,
     .supertype = (flags & TS_SYMBOL_METADATA_SUPERTYPE) != 0,
     .immediate = (flags & TS_SYMBOL_METADATA_IMMEDIATE) != 0,
+    .shared_tail = (flags & TS_SYMBOL_METADATA_SHARED_TAIL) != 0,
   };
 }
 
