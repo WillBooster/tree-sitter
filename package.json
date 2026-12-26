@@ -31,7 +31,7 @@
     "@types/bun": "1.5.0",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/prettier-config": "10.4.0",
-    "@willbooster/wb": "24.6.0",
+    "@willbooster/wb": "25.1.2",
     "lefthook": "2.3.3",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.1.2000",
