@@ -1407,6 +1407,7 @@ impl<'a> ParseTableBuilder<'a> {
                             && entry.actions.len() == 2
                             && conflicting_items.iter().all(|item| {
                                 item.step_index == step_index
+                                    && item.production(self.syntax_grammar).dynamic_precedence == 0
                                     && (item.is_done()
                                         || self.is_rest_repeatable(item, conflicting_lookahead))
                             })
@@ -1830,7 +1831,8 @@ impl<'a> ParseTableBuilder<'a> {
             .peekable();
         alternatives.peek().is_some()
             && alternatives.all(|alternative| {
-                (longer.requires_eof_lookahead || !alternative.requires_eof_lookahead)
+                alternative.dynamic_precedence == 0
+                    && (longer.requires_eof_lookahead || !alternative.requires_eof_lookahead)
                     && rest
                         .iter()
                         .map(content)
