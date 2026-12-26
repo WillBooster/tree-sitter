@@ -74,3 +74,13 @@ do
 ---
 
 (ERROR)
+
+===============================
+Unexpected characters at the start
+===============================
+
+# # #
+
+---
+
+(ERROR (UNEXPECTED '#') (UNEXPECTED '#'))

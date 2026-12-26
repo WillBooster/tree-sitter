@@ -1,0 +1,37 @@
+==================================
+Text that no token can start with
+==================================
+
+# # #
+
+---
+
+(document
+  (ERROR (UNEXPECTED '#')))
+
+==================================
+Blocks with missing words
+==================================
+
+do #
+
+---
+
+(document
+  (ERROR
+    (ERROR (UNEXPECTED '#'))
+    (MISSING word)
+    (MISSING word)
+    (MISSING word)))
+
+==================================
+Repetitions of the same empty token
+==================================
+
+[ a [ b
+
+---
+
+(document
+  (list (word))
+  (list (word)))
