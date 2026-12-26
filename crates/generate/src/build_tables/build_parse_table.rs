@@ -24,7 +24,7 @@ use crate::{
     Diagnostic,
     build_tables::item::{LookaheadSetPool, START_PRODUCTION_ID, prec_display},
     grammars::{
-        LexicalGrammar, PrecedenceEntry, ProductionStep, ReservedWordSetId, SyntaxGrammar,
+        LexicalGrammar, PrecedenceEntry, ProdRef, ProductionStep, ReservedWordSetId, SyntaxGrammar,
         VariableType,
     },
     node_types::VariableInfo,
@@ -1300,16 +1300,21 @@ impl<'a> ParseTableBuilder<'a> {
         }
 
         if matches!(entry.actions.last(), Some(ParseAction::Shift { .. })) {
-            // The generated rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
-            // reduce. An alternative of a hidden rule can have the same symbols, but only the
-            // generated production has plain steps.
+            // The generated production `repeat -> repeat repeat` is ambiguous on purpose; resolve it
+            // to reduce. An alternative of a hidden rule can have the same symbols but other
+            // properties, so compare the whole production.
             let variable_index = conflicting_items.iter().next().unwrap().variable_index;
             let repeat = Symbol::non_terminal(variable_index as usize);
             let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
+            let concatenation = ProdRef {
+                steps: &[plain_step; 2],
+                dynamic_precedence: 0,
+                requires_eof_lookahead: false,
+            };
             if self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
                 && conflicting_items.iter().all(|item| {
                     item.variable_index == variable_index
-                        && item.production(self.syntax_grammar).steps == [plain_step; 2]
+                        && item.production(self.syntax_grammar) == concatenation
                 })
             {
                 entry.actions.pop();
