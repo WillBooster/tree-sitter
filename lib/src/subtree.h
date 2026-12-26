@@ -57,8 +57,17 @@ extern "C" {
 #include "./parse_rank.h"
 
 typedef struct {
-  _Alignas(8) Length padding;
+  Length padding;
   Length size;
+} SubtreeLengths;
+
+typedef union LengthSlot {
+  SubtreeLengths value;
+  union LengthSlot *next;
+} LengthSlot;
+
+typedef struct {
+  _Alignas(8) uint64_t lengths;
   uint32_t error_cost;
   uint32_t child_count;
   uint32_t scanner_state_id;
@@ -142,6 +151,7 @@ typedef struct TreeArenaSlab {
 typedef struct {
   TreeArenaSlab *head;
   void *free_bins[TREE_ARENA_BIN_COUNT];
+  LengthSlot *free_lengths;
 } TreeArena;
 
 // The two sides of a repetition comparison, walked in step from their ends.
@@ -239,6 +249,7 @@ Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *, Subtree, uint32_t);
 MutableSubtree wb_ts_subtree_make_mut(SubtreePool *pool, Subtree self);
 void wb_ts_subtree_retain(Subtree self);
 void wb_ts_subtree_release(SubtreePool *pool, Subtree self);
+void wb_ts_subtree_recycle_lengths(SubtreePool *pool, SubtreeHeapData *node);
 int wb_ts_subtree_compare(Subtree left, Subtree right, SubtreePool *pool);
 uint32_t wb_ts_subtree_unshared_child_count(Subtree self, const TSLanguage *language);
 void wb_ts_subtree_set_symbol(
@@ -384,6 +395,31 @@ static inline void ts_subtree_set_extra(MutableSubtree *self, bool is_extra) {
   }
 }
 
+// Each half stores a 15-bit byte count and an 8-bit row and column. On
+// one line the column equals the byte count. An odd word instead points
+// to both full lengths in the tree's arena.
+static inline Length ts_subtree_short_length(uint32_t bits) {
+  uint32_t bytes = (bits >> 1) & 0x7fff;
+  uint32_t rows = (bits >> 16) & 0xff;
+  return (Length) {.bytes = bytes, .extent = {rows, rows ? bits >> 24 : bytes}};
+}
+
+static inline LengthSlot *ts_subtree_long_lengths(uint64_t bits) {
+  return (LengthSlot *)(uintptr_t)(bits - 1);
+}
+
+static inline Length ts_subtree_heap_padding(const SubtreeHeapData *data) {
+  return data->lengths & 1
+    ? ts_subtree_long_lengths(data->lengths)->value.padding
+    : ts_subtree_short_length((uint32_t)data->lengths);
+}
+
+static inline Length ts_subtree_heap_size(const SubtreeHeapData *data) {
+  return data->lengths & 1
+    ? ts_subtree_long_lengths(data->lengths)->value.size
+    : ts_subtree_short_length((uint32_t)(data->lengths >> 32));
+}
+
 static inline Length ts_subtree_padding(Subtree self) {
   if (ts_subtree_is_inline(self)) {
     uint64_t raw = ts_subtree_inline_raw(self.bits);
@@ -397,7 +433,7 @@ static inline Length ts_subtree_padding(Subtree self) {
     if (raw & SUBTREE_INLINE_SCANNER_STATE) result.extent.column = result.bytes - result.extent.row;
     return result;
   }
-  return self.ptr->padding;
+  return ts_subtree_heap_padding(self.ptr);
 }
 
 static inline Length ts_subtree_size(Subtree self) {
@@ -406,7 +442,7 @@ static inline Length ts_subtree_size(Subtree self) {
     Length result = {.bytes = bytes, .extent = {0, bytes}};
     return result;
   }
-  return self.ptr->size;
+  return ts_subtree_heap_size(self.ptr);
 }
 
 static inline Length ts_subtree_total_size(Subtree self) {
