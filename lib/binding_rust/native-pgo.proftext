@@ -13,7 +13,7 @@ lib.c:_array__delete
 # Num Counters:
 2
 # Counter Values:
-1192740
+754196
 463892
 
 lib.c:_array__erase
@@ -1232,10 +1232,10 @@ lib.c:scanner_state_aa_skew
 # Num Counters:
 4
 # Counter Values:
-71603
-32198
-35368
-32198
+71621
+32188
+35353
+32188
 
 lib.c:scanner_state_aa_split
 # Func Hash:
@@ -1243,11 +1243,11 @@ lib.c:scanner_state_aa_split
 # Num Counters:
 5
 # Counter Values:
-71603
-71603
-12428
-14449
-12428
+71621
+71621
+12441
+14464
+12441
 
 lib.c:scanner_state_bucket_find
 # Func Hash:
@@ -1256,9 +1256,9 @@ lib.c:scanner_state_bucket_find
 4
 # Counter Values:
 373673
-384585
+384688
 255133
-39926
+39880
 
 lib.c:scanner_state_bucket_insert
 # Func Hash:
@@ -1267,11 +1267,11 @@ lib.c:scanner_state_bucket_insert
 6
 # Counter Values:
 186844
-126786
-71603
-37962
-71603
-37962
+126785
+71621
+37996
+71621
+37996
 
 lib.c:scanner_state_compare_key
 # Func Hash:
@@ -1279,9 +1279,9 @@ lib.c:scanner_state_compare_key
 # Num Counters:
 5
 # Counter Values:
-456188
-201049
-73567
+456309
+201170
+73505
 6
 0
 
@@ -1468,9 +1468,9 @@ lib.c:stack__is_viable_budget_head
 
 lib.c:stack__iter
 # Func Hash:
-15404401870455163534
+15182579243840038544
 # Num Counters:
-95
+94
 # Counter Values:
 109636
 40164
@@ -1563,10 +1563,9 @@ lib.c:stack__iter
 0
 0
 0
+0
+0
 40164
-0
-0
-0
 
 lib.c:stack__materialize_reduction
 # Func Hash:
@@ -2126,9 +2125,9 @@ lib.c:stack_node__pair_slot
 6
 # Counter Values:
 452
-454
+458
 452
-2
+6
 0
 0
 
@@ -6433,11 +6432,11 @@ lib.c:ts_parser__dry_run_state
 76898
 31
 0
-34612
+34589
 34448
 34448
 34448
-34493
+34491
 34448
 
 lib.c:ts_parser__empty_token_at_end
