@@ -35,6 +35,9 @@ pub fn run_fixtures(args: &GenerateFixtures) -> Result<()> {
         if grammar_name == "bash" {
             adapt_bash_operators(&grammar_dir.join("src/grammar.json"))?;
         }
+        if matches!(grammar_name, "javascript" | "typescript" | "tsx") {
+            adapt_class_method_semicolon(&grammar_dir.join("src/grammar.json"))?;
+        }
         if matches!(grammar_name, "typescript" | "tsx") {
             adapt_typescript_class_conflict(&grammar_dir.join("src/grammar.json"))?;
         }
@@ -126,6 +129,30 @@ fn build_wasm_grammar(
         &output,
         &format!("Failed to build {grammar_name} parser to wasm"),
     )
+}
+
+/// Leaves a `;` after a method to the class body, which repeats it on its own.
+fn adapt_class_method_semicolon(path: &Path) -> Result<()> {
+    let mut grammar: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+    let elements = grammar["rules"]["class_body"]["members"][1]["content"]["members"]
+        .as_array_mut()
+        .context("Missing class body elements")?;
+    let method = elements
+        .first_mut()
+        .and_then(|element| element["members"].as_array_mut())
+        .context("Missing class method")?;
+    let blank = serde_json::json!({"type": "BLANK"});
+    let semicolon = serde_json::json!({"type": "STRING", "value": ";"});
+    let any_semicolon = serde_json::json!({"type": "SYMBOL", "name": "_semicolon"});
+    let automatic_semicolon = serde_json::json!({"type": "SYMBOL", "name": "_automatic_semicolon"});
+    let optional = |rule| serde_json::json!({"type": "CHOICE", "members": [rule, blank]});
+    if method.last() == Some(&optional(&semicolon)) {
+        method.pop();
+    } else if method.last() == Some(&optional(&any_semicolon)) {
+        *method.last_mut().unwrap() = optional(&automatic_semicolon);
+    }
+    fs::write(path, serde_json::to_vec_pretty(&grammar)?)?;
+    Ok(())
 }
 
 fn adapt_typescript_class_conflict(path: &Path) -> Result<()> {

@@ -1,0 +1,17 @@
+Unresolved conflict for symbol sequence:
+
+  'a'  •  'b'  …
+
+Possible interpretations:
+
+  1:  (source_repeat1  'a'  •  'b')
+  2:  (source_repeat1  'a')  •  'b'  …
+
+Repetition rules used in this conflict:
+
+  source_repeat1: used by source
+
+Possible resolutions:
+
+  1:  Write the interpretations as separate repeated alternatives with different precedences, or specify an associativity if they are the same production
+  2:  Add a conflict for these rules: `source`

@@ -23,7 +23,10 @@ use super::{
 use crate::{
     Diagnostic,
     build_tables::item::{LookaheadSetPool, START_PRODUCTION_ID, prec_display},
-    grammars::{LexicalGrammar, PrecedenceEntry, ReservedWordSetId, SyntaxGrammar, VariableType},
+    grammars::{
+        LexicalGrammar, PrecedenceEntry, ProdRef, ProductionStep, ReservedWordSetId, SyntaxGrammar,
+        VariableType,
+    },
     node_types::VariableInfo,
     rules::{Associativity, Precedence, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
@@ -481,6 +484,7 @@ pub struct Interpretation {
 pub enum Resolution {
     Precedence { symbols: Vec<String> },
     Associativity { symbols: Vec<String> },
+    RepeatedAlternatives,
     AddConflict { symbols: Vec<String> },
 }
 
@@ -599,6 +603,12 @@ impl std::fmt::Display for Resolution {
                 ", ",
                 "",
             ),
+            Self::RepeatedAlternatives => {
+                return write!(
+                    f,
+                    "Write the interpretations as separate repeated alternatives with different precedences, or specify an associativity if they are the same production"
+                );
+            }
             Self::AddConflict { symbols } if symbols.is_empty() => {
                 return write!(f, "Add an empty set `[]` to `conflicts`");
             }
@@ -1293,15 +1303,22 @@ impl<'a> ParseTableBuilder<'a> {
         }
 
         if matches!(entry.actions.last(), Some(ParseAction::Shift { .. })) {
-            // If all of the items in the conflict have the same parent symbol,
-            // and that parent symbol is auxiliary, then this is the intentional
-            // shift-reduce ambiguity of a binary repeat rule; resolve it to reduce.
-            let conflicting_variable_index =
-                conflicting_items.iter().next().unwrap().variable_index;
-            if self.syntax_grammar.variables[conflicting_variable_index as usize].is_auxiliary()
-                && conflicting_items
-                    .iter()
-                    .all(|item| item.variable_index == conflicting_variable_index)
+            // The generated production `repeat -> repeat repeat` is ambiguous on purpose; resolve it
+            // to reduce. An alternative of a hidden rule can have the same symbols but other
+            // properties, so compare the whole production.
+            let variable_index = conflicting_items.iter().next().unwrap().variable_index;
+            let repeat = Symbol::non_terminal(variable_index as usize);
+            let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
+            let concatenation = ProdRef {
+                steps: &[plain_step; 2],
+                dynamic_precedence: 0,
+                requires_eof_lookahead: false,
+            };
+            if self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
+                && conflicting_items.iter().all(|item| {
+                    item.variable_index == variable_index
+                        && item.production(self.syntax_grammar) == concatenation
+                })
             {
                 entry.actions.pop();
                 return Ok(());
@@ -1482,6 +1499,12 @@ impl<'a> ParseTableBuilder<'a> {
             .collect::<Vec<_>>();
         conflict_error.possible_interpretations = interpretations;
 
+        let variable_index = conflicting_items.iter().next().unwrap().variable_index;
+        let is_in_repeat = self.syntax_grammar.variables[variable_index as usize].is_auxiliary()
+            && conflicting_items
+                .iter()
+                .all(|item| item.variable_index == variable_index);
+
         let mut shift_items = Vec::new();
         let mut reduce_items = Vec::new();
         for item in conflicting_items {
@@ -1508,7 +1531,12 @@ impl<'a> ParseTableBuilder<'a> {
             result
         };
 
-        if actual_conflict.len() > 1 {
+        // The generated rule of a repetition has no declaration to edit, so do not name it.
+        if is_in_repeat {
+            conflict_error
+                .possible_resolutions
+                .push(Resolution::RepeatedAlternatives);
+        } else if actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
                 let names = get_rule_names(&shift_items);
                 conflict_error
@@ -1526,7 +1554,7 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
 
-        if considered_associativity {
+        if considered_associativity && !is_in_repeat {
             let names = get_rule_names(&reduce_items);
             conflict_error
                 .possible_resolutions
