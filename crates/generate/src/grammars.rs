@@ -318,7 +318,7 @@ pub struct ExternalToken {
     pub merge_blockers: Option<Vec<Symbol>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SyntaxGrammar {
     pub variables: Vec<SyntaxVariable>,
     pub extra_symbols: Vec<Symbol>,

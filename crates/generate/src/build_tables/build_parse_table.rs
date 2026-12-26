@@ -455,24 +455,6 @@ pub enum ParseTableBuilderError {
     StateCount(usize),
 }
 
-impl ParseTableBuilderError {
-    /// The rules that the grammar has to name in a conflict, or none if the error is another one.
-    #[must_use]
-    pub fn undeclared_conflict(&self) -> &[String] {
-        let Self::Conflict(error) = self else {
-            return &[];
-        };
-        error
-            .possible_resolutions
-            .iter()
-            .find_map(|resolution| match resolution {
-                Resolution::AddConflict { symbols } => Some(symbols.as_slice()),
-                Resolution::Precedence { .. } | Resolution::Associativity { .. } => None,
-            })
-            .unwrap_or_default()
-    }
-}
-
 #[derive(Default, Debug, Serialize, Error, Deserialize)]
 pub struct ConflictError {
     pub symbol_sequence: Vec<String>,

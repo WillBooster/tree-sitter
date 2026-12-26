@@ -1532,34 +1532,24 @@ fn test_tokens_after_optional_parts_share_parse_states() {
 
 #[test]
 fn test_warning_about_unshared_tails() {
-    let warnings = |fixture: &str, extra_conflict: Option<&str>| {
+    let warnings = |fixture: &str| {
         let path = fixtures_dir().join("test_grammars").join(fixture);
         let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();
-        let mut grammar: serde_json::Value = serde_json::from_str(&grammar).unwrap();
-        if let Some(conflict) = extra_conflict {
-            let conflicts = grammar["conflicts"].as_array_mut().unwrap();
-            conflicts.push(serde_json::json!([conflict]));
-        }
         let mut diagnostics = Vec::new();
         tree_sitter_generate::generate_parser_for_grammar(
-            &grammar.to_string(),
+            &grammar,
             None,
             tree_sitter_generate::OptLevel::default(),
             &mut diagnostics,
         )
         .unwrap();
         diagnostics
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
     };
-    assert_eq!(warnings("shared_rule_tails", None), [""; 0]);
-    let fixture = "shared_rule_tails_with_ambiguous_fields";
-    let unshared = "the parser is larger than usual, because its rules cannot share their ends. \
-        they can with a conflict for these rules: `declaration`";
-    assert_eq!(warnings(fixture, None), [unshared]);
-    assert_eq!(warnings(fixture, Some("expression")), [unshared]);
-    assert_eq!(warnings(fixture, Some("declaration")), [""; 0]);
+    assert_eq!(warnings("shared_rule_tails"), []);
+    assert_eq!(
+        warnings("shared_rule_tails_with_ambiguous_fields"),
+        [tree_sitter_generate::Diagnostic::UnsharedTails]
+    );
 }
 
 #[test]

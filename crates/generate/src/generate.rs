@@ -275,11 +275,8 @@ pub enum Diagnostic {
     SupertypeInlined {
         name: String,
     },
-    /// The parser was generated without shared parse states, because sharing them causes an undeclared
-    /// conflict between the rules.
-    UnsharedTails {
-        rules: Vec<String>,
-    },
+    /// The parser was generated without shared parse states, because its tables fail to build with them.
+    UnsharedTails,
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -313,18 +310,11 @@ impl std::fmt::Display for Diagnostic {
                     name.as_deref().unwrap_or("<ANONYMOUS>")
                 )?;
             }
-            Self::UnsharedTails { rules } => {
+            Self::UnsharedTails => {
                 write!(
                     f,
                     "the parser is larger than usual, because its rules cannot share their ends."
                 )?;
-                if !rules.is_empty() {
-                    write!(
-                        f,
-                        " they can with a conflict for these rules: `{}`",
-                        rules.join("`, `")
-                    )?;
-                }
             }
             Self::UnsupportedRegexFlag { flag, pattern } => {
                 write!(f, "unsupported regex flag `{flag}` in pattern `{pattern}`")?;
@@ -604,15 +594,9 @@ fn with_shared_tails<T>(
         TailSharing::Enabled,
         &mut shared_diagnostics,
     );
-    if let Err(GenerateError::BuildTables(error)) = &result {
+    if matches!(result, Err(GenerateError::BuildTables(_))) {
         let unshared = generate(input_grammar, TailSharing::Disabled, diagnostics)?;
-        // The rest of the error shows productions that the grammar does not contain.
-        let rules = error.undeclared_conflict().to_vec();
-        if !rules.is_empty() {
-            // Only sharing can need a declared conflict, so this build cannot tell that it is unnecessary.
-            diagnostics.retain(|entry| !matches!(entry, Diagnostic::UnnecessaryConflicts(_)));
-        }
-        diagnostics.push(Diagnostic::UnsharedTails { rules });
+        diagnostics.push(Diagnostic::UnsharedTails);
         return Ok(unshared);
     }
     diagnostics.append(&mut shared_diagnostics);
