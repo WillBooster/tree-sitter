@@ -82,7 +82,7 @@ bool tree_sitter_uses_current_column_external_scanner_scan(
       lexer->advance(lexer, false);
     }
     uint32_t column = lexer->get_column(lexer);
-    if (column > self->indents[self->indent_count - 1]) {
+    if (self->indent_count < sizeof(self->indents) && column > self->indents[self->indent_count - 1]) {
       self->indents[self->indent_count++] = column - 2;
       lexer->result_symbol = INDENT;
       return true;
