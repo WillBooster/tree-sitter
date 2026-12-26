@@ -7,8 +7,9 @@ typedef struct {
   const Subtree *subtree;
   Length position;
   uint32_t child_index;
-  uint32_t structural_child_index;
   uint32_t descendant_index;
+  // Only reductions (uint8_t arity) have fields or aliases. Wider error nodes need only child_index.
+  uint16_t structural_child_index;
   TSFieldId inherited_field_id;
 } TreeCursorEntry;
 

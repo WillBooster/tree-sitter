@@ -13,7 +13,7 @@ typedef struct {
   const TSTree *tree;
   Length position;
   uint32_t child_index;
-  uint32_t structural_child_index;
+  uint16_t structural_child_index;
   uint32_t descendant_index;
   const TSSymbol *alias_sequence;
 } CursorChildIterator;
@@ -343,7 +343,14 @@ TreeCursorStep wb_ts_tree_cursor_goto_sibling_internal(
   uint32_t initial_size = self->stack.size;
 
   while (self->stack.size > 1) {
+    if (self->stack.size < initial_size && ts_tree_cursor_is_entry_visible(self, self->stack.size - 1)) break;
+
     TreeCursorEntry entry = array_pop(&self->stack);
+    if (
+      advance == ts_tree_cursor_child_iterator_next &&
+      entry.child_index + 1 == ts_subtree_child_count(*array_back(&self->stack)->subtree)
+    ) continue;
+
     CursorChildIterator iterator = ts_tree_cursor_iterate_children(self);
     iterator.child_index = entry.child_index;
     iterator.structural_child_index = entry.structural_child_index;
@@ -352,7 +359,6 @@ TreeCursorStep wb_ts_tree_cursor_goto_sibling_internal(
 
     bool visible = false;
     advance(&iterator, &entry, &visible);
-    if (visible && self->stack.size + 1 < initial_size) break;
 
     while (advance(&iterator, &entry, &visible)) {
       if (visible) {
