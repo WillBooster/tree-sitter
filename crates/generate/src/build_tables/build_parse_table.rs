@@ -1269,7 +1269,6 @@ impl<'a> ParseTableBuilder<'a> {
         // Determine which items in the set conflict with each other, and the
         // precedences associated with SHIFT vs REDUCE actions.
         let mut considered_associativity = false;
-        let mut can_repeat_rest = false;
         let mut shift_precedence = Vec::<(Precedence, Symbol)>::new();
         let mut conflicting_items = BTreeSet::new();
         for ParseItemSetEntry {
@@ -1318,11 +1317,13 @@ impl<'a> ParseTableBuilder<'a> {
                     .all(|item| item.variable_index == conflicting_variable_index);
 
             // The binary rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
-            // reduce.
+            // reduce. An alternative of a hidden rule can have the same symbols, but only the
+            // generated rule has plain steps.
+            let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
             if is_in_repeat
-                && conflicting_items.iter().all(|item| {
-                    is_concatenation(item.production(self.syntax_grammar).steps, repeat)
-                })
+                && conflicting_items
+                    .iter()
+                    .all(|item| item.production(self.syntax_grammar).steps == [plain_step; 2])
             {
                 entry.actions.pop();
                 return Ok(());
@@ -1399,20 +1400,7 @@ impl<'a> ParseTableBuilder<'a> {
                     (false, false, true) => {
                         entry.actions.keep_last();
                     }
-                    _ => {
-                        // A repeated choice can contain itself, so only alternatives that start at
-                        // the same token are known to belong to the same repetition.
-                        let step_index = conflicting_items.iter().next().unwrap().step_index;
-                        can_repeat_rest = is_in_repeat
-                            && entry.actions.len() == 2
-                            && conflicting_items.iter().all(|item| {
-                                item.step_index == step_index
-                                    && item.production(self.syntax_grammar).dynamic_precedence == 0
-                                    && (item.is_done()
-                                        || self.is_rest_repeatable(item, conflicting_lookahead))
-                            })
-                            && !self.can_follow_repetition(repeat, conflicting_lookahead);
-                    }
+                    _ => {}
                 }
             }
         }
@@ -1449,17 +1437,6 @@ impl<'a> ParseTableBuilder<'a> {
                 self.actual_conflicts.remove(conflict);
                 return Ok(());
             }
-        }
-
-        // The rest of the longer alternative is an alternative of its own, so reducing keeps the
-        // input valid, as for the `;` in `repeat(choice(seq(method, optional(';')), ';'))`.
-        if can_repeat_rest {
-            self.terminal_entries
-                .get_mut(conflicting_lookahead)
-                .unwrap()
-                .actions
-                .pop();
-            return Ok(());
         }
 
         let mut conflict_error = ConflictError {
@@ -1802,80 +1779,6 @@ impl<'a> ParseTableBuilder<'a> {
         parents
     }
 
-    /// Whether the rest of an unfinished alternative of a repeated choice is an alternative of its
-    /// own, and the only one that can start with the lookahead.
-    fn is_rest_repeatable(&self, item: &ParseItem, lookahead: Symbol) -> bool {
-        let content = |step: &ProductionStep| {
-            (
-                step.symbol(),
-                step.precedence(),
-                step.associativity(),
-                step.reserved,
-            )
-        };
-        let longer = item.production(self.syntax_grammar);
-        let rest = &longer.steps[item.step_index as usize..];
-        let repeat = Symbol::non_terminal(item.variable_index as usize);
-        let mut alternatives = self
-            .syntax_grammar
-            .variable_prod_ids(item.variable_index as usize)
-            .map(|id| self.syntax_grammar.production(id))
-            .filter(|alternative| {
-                !is_concatenation(alternative.steps, repeat)
-                    && alternative.steps.first().is_some_and(|step| {
-                        self.item_set_builder
-                            .first_set(step.symbol())
-                            .contains(lookahead)
-                    })
-            })
-            .peekable();
-        alternatives.peek().is_some()
-            && alternatives.all(|alternative| {
-                alternative.dynamic_precedence == 0
-                    && (longer.requires_eof_lookahead || !alternative.requires_eof_lookahead)
-                    && rest
-                        .iter()
-                        .map(content)
-                        .eq(alternative.steps.iter().map(content))
-            })
-    }
-
-    fn can_follow_repetition(&self, repeat: Symbol, lookahead: Symbol) -> bool {
-        let mut seen = FxHashSet::default();
-        let mut pending = vec![repeat];
-        while let Some(symbol) = pending.pop() {
-            if !seen.insert(symbol) {
-                continue;
-            }
-            for index in 0..self.syntax_grammar.variables.len() {
-                let variable = Symbol::non_terminal(index);
-                for id in self.syntax_grammar.variable_prod_ids(index) {
-                    let steps = self.syntax_grammar.production(id).steps;
-                    if variable == repeat && is_concatenation(steps, repeat) {
-                        continue;
-                    }
-                    for (position, _) in steps
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, step)| step.symbol() == symbol)
-                    {
-                        match steps.get(position + 1).map(|next| next.symbol()) {
-                            // The next element of an outer list can start with the lookahead.
-                            None if variable == repeat => return true,
-                            None => pending.push(variable),
-                            Some(next) => {
-                                if self.item_set_builder.first_set(next).contains(lookahead) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        false
-    }
-
     fn compare_precedence(
         grammar: &SyntaxGrammar,
         left: Precedence,
@@ -2045,10 +1948,4 @@ pub fn build_parse_table<'a>(
         str_pool,
     )
     .build(diagnostics)
-}
-
-/// Whether these are the steps of the production `repeat -> repeat repeat` that the generator adds
-/// to a repetition. An alternative of a hidden rule can have the same symbols, but not plain steps.
-fn is_concatenation(steps: &[ProductionStep], repeat: Symbol) -> bool {
-    steps == [ProductionStep::pack(repeat, Precedence::None, None, None, None, 0); 2]
 }
