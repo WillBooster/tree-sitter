@@ -3927,12 +3927,12 @@ TSParser *wb_ts_parser_new(void) {
 void wb_ts_parser_delete(TSParser *self) {
   if (!self) return;
 
-  wb_ts_parser_set_language(self, NULL);
+  wb_ts_parser_reset(self);
   wb_ts_stack_delete(self->stack);
   array_delete(&self->reduce_actions);
+  wb_ts_language_delete(self->language);
   wb_ts_wasm_store_delete(self->wasm_store);
   wb_ts_lexer_delete(&self->lexer);
-  ts_parser__clear_cached_token(self);
   wb_ts_subtree_pool_delete(&self->tree_pool);
   ts_parser__delete_name_roles(self);
   array_delete(&self->scanner_states.bytes);
