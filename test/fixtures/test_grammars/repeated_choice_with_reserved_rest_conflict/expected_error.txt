@@ -1,0 +1,17 @@
+Unresolved conflict for symbol sequence:
+
+  'static'  •  id  …
+
+Possible interpretations:
+
+  1:  (source_repeat1  'static'  •  id)
+  2:  (source_repeat1  'static')  •  id  …
+
+Repetition rules used in this conflict:
+
+  source_repeat1: used by source
+
+Possible resolutions:
+
+  1:  Specify a left or right associativity in `source_repeat1`
+  2:  Add a conflict for these rules: `source`

@@ -23,7 +23,10 @@ use super::{
 use crate::{
     Diagnostic,
     build_tables::item::{LookaheadSetPool, START_PRODUCTION_ID, prec_display},
-    grammars::{LexicalGrammar, PrecedenceEntry, ReservedWordSetId, SyntaxGrammar, VariableType},
+    grammars::{
+        LexicalGrammar, PrecedenceEntry, ProductionStep, ReservedWordSetId, SyntaxGrammar,
+        VariableType,
+    },
     node_types::VariableInfo,
     rules::{Associativity, Precedence, Symbol, SymbolType, TokenSet},
     strpool::StrPool,
@@ -1397,7 +1400,7 @@ impl<'a> ParseTableBuilder<'a> {
                             && conflicting_items.iter().all(|item| {
                                 item.step_index == step_index
                                     && (item.is_done()
-                                        || Self::is_rest_repeatable(self.syntax_grammar, item))
+                                        || self.is_rest_repeatable(item, conflicting_lookahead))
                             });
                     }
                 }
@@ -1769,18 +1772,42 @@ impl<'a> ParseTableBuilder<'a> {
         parents
     }
 
-    fn is_rest_repeatable(grammar: &SyntaxGrammar, item: &ParseItem) -> bool {
-        let longer = item.production(grammar);
+    /// Whether the rest of an unfinished alternative of a repeated choice is an alternative of its
+    /// own, and the only one that can start with the lookahead.
+    fn is_rest_repeatable(&self, item: &ParseItem, lookahead: Symbol) -> bool {
+        let content = |step: &ProductionStep| {
+            (
+                step.symbol(),
+                step.precedence(),
+                step.associativity(),
+                step.reserved,
+            )
+        };
+        let longer = item.production(self.syntax_grammar);
         let rest = &longer.steps[item.step_index as usize..];
-        grammar
+        let repeat = Symbol::non_terminal(item.variable_index as usize);
+        let mut alternatives = self
+            .syntax_grammar
             .variable_prod_ids(item.variable_index as usize)
-            .map(|id| grammar.production(id))
-            .any(|alternative| {
+            .map(|id| self.syntax_grammar.production(id))
+            .filter(|alternative| {
+                alternative
+                    .steps
+                    .first()
+                    .map(|step| step.symbol())
+                    .is_some_and(|first| {
+                        first != repeat
+                            && self.item_set_builder.first_set(first).contains(lookahead)
+                    })
+            })
+            .peekable();
+        alternatives.peek().is_some()
+            && alternatives.all(|alternative| {
                 (longer.requires_eof_lookahead || !alternative.requires_eof_lookahead)
                     && rest
                         .iter()
-                        .map(|step| step.symbol())
-                        .eq(alternative.steps.iter().map(|step| step.symbol()))
+                        .map(content)
+                        .eq(alternative.steps.iter().map(content))
             })
     }
 
