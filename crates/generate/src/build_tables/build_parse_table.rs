@@ -1849,7 +1849,7 @@ impl<'a> ParseTableBuilder<'a> {
                 let variable = Symbol::non_terminal(index);
                 for id in self.syntax_grammar.variable_prod_ids(index) {
                     let steps = self.syntax_grammar.production(id).steps;
-                    if is_concatenation(steps, repeat) {
+                    if variable == repeat && is_concatenation(steps, repeat) {
                         continue;
                     }
                     for (position, _) in steps
