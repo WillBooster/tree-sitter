@@ -8,6 +8,9 @@ use super::{
 const MAX_ROWS_PER_ENTRY: usize = 256;
 const MAX_CANDIDATES: usize = 32;
 const MAX_ROUNDS: usize = 50;
+/// A full row saves words in the rows based on it, but not in itself. The encoder may find a better base for a row that few
+/// others are based on, or a difference that another row stores already, which the search does not know.
+const MIN_DEPENDENTS: [usize; 3] = [0, 2, 4];
 
 type Entries = Vec<(usize, u32)>;
 
@@ -36,7 +39,8 @@ struct Row {
 impl Generator {
     /// Decides which states should store their row in full, and on which of them the other rows should be based. This is a facility
     /// location problem, where a full row costs words and saves some in each row based on it. A local search opens and
-    /// closes full rows while that saves words. `tables` tell which symbol sets rows can share.
+    /// closes full rows while that saves words. `tables` tell which symbol sets rows can share. Each returned choice leaves
+    /// full rows with fewer dependents than one of `MIN_DEPENDENTS` to the encoder.
     // code-gauge-allow functionNcss -- a flat sequence that builds the rows, connects them, and maps the result back
     pub(super) fn choose_bases(
         &self,
@@ -44,7 +48,7 @@ impl Generator {
         hot: Option<&[bool]>,
         half: usize,
         tables: &SmallTables,
-    ) -> Vec<RowRole> {
+    ) -> [Vec<RowRole>; MIN_DEPENDENTS.len()] {
         let default_value = |order: usize| {
             if half == 0 {
                 0
@@ -94,24 +98,28 @@ impl Generator {
             });
         }
         open_and_close(&mut rows);
-        state_rows
-            .into_iter()
-            .map(|id| id.map_or(RowRole::Any, |id| role(&rows, id)))
-            .collect()
+        let mut dependent_counts = vec![0; rows.len()];
+        for base in (0..rows.len()).filter_map(|id| base_of(&rows, id)) {
+            dependent_counts[base] += 1;
+        }
+        MIN_DEPENDENTS.map(|min_dependents| {
+            let role = |id: usize| match base_of(&rows, id) {
+                Some(base) => RowRole::BasedOn(rows[base].state_id),
+                None if rows[id].is_open && dependent_counts[id] >= min_dependents => RowRole::Base,
+                None => RowRole::Any,
+            };
+            let roles = state_rows.iter().map(|id| id.map_or(RowRole::Any, role));
+            roles.collect()
+        })
     }
 }
 
-fn role(rows: &[Row], id: usize) -> RowRole {
+fn base_of(rows: &[Row], id: usize) -> Option<usize> {
     if rows[id].is_open {
-        return RowRole::Base;
+        return None;
     }
-    let base = rows[id]
-        .based_words
-        .iter()
-        .find(|&&(_, base)| rows[base].is_open);
-    base.map_or(RowRole::Any, |&(_, base)| {
-        RowRole::BasedOn(rows[base].state_id)
-    })
+    let mut bases = rows[id].based_words.iter().map(|&(_, base)| base);
+    bases.find(|&base| rows[base].is_open)
 }
 
 fn connect_close_rows(
