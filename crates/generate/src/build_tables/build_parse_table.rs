@@ -484,7 +484,8 @@ pub struct Interpretation {
 pub enum Resolution {
     Precedence { symbols: Vec<String> },
     Associativity { symbols: Vec<String> },
-    RepeatedAlternative { associativity: bool },
+    RepeatedAlternativePrecedence,
+    RepeatedAlternativeAssociativity,
     AddConflict { symbols: Vec<String> },
 }
 
@@ -603,13 +604,17 @@ impl std::fmt::Display for Resolution {
                 ", ",
                 "",
             ),
-            Self::RepeatedAlternative { associativity } => {
-                let property = if *associativity {
-                    "a left or right associativity"
-                } else {
-                    "a higher precedence"
-                };
-                return write!(f, "Specify {property} in one of the repeated alternatives");
+            Self::RepeatedAlternativePrecedence => {
+                return write!(
+                    f,
+                    "Specify a higher precedence in one of the repeated alternatives"
+                );
+            }
+            Self::RepeatedAlternativeAssociativity => {
+                return write!(
+                    f,
+                    "Specify a left or right associativity in the repeated alternative that ends at the `•`"
+                );
             }
             Self::AddConflict { symbols } if symbols.is_empty() => {
                 return write!(f, "Add an empty set `[]` to `conflicts`");
@@ -1309,7 +1314,6 @@ impl<'a> ParseTableBuilder<'a> {
             // about where one repetition ends.
             let conflicting_variable_index =
                 conflicting_items.iter().next().unwrap().variable_index;
-            let repeat = Symbol::non_terminal(conflicting_variable_index as usize);
             let is_in_repeat = self.syntax_grammar.variables[conflicting_variable_index as usize]
                 .is_auxiliary()
                 && conflicting_items
@@ -1317,13 +1321,11 @@ impl<'a> ParseTableBuilder<'a> {
                     .all(|item| item.variable_index == conflicting_variable_index);
 
             // The binary rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
-            // reduce. An alternative of a hidden rule can have the same symbols, but only the
-            // generated rule has plain steps.
-            let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
+            // reduce.
             if is_in_repeat
                 && conflicting_items
                     .iter()
-                    .all(|item| item.production(self.syntax_grammar).steps == [plain_step; 2])
+                    .all(|item| Self::is_generated_concatenation(self.syntax_grammar, item))
             {
                 entry.actions.pop();
                 return Ok(());
@@ -1540,15 +1542,15 @@ impl<'a> ParseTableBuilder<'a> {
         if is_in_repeat {
             conflict_error
                 .possible_resolutions
-                .push(Resolution::RepeatedAlternative {
-                    associativity: false,
-                });
-            if considered_associativity {
+                .push(Resolution::RepeatedAlternativePrecedence);
+            if considered_associativity
+                && !reduce_items
+                    .iter()
+                    .all(|item| Self::is_generated_concatenation(self.syntax_grammar, item))
+            {
                 conflict_error
                     .possible_resolutions
-                    .push(Resolution::RepeatedAlternative {
-                        associativity: true,
-                    });
+                    .push(Resolution::RepeatedAlternativeAssociativity);
             }
         } else if actual_conflict.len() > 1 {
             if !shift_items.is_empty() {
@@ -1777,6 +1779,15 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
         parents
+    }
+
+    /// Whether the item belongs to the production `repeat -> repeat repeat` that the generator adds
+    /// to a repetition. An alternative of a hidden rule can have the same symbols, but not plain
+    /// steps.
+    fn is_generated_concatenation(grammar: &SyntaxGrammar, item: &ParseItem) -> bool {
+        let repeat = Symbol::non_terminal(item.variable_index as usize);
+        let plain_step = ProductionStep::pack(repeat, Precedence::None, None, None, None, 0);
+        item.production(grammar).steps == [plain_step; 2]
     }
 
     fn compare_precedence(

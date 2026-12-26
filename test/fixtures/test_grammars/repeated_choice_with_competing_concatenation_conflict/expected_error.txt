@@ -1,0 +1,17 @@
+Unresolved conflict for symbol sequence:
+
+  '<'  _list  _list  •  'x'  …
+
+Possible interpretations:
+
+  1:  '<'  (_list  _list  _list  •  'x')
+  2:  '<'  (_list  _list  _list)  •  'x'  …
+
+Repetition rules used in this conflict:
+
+  _list: used by source
+
+Possible resolutions:
+
+  1:  Specify a higher precedence in one of the repeated alternatives
+  2:  Add a conflict for these rules: `source`
