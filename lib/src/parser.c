@@ -715,6 +715,7 @@ typedef struct {
   bool external_scanner_state_changed;
   bool error_mode;
   bool skipped_error;
+  bool reused_error_skip;
   bool retry_internal;
   bool internal_eof;
   bool internal_already_failed;
@@ -747,6 +748,8 @@ static inline bool ts_parser__resolve_empty_recovery_token(TSParser *, TSStateId
 static inline void ts_parser__enter_lex_error_mode(TSParser *, StackVersion, bool, LexLoopState *);
 static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
 static inline bool ts_parser__advance_skipped_error(TSParser *, LexLoopState *);
+static bool ts_parser__reuse_error_skip(TSParser *, LexLoopState *);
+static void ts_parser__record_error_skip(TSParser *, const LexLoopState *);
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *, bool
 );
@@ -848,6 +851,7 @@ static inline void ts_parser__init_lex_loop(
   st->external_scanner_state_changed = false;
   st->error_mode = parse_state == ERROR_STATE;
   st->skipped_error = false;
+  st->reused_error_skip = false;
   st->retry_internal = false;
   st->internal_eof = false;
   st->internal_already_failed = false;
@@ -1113,6 +1117,7 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
     st->error_end_position = st->error_start_position;
     st->error_token_end_position = st->error_start_position;
     st->first_error_character = self->lexer.data.lookahead;
+    array_clear(&self->lexer.error_skips[TS_LEX_ERROR_SKIP_COUNT].attempts);
   }
   if (self->lexer.current_position.bytes == st->error_end_position.bytes) {
     if (self->lexer.data.eof(&self->lexer.data)) {
@@ -1124,7 +1129,42 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   }
   st->error_end_position = self->lexer.current_position;
   st->error_token_end_position = wb_ts_lexer_current_end(&self->lexer);
+  return ts_parser__reuse_error_skip(self, st);
+}
+
+// Ends the current skip where an earlier one ended that tried to find a token at the same position. The rest of a skip
+// depends only on that position, the lexer mode and the scanner state. Without this, each version that recovers inside
+// a long run of such text reads the rest of the run again.
+static bool ts_parser__reuse_error_skip(TSParser *self, LexLoopState *st) {
+  if (st->internal_eof) return false;
+  uint32_t position = st->error_end_position.bytes;
+  for (unsigned i = 0; i < TS_LEX_ERROR_SKIP_COUNT; i++) {
+    const TSLexErrorSkip *skip = &self->lexer.error_skips[i];
+    if (
+      skip->attempts.size == 0 || position < skip->attempts.contents[0] || position > *array_back(&skip->attempts) ||
+      skip->scanner_state_id != st->external_scanner_state_id || skip->lex_state != st->lex_mode.lex_state ||
+      skip->external_lex_state != st->lex_mode.external_lex_state
+    ) continue;
+    uint32_t index, exists;
+    array_search_sorted_with(&skip->attempts, _compare_int, position, &index, &exists);
+    if (!exists) continue;
+    st->error_token_end_position = skip->end;
+    st->reused_error_skip = true;
+    return true;
+  }
+  array_push(&self->lexer.error_skips[TS_LEX_ERROR_SKIP_COUNT].attempts, position);
   return false;
+}
+
+static void ts_parser__record_error_skip(TSParser *self, const LexLoopState *st) {
+  TSLexErrorSkip *skips = self->lexer.error_skips;
+  TSLexErrorSkip skip = skips[TS_LEX_ERROR_SKIP_COUNT];
+  skip.end = st->error_token_end_position;
+  skip.scanner_state_id = st->external_scanner_state_id;
+  skip.lex_state = st->lex_mode.lex_state;
+  skip.external_lex_state = st->lex_mode.external_lex_state;
+  memmove(&skips[1], &skips[0], TS_LEX_ERROR_SKIP_COUNT * sizeof(*skips));
+  skips[0] = skip;
 }
 
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
@@ -1136,6 +1176,7 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
 ) {
   LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
+    if (!st->reused_error_skip && !st->internal_eof) ts_parser__record_error_skip(self, st);
     Length padding = length_sub(st->error_start_position, st->start_position);
     Length size = length_sub(st->error_token_end_position, st->error_start_position);
     result.subtree = wb_ts_subtree_new_error(

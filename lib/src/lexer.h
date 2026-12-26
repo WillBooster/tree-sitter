@@ -112,6 +112,18 @@ typedef struct {
   bool valid;
 } TSLexExtScanCache;
 
+#define TS_LEX_ERROR_SKIP_COUNT 2u
+
+// Text that the lexer skipped in the error state because no token started in it.
+typedef struct {
+  // Where the lexer tried to find a token after the first try, in ascending order.
+  Array(uint32_t) attempts;
+  Length end;
+  uint32_t scanner_state_id;
+  uint16_t lex_state;
+  uint16_t external_lex_state;
+} TSLexErrorSkip;
+
 typedef struct {
   uint32_t start;
   uint32_t stops;
@@ -172,6 +184,8 @@ typedef struct {
   bool scanned_comment;
   uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
+  // The last skips, the most recent first. The one after them holds the attempts of the current skip.
+  TSLexErrorSkip error_skips[TS_LEX_ERROR_SKIP_COUNT + 1];
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
 

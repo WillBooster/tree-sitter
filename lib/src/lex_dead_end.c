@@ -65,6 +65,7 @@ void wb_ts_lexer_clear_dead_ends(Lexer *self) {
   array_delete(&self->comments.boundaries);
   self->comments = (TSUnterminatedComments){0};
   memset(self->ext_scan_cache, 0, sizeof(self->ext_scan_cache));
+  for (unsigned i = 0; i <= TS_LEX_ERROR_SKIP_COUNT; i++) array_delete(&self->error_skips[i].attempts);
 }
 
 static void ts_lex_free_dead_cache(Lexer *self) {
