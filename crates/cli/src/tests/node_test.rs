@@ -54,6 +54,38 @@ const GRAMMAR_WITH_ALIASES_AND_EXTRAS: &str = r#"{
 }"#;
 
 #[test]
+fn test_node_ranges_across_short_and_wide_extents() {
+    let mut parser = Parser::new();
+    parser.set_language(&get_language("json")).unwrap();
+    for (bytes, rows, columns) in [
+        (255, 255, 255),
+        (256, 256, 256),
+        (255, 255, 0),
+        (255, 256, 0),
+        (255, 1, 255),
+        (255, 1, 256),
+        (32_767, 1, 0),
+        (32_768, 1, 0),
+        (32_767, 32_767, 32_767),
+        (32_768, 32_768, 32_768),
+    ] {
+        let literal = format!(r#""{}""#, "x".repeat(bytes - 2));
+        let prefix = format!("[{literal},{}{}", "\n".repeat(rows), " ".repeat(columns));
+        let source = format!("{prefix}[0],1]");
+        let tree = parser.parse(&source).unwrap();
+        let array = tree.root_node().named_child(0).unwrap();
+        let first = array.named_child(0).unwrap();
+        assert_eq!(first.byte_range(), 1..1 + bytes);
+        assert_eq!(first.end_position(), Point::new(0, bytes + 1));
+        let nested = array.named_child(1).unwrap();
+        assert_eq!(nested.byte_range(), prefix.len()..prefix.len() + 3);
+        assert_eq!(nested.start_position(), Point::new(rows, columns));
+        assert_eq!(array.end_position(), Point::new(rows, columns + 6));
+        assert_eq!(array.end_byte(), source.len());
+    }
+}
+
+#[test]
 fn test_node_child() {
     let tree = parse_json_example();
     let array_node = tree.root_node().child(0).unwrap();

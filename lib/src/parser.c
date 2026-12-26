@@ -1777,11 +1777,13 @@ static bool ts_parser__select_children(
                                                                 &self->scratch_trees, production_id, self->language);
   if (role_conflict) ts_name_roles_rank_reduction(self, version, scratch_tree, role_conflict);
 
-  return ts_parser__select_tree(
+  bool select = ts_parser__select_tree(
     self,
     left,
     ts_subtree_from_mut(scratch_tree)
   );
+  wb_ts_subtree_recycle_lengths(&self->tree_pool, scratch_tree.ptr);
+  return select;
 }
 
 #include "./name_roles.h"

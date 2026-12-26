@@ -26,7 +26,8 @@
 #define SUBTREE_HEADER_WORDS (sizeof(SubtreeHeapData) / sizeof(uint64_t))
 
 _Static_assert(sizeof(Subtree) == 8, "an inline subtree must fit in 8 bytes");
-_Static_assert(sizeof(SubtreeHeapData) == 64, "a heap subtree must fit in 64 bytes");
+_Static_assert(sizeof(SubtreeHeapData) == 48, "a heap subtree must fit in 48 bytes");
+_Static_assert(sizeof(LengthSlot) == 3 * sizeof(uint64_t), "full lengths occupy three arena words");
 
 void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
   dest->size = self.size;
@@ -133,6 +134,15 @@ TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self) {
   return head;
 }
 
+static uint64_t *ts_tree_arena_take(TreeArena *arena, uint32_t words) {
+  if (!arena->head || arena->head->used + words > TREE_ARENA_SLAB_WORDS) {
+    ts_tree_arena_push_slab(arena);
+  }
+  uint64_t *slot = arena->head->data + arena->head->used;
+  arena->head->used += words;
+  return slot;
+}
+
 SubtreeHeapData *wb_ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child_count) {
   self->work += child_count;
   TreeArena *arena = &self->arena;
@@ -150,11 +160,7 @@ SubtreeHeapData *wb_ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child
     arena->head->large_blocks = block;
     slot = block->data;
   } else {
-    if (!arena->head || arena->head->used + words > TREE_ARENA_SLAB_WORDS) {
-      ts_tree_arena_push_slab(arena);
-    }
-    slot = arena->head->data + arena->head->used;
-    arena->head->used += (uint32_t)words;
+    slot = ts_tree_arena_take(arena, (uint32_t)words);
   }
   SubtreeHeapData *data = (SubtreeHeapData *)(slot + child_count);
   data->ref_count = 1;
@@ -163,6 +169,7 @@ SubtreeHeapData *wb_ts_subtree_pool_alloc_node(SubtreePool *self, uint32_t child
 }
 
 static void ts_subtree_pool_free_node(SubtreePool *self, SubtreeHeapData *data) {
+  wb_ts_subtree_recycle_lengths(self, data);
   uint32_t child_count = data->child_count;
   void *start = (Subtree *)data - child_count;
   if ((size_t)child_count + SUBTREE_HEADER_WORDS > TREE_ARENA_SLAB_WORDS) {
@@ -218,6 +225,41 @@ static inline Subtree ts_subtree_pack_inline(
   return (Subtree) {.bits = ts_subtree_inline_raw(raw)};
 }
 
+void wb_ts_subtree_recycle_lengths(SubtreePool *pool, SubtreeHeapData *node) {
+  if (node->lengths & 1) {
+    LengthSlot *slot = ts_subtree_long_lengths(node->lengths);
+    slot->next = pool->arena.free_lengths;
+    pool->arena.free_lengths = slot;
+  }
+}
+
+static inline bool ts_subtree_short_length_fits(Length length) {
+  return length.bytes <= 0x7fff && length.extent.row <= 0xff &&
+    (length.extent.row ? length.extent.column <= 0xff : length.extent.column == length.bytes);
+}
+
+static inline uint32_t ts_subtree_pack_length(Length length) {
+  return (length.bytes << 1) | (length.extent.row << 16) | (length.extent.column << 24);
+}
+
+static uint64_t ts_subtree_store_lengths(SubtreePool *pool, SubtreeLengths lengths) {
+  LengthSlot *slot = pool->arena.free_lengths;
+  if (slot) {
+    pool->arena.free_lengths = slot->next;
+  } else {
+    slot = (LengthSlot *)ts_tree_arena_take(&pool->arena, sizeof(LengthSlot) / sizeof(uint64_t));
+  }
+  slot->value = lengths;
+  return (uint64_t)(uintptr_t)slot + 1;
+}
+
+static uint64_t ts_subtree_pack_lengths(SubtreePool *pool, Length padding, Length size) {
+  if (ts_subtree_short_length_fits(padding) && ts_subtree_short_length_fits(size)) {
+    return ts_subtree_pack_length(padding) | ((uint64_t)ts_subtree_pack_length(size) << 32);
+  }
+  return ts_subtree_store_lengths(pool, (SubtreeLengths){padding, size});
+}
+
 // code-gauge-allow functionParameterCount -- leaf construction receives symbol, spans, and scanner state directly
 Subtree wb_ts_subtree_new_leaf(
   SubtreePool *pool, TSSymbol symbol, Length padding, Length size,
@@ -243,8 +285,7 @@ Subtree wb_ts_subtree_new_leaf(
     (extra ? SUBTREE_FLAG_EXTRA : 0u) |
     (has_external_tokens ? SUBTREE_FLAG_HAS_EXTERNAL_TOKENS : 0u);
   *data = (SubtreeHeapData) {
-    .padding = padding,
-    .size = size,
+    .lengths = ts_subtree_pack_lengths(pool, padding, size),
     .error_cost = 0,
     .child_count = 0,
     .symbol = symbol,
@@ -314,6 +355,9 @@ static MutableSubtree ts_subtree_clone(SubtreePool *pool, Subtree self) {
   Subtree *new_children = (Subtree *)result - child_count;
   const Subtree *old_children = ts_subtree_children(self);
   memcpy(new_children, old_children, ts_subtree_alloc_size(child_count));
+  if (result->lengths & 1) {
+    result->lengths = ts_subtree_store_lengths(pool, ts_subtree_long_lengths(result->lengths)->value);
+  }
   for (uint32_t i = 0; i < child_count; i++) {
     wb_ts_subtree_retain(new_children[i]);
   }
@@ -338,7 +382,8 @@ Subtree wb_ts_subtree_set_identifier_roles(SubtreePool *pool, Subtree leaf, uint
     pool->has_promoted_identifiers = true;
     result.ptr = wb_ts_subtree_pool_alloc_node(pool, 0);
     *result.ptr = (SubtreeHeapData){
-      .symbol = ts_subtree_symbol(leaf), .padding = ts_subtree_padding(leaf), .size = ts_subtree_size(leaf),
+      .symbol = ts_subtree_symbol(leaf),
+      .lengths = ts_subtree_pack_lengths(pool, ts_subtree_padding(leaf), ts_subtree_size(leaf)),
       .flags = flags, .ref_count = 1, .promoted_identifier = true,
       .scanner_state_id = ts_subtree_scanner_state_id(leaf),
     };
@@ -358,7 +403,8 @@ void wb_ts_subtree_compact_identifiers(SubtreePool *pool, MutableSubtree parent)
                      (ts_subtree_missing(child) ? SUBTREE_INLINE_MISSING : 0) |
                      (ts_subtree_has_external_tokens(child) ? SUBTREE_INLINE_EXTERNAL : 0);
     children[i] = ts_subtree_pack_inline(
-      child.ptr->symbol, child.ptr->padding, child.ptr->size, metadata, flags, child.ptr->scanner_state_id
+      child.ptr->symbol, ts_subtree_heap_padding(child.ptr), ts_subtree_heap_size(child.ptr),
+      metadata, flags, child.ptr->scanner_state_id
     );
     wb_ts_subtree_release(pool, child);
   }
@@ -459,10 +505,11 @@ typedef struct {
   bool charges_error_extent;
   bool is_extra_group;
   const SubtreePool *pool;
+  SubtreeLengths lengths;
 } ChildSummary;
 
 static inline void ts_subtree__summarize_extent(
-  SubtreeHeapData *node,
+  SubtreeLengths *node,
   bool is_first,
   Length padding,
   Length size
@@ -499,7 +546,7 @@ static inline bool ts_subtree__summarize_visibility(
 
 static inline void ts_subtree__summarize_inline_child(
   SubtreeHeapData *node,
-  const ChildSummary *summary,
+  ChildSummary *summary,
   Subtree child,
   bool is_first
 ) {
@@ -509,7 +556,7 @@ static inline void ts_subtree__summarize_inline_child(
   bool visible = ts_subtree_visible(child);
   bool named = ts_subtree_named(child);
   bool has_external = ts_subtree_has_external_tokens(child);
-  ts_subtree__summarize_extent(node, is_first, padding, size);
+  ts_subtree__summarize_extent(&summary->lengths, is_first, padding, size);
   if (ts_subtree_missing(child)) node->error_cost += ERROR_COST_PER_MISSING_TREE + ERROR_COST_PER_RECOVERY;
   if (summary->charges_error_extent && !extra && visible) {
     node->error_cost += ERROR_COST_PER_SKIPPED_TREE;
@@ -527,13 +574,14 @@ static inline void ts_subtree__summarize_inline_child(
 static inline void ts_subtree__summarize_error_cost(
   SubtreeHeapData *node,
   const ChildSummary *summary,
-  Subtree child
+  Subtree child,
+  Length size
 ) {
   const SubtreeHeapData *data = child.ptr;
   uint32_t grandchild_count = data->child_count;
   bool extra = ts_subtree_heap_flag(data, SUBTREE_FLAG_EXTRA);
   if (data->symbol == ts_builtin_sym_error_repeat && !extra) {
-    uint32_t extent_cost = ts_subtree__error_extent_cost(summary->pool, data->size);
+    uint32_t extent_cost = ts_subtree__error_extent_cost(summary->pool, size);
     ts_assert(ts_subtree_error_cost(child) >= extent_cost);
     node->error_cost += ts_subtree_error_cost(child) - extent_cost;
   } else {
@@ -553,13 +601,15 @@ static inline void ts_subtree__summarize_error_cost(
 
 static void ts_subtree__summarize_heap_child(
   SubtreeHeapData *node,
-  const ChildSummary *summary,
+  ChildSummary *summary,
   Subtree child,
   bool is_first
 ) {
   const SubtreeHeapData *data = child.ptr;
-  ts_subtree__summarize_extent(node, is_first, data->padding, data->size);
-  ts_subtree__summarize_error_cost(node, summary, child);
+  Length padding = ts_subtree_heap_padding(data);
+  Length size = ts_subtree_heap_size(data);
+  ts_subtree__summarize_extent(&summary->lengths, is_first, padding, size);
+  ts_subtree__summarize_error_cost(node, summary, child, size);
 
   uint32_t grandchild_count = data->child_count;
   if (!summary->is_extra_group) {
@@ -586,7 +636,7 @@ static void ts_subtree__summarize_heap_child(
   if (ts_subtree_heap_flag(data, SUBTREE_FLAG_UNBALANCED_REPEAT)) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_UNBALANCED_REPEAT, true);
   }
-  if (ts_subtree_total_bytes(child) || has_external || extra) {
+  if (padding.bytes + size.bytes || has_external || extra) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_TRAILING_EXTRA, ts_subtree_trailing_extra(child));
   }
 }
@@ -676,8 +726,9 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
   }
 
   self.ptr->repetition_item_count = repetition_item_count;
+  self.ptr->lengths = ts_subtree_pack_lengths(pool, summary.lengths.padding, summary.lengths.size);
   if (charges_error_extent) {
-    self.ptr->error_cost += ts_subtree__error_extent_cost(pool, self.ptr->size);
+    self.ptr->error_cost += ts_subtree__error_extent_cost(pool, summary.lengths.size);
   }
 
   if (self.ptr->child_count > 0) {
@@ -686,6 +737,7 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
 }
 
 void wb_ts_subtree_summarize_children(SubtreePool *pool, MutableSubtree self, const TSLanguage *language) {
+  wb_ts_subtree_recycle_lengths(pool, self.ptr);
   ts_subtree__reset_child_summary_fields(self.ptr);
   ts_subtree__summarize_children(pool, self, language);
 }
@@ -1117,7 +1169,7 @@ static size_t ts_subtree__write_to_string(
           }
         }
 
-        if (ts_subtree_is_error(node) && ts_subtree_child_count(node) == 0 && node.ptr->size.bytes > 0) {
+        if (ts_subtree_is_error(node) && ts_subtree_child_count(node) == 0 && ts_subtree_heap_size(node.ptr).bytes > 0) {
           cursor += wb_ts_format(*writer, limit, "(UNEXPECTED ");
           cursor += ts_subtree__write_char_to_string(*writer, limit, node.ptr->lookahead_char);
         } else {
