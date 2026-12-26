@@ -1,9 +1,19 @@
 ===============================
-The ninth reading of an item has the highest precedence
+The preferred two-token tail keeps its own prefix
 ===============================
 
-xxxxxxxxx;
+xxxxxxxxxx;
 
 ---
 
-(program (item (group (x) (x) (x) (x) (x) (x) (x) (x)) (x)))
+(program (prefix (x) (x) (x) (x) (x) (x) (x) (x)) (tail (x) (x)))
+
+===============================
+A preferred prefix outweighs the two-token tail
+===============================
+
+pxxxxxxxxxx;
+
+---
+
+(program (prefix (x) (x) (x) (x) (x) (x) (x) (x) (x)) (tail (x)))
