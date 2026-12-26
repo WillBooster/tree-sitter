@@ -29,6 +29,7 @@ fn test_parsing_with_wide_action_offsets() {
     for token_count in [260, 390] {
         let grammar = build_aliased_conflict_grammar(85, token_count);
         let (name, code) = generate_parser(&grammar).unwrap();
+        assert!(code.contains("TS_LANGUAGE_FLAG_WIDE_ACTIONS"));
         let language = get_test_language(&name, &code, None);
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
@@ -61,11 +62,17 @@ fn build_aliased_conflict_grammar(branch_count: usize, token_count: usize) -> St
         let members = (0..token_count)
             .map(|k| {
                 let ch = char::from_u32(0x10000 + k as u32).unwrap().to_string();
+                // Each branch needs distinct reductions, but only the parsed token needs unique aliases.
+                let alias = if k + 1 == token_count {
+                    format!("a_{k}_{j}")
+                } else {
+                    format!("a_{}", k + j)
+                };
                 serde_json::json!({
                     "type": "ALIAS",
                     "content": {"type": "STRING", "value": ch},
                     "named": true,
-                    "value": format!("a_{k}_{j}"),
+                    "value": alias,
                 })
             })
             .collect::<Vec<_>>();
