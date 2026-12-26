@@ -154,7 +154,11 @@ typedef struct {
 // The work of `wb_ts_subtree_compare`, kept between calls for its capacity. `cursors` keeps the
 // arrays of finished cursors for reuse; only the first `active` are in use.
 typedef struct {
+  const TSLanguage *language;
   SubtreeArray pairs;
+  // The children of the current pair, if one of them ends with a shared tail.
+  SubtreeArray left_children;
+  SubtreeArray right_children;
   Array(RepetitionCursor) cursors;
   uint32_t active;
 } CompareState;

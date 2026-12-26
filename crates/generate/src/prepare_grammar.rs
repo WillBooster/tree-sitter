@@ -187,6 +187,7 @@ pub fn prepare_grammar(
     for (tail, owner) in tail_owners {
         let owner = syntax_grammar.conflict_owner(owner);
         syntax_grammar.conflict_owners.insert(tail, owner);
+        syntax_grammar.shared_tails.insert(tail);
     }
     Ok(PreparedGrammar {
         syntax_grammar,

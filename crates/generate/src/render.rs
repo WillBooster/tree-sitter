@@ -953,6 +953,7 @@ impl Generator {
             | (u8::from(named) << 1)
             | (u8::from(supertype) << 2)
             | (u8::from(immediate) << 3)
+            | (u8::from(self.syntax_grammar.shared_tails.contains(&symbol)) << 4)
     }
 
     fn add_alias_sequences(&mut self) {

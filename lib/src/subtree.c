@@ -110,7 +110,7 @@ SubtreePool wb_ts_subtree_pool_new(uint32_t capacity) {
   return (SubtreePool) {
     .arena = {0},
     .tree_stack = array_new(),
-    .compare_state = {array_new(), array_new(), 0},
+    .compare_state = {.pairs = array_new(), .cursors = array_new()},
   };
 }
 
@@ -132,6 +132,8 @@ void wb_ts_subtree_pool_delete(SubtreePool *self) {
   }
   array_delete(&compare_state->cursors);
   array_delete(&compare_state->pairs);
+  array_delete(&compare_state->left_children);
+  array_delete(&compare_state->right_children);
 }
 
 TreeArenaSlab *wb_ts_subtree_pool_take_arena(SubtreePool *self) {
@@ -844,6 +846,7 @@ void wb_ts_subtree_release(SubtreePool *pool, Subtree self) {
 static int ts_subtree__compare_pair(CompareState *, Subtree, Subtree);
 static int ts_subtree__start_repetition_comparison(CompareState *, Subtree, Subtree);
 static int ts_subtree__advance_repetition_comparison(CompareState *);
+static const Subtree *ts_subtree__unshared_children(const TSLanguage *, SubtreeArray *, Subtree, uint32_t *);
 static void ts_subtree__push_pairs(SubtreeArray *, const Subtree *, const Subtree *, uint32_t);
 static bool ts_subtree__expand_larger_repetition_node(RepetitionCursor *);
 static void ts_subtree__expand_repetition_node(SubtreeArray *, TSSymbol);
@@ -881,9 +884,13 @@ static int ts_subtree__compare_pair(CompareState *state, Subtree left, Subtree r
   if (ts_subtree_is_repetition(left) && ts_subtree_is_repetition(right)) {
     return ts_subtree__start_repetition_comparison(state, left, right);
   }
-  uint32_t left_count = ts_subtree_child_count(left), right_count = ts_subtree_child_count(right);
+  uint32_t left_count, right_count;
+  const Subtree *left_children =
+    ts_subtree__unshared_children(state->language, &state->left_children, left, &left_count);
+  const Subtree *right_children =
+    ts_subtree__unshared_children(state->language, &state->right_children, right, &right_count);
   if (left_count != right_count) return left_count < right_count ? -1 : 1;
-  ts_subtree__push_pairs(&state->pairs, ts_subtree_children(left), ts_subtree_children(right), left_count);
+  ts_subtree__push_pairs(&state->pairs, left_children, right_children, left_count);
   return 0;
 }
 
@@ -966,6 +973,28 @@ static void ts_subtree__expand_repetition_node(SubtreeArray *stack, TSSymbol sym
     Subtree child = ts_subtree_children(node)[i];
     if (!ts_subtree_extra(child) || ts_subtree__is_repetition_node(child, symbol)) array_push(stack, child);
   }
+}
+
+// Returns the children of `tree` with a shared tail replaced by its own children, so that the choice between two
+// readings does not depend on which ends the generator lets productions share. Uses `buffer` only for such a tree.
+static const Subtree *ts_subtree__unshared_children(
+  const TSLanguage *language, SubtreeArray *buffer, Subtree tree, uint32_t *count
+) {
+  const Subtree *children = ts_subtree_children(tree);
+  *count = ts_subtree_child_count(tree);
+  array_clear(buffer);
+  while (*count > 0) {
+    Subtree last = children[*count - 1];
+    bool has_tail = ts_subtree_child_count(last) > 0 &&
+      wb_ts_language_symbol_metadata(language, ts_subtree_symbol(last)).shared_tail;
+    if (!has_tail && buffer->size == 0) return children;
+    array_extend(buffer, has_tail ? *count - 1 : *count, children);
+    if (!has_tail) break;
+    children = ts_subtree_children(last);
+    *count = ts_subtree_child_count(last);
+  }
+  *count = buffer->size;
+  return buffer->contents;
 }
 
 // Queues the pairs of `count` subtrees on `stack`, so that the first pair is compared first, leaving

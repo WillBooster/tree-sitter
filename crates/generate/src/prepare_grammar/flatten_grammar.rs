@@ -1,7 +1,7 @@
 use std::hash::BuildHasher as _;
 
 use hashbrown::{HashTable, hash_table};
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -420,6 +420,7 @@ pub(super) fn assemble_syntax_grammar(
             external_only_extra_symbols: meta.external_only_extra_symbols,
             expected_conflicts: meta.conflicts,
             conflict_owners,
+            shared_tails: FxHashSet::default(),
             external_tokens: meta.external_tokens,
             supertype_symbols: meta.supertypes,
             variables_to_inline: meta.inline,

@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     node_types::ChildType,
@@ -324,6 +324,8 @@ pub struct SyntaxGrammar {
     pub extra_symbols: Vec<Symbol>,
     pub external_only_extra_symbols: Vec<Symbol>,
     pub conflict_owners: FxHashMap<Symbol, Symbol>,
+    /// The hidden rules that `share_tails` split from other rules.
+    pub shared_tails: FxHashSet<Symbol>,
     pub expected_conflicts: Vec<Vec<Symbol>>,
     pub external_tokens: Vec<ExternalToken>,
     pub supertype_symbols: Vec<Symbol>,
