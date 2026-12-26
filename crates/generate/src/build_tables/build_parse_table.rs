@@ -1858,6 +1858,8 @@ impl<'a> ParseTableBuilder<'a> {
                         .filter(|(_, step)| step.symbol() == symbol)
                     {
                         match steps.get(position + 1).map(|next| next.symbol()) {
+                            // The next element of an outer list can start with the lookahead.
+                            None if variable == repeat => return true,
                             None => pending.push(variable),
                             Some(next) => {
                                 if self.item_set_builder.first_set(next).contains(lookahead) {
