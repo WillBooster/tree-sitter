@@ -574,13 +574,14 @@ static inline void ts_subtree__summarize_inline_child(
 static inline void ts_subtree__summarize_error_cost(
   SubtreeHeapData *node,
   const ChildSummary *summary,
-  Subtree child
+  Subtree child,
+  Length size
 ) {
   const SubtreeHeapData *data = child.ptr;
   uint32_t grandchild_count = data->child_count;
   bool extra = ts_subtree_heap_flag(data, SUBTREE_FLAG_EXTRA);
   if (data->symbol == ts_builtin_sym_error_repeat && !extra) {
-    uint32_t extent_cost = ts_subtree__error_extent_cost(summary->pool, ts_subtree_heap_size(data));
+    uint32_t extent_cost = ts_subtree__error_extent_cost(summary->pool, size);
     ts_assert(ts_subtree_error_cost(child) >= extent_cost);
     node->error_cost += ts_subtree_error_cost(child) - extent_cost;
   } else {
@@ -605,8 +606,10 @@ static void ts_subtree__summarize_heap_child(
   bool is_first
 ) {
   const SubtreeHeapData *data = child.ptr;
-  ts_subtree__summarize_extent(&summary->lengths, is_first, ts_subtree_heap_padding(data), ts_subtree_heap_size(data));
-  ts_subtree__summarize_error_cost(node, summary, child);
+  Length padding = ts_subtree_heap_padding(data);
+  Length size = ts_subtree_heap_size(data);
+  ts_subtree__summarize_extent(&summary->lengths, is_first, padding, size);
+  ts_subtree__summarize_error_cost(node, summary, child, size);
 
   uint32_t grandchild_count = data->child_count;
   if (!summary->is_extra_group) {
@@ -633,7 +636,7 @@ static void ts_subtree__summarize_heap_child(
   if (ts_subtree_heap_flag(data, SUBTREE_FLAG_UNBALANCED_REPEAT)) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_UNBALANCED_REPEAT, true);
   }
-  if (ts_subtree_total_bytes(child) || has_external || extra) {
+  if (padding.bytes + size.bytes || has_external || extra) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_TRAILING_EXTRA, ts_subtree_trailing_extra(child));
   }
 }
