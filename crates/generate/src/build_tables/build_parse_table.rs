@@ -606,7 +606,7 @@ impl std::fmt::Display for Resolution {
             Self::RepeatedAlternative => {
                 return write!(
                     f,
-                    "Specify a precedence or an associativity in one of the repeated alternatives"
+                    "Specify a higher precedence in one of the repeated alternatives"
                 );
             }
             Self::AddConflict { symbols } if symbols.is_empty() => {
