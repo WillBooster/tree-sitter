@@ -1,0 +1,19 @@
+===============================
+The preferred two-token tail keeps its own prefix
+===============================
+
+xxxxxxxxxx;
+
+---
+
+(program (prefix (x) (x) (x) (x) (x) (x) (x) (x)) (tail (x) (x)))
+
+===============================
+A preferred prefix outweighs the two-token tail
+===============================
+
+pxxxxxxxxxx;
+
+---
+
+(program (prefix (x) (x) (x) (x) (x) (x) (x) (x) (x)) (tail (x)))
