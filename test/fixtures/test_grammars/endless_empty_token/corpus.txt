@@ -21,7 +21,6 @@ do #
   (ERROR
     (ERROR (UNEXPECTED '#'))
     (MISSING word)
-    (MISSING word)
     (MISSING word)))
 
 ==================================

@@ -9866,6 +9866,19 @@ fn test_resuming_paused_long_chain_reduces_it_first() {
 }
 
 #[test]
+fn test_empty_external_tokens_close_deep_nesting_at_one_position() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("endless_empty_token"))
+        .unwrap();
+    let source = format!("{}a b", "(".repeat(32_000));
+    let tree = parser.parse(&source).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error());
+    assert_eq!(root.named_child(1).unwrap().start_byte(), source.len() - 1);
+}
+
+#[test]
 fn test_recovery_does_not_repeat_zero_width_constructs() {
     // At the start of the second line, the scanner returns `<<` where a statement begins, but a word
     // there after a missing word. Inserting a missing word and then a missing newline returns to the
