@@ -1257,6 +1257,7 @@ impl<'a> ParseTableBuilder<'a> {
         // Determine which items in the set conflict with each other, and the
         // precedences associated with SHIFT vs REDUCE actions.
         let mut considered_associativity = false;
+        let mut can_repeat_rest = false;
         let mut shift_precedence = Vec::<(Precedence, Symbol)>::new();
         let mut conflicting_items = BTreeSet::new();
         for ParseItemSetEntry {
@@ -1387,18 +1388,18 @@ impl<'a> ParseTableBuilder<'a> {
                     (false, false, true) => {
                         entry.actions.keep_last();
                     }
-                    // The rest of the longer alternative is an alternative of its own, so
-                    // reducing keeps the input valid, as for the `;` in
-                    // `repeat(choice(seq(method, optional(';')), ';'))`.
-                    _ if is_in_repeat
-                        && conflicting_items.iter().all(|item| {
-                            item.is_done() || Self::is_rest_repeatable(self.syntax_grammar, item)
-                        }) =>
-                    {
-                        entry.actions.pop();
-                        return Ok(());
+                    _ => {
+                        // A repeated choice can contain itself, so only alternatives that start at
+                        // the same token are known to belong to the same repetition.
+                        let step_index = conflicting_items.iter().next().unwrap().step_index;
+                        can_repeat_rest = is_in_repeat
+                            && entry.actions.len() == 2
+                            && conflicting_items.iter().all(|item| {
+                                item.step_index == step_index
+                                    && (item.is_done()
+                                        || Self::is_rest_repeatable(self.syntax_grammar, item))
+                            });
                     }
-                    _ => {}
                 }
             }
         }
@@ -1435,6 +1436,17 @@ impl<'a> ParseTableBuilder<'a> {
                 self.actual_conflicts.remove(conflict);
                 return Ok(());
             }
+        }
+
+        // The rest of the longer alternative is an alternative of its own, so reducing keeps the
+        // input valid, as for the `;` in `repeat(choice(seq(method, optional(';')), ';'))`.
+        if can_repeat_rest {
+            self.terminal_entries
+                .get_mut(conflicting_lookahead)
+                .unwrap()
+                .actions
+                .pop();
+            return Ok(());
         }
 
         let mut conflict_error = ConflictError {

@@ -2,6 +2,6 @@
 module.exports = grammar({
   name: 'repeated_choice_with_shared_prefix',
   rules: {
-    source: ($) => seq('x', repeat1(choice('a', prec(1, seq('a', 'b')))), optional('b'), ';'),
+    source: ($) => seq('x', repeat1(choice('a', prec(1, seq('a', alias('b', $.attached))))), optional(alias('b', $.trailing)), ';'),
   },
 });
