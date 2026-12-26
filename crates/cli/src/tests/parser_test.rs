@@ -4925,7 +4925,8 @@ fn test_column_replay_work_is_linear_when_versions_alternate() {
 #[test]
 fn test_repeated_skips_to_the_same_token_are_linear() {
     // `&` keeps `number` out of the error state and `:=` keeps that state's lexer apart, so each number is lexed as a
-    // token by the versions that insert `:` and is only skippable text for the version that recovers after it.
+    // token by the versions that insert `:` and is only skippable text for the version that recovers after it. `three`
+    // makes each try read over the next two numbers, so versions that start one number apart try different positions.
     let grammar = serde_json::json!({
         "name": "repeated_skips",
         "extras": [{"type": "PATTERN", "value": "\\s"}],
@@ -4940,9 +4941,10 @@ fn test_repeated_skips_to_the_same_token_are_linear() {
             "assignment": {"type": "SEQ", "members": [
                 {"type": "SYMBOL", "name": "name"}, {"type": "STRING", "value": ":="},
                 {"type": "SYMBOL", "name": "name"}, {"type": "STRING", "value": "&"},
-                {"type": "SYMBOL", "name": "name"},
+                {"type": "SYMBOL", "name": "name"}, {"type": "SYMBOL", "name": "three"},
             ]},
             "number": {"type": "PATTERN", "value": "[0-9]+|&h[0-9]+"},
+            "three": {"type": "TOKEN", "content": {"type": "PATTERN", "value": "(1 ){2}X"}},
             "name": {"type": "PATTERN", "value": "[a-z]+"},
         },
     });
@@ -4962,9 +4964,9 @@ fn test_repeated_skips_to_the_same_token_are_linear() {
         assert!(tree.root_node().has_error());
         calls.load(Ordering::Relaxed)
     };
-    let small = count_lexer_calls(100);
-    let large = count_lexer_calls(400);
-    assert!(large < small * 6, "{small} to {large} calls");
+    let small = count_lexer_calls(1600);
+    let large = count_lexer_calls(6400);
+    assert!(large < small * 8, "{small} to {large} calls");
 }
 
 #[test]

@@ -4,6 +4,7 @@
 
 #define TS_LEX_DEAD_END_INIT_SLOTS 1024u
 #define TS_LEX_DEAD_END_INIT_ENDS 16u
+#define TS_LEX_ERROR_ATTEMPT_INIT_SLOTS 64u
 
 typedef struct {
   uint32_t byte_plus_1;
@@ -52,6 +53,9 @@ static void ts_lex_insert_dead_slot(
 );
 static void ts_lex_grow_dead_slots(TSLexDeadEndCache *cache);
 static inline uint32_t ts_lex_dead_hash(uint16_t state, uint32_t byte);
+static void ts_lex_grow_error_slots(TSLexErrorSkips *self);
+static void ts_lex_insert_error_attempt(TSLexErrorSkips *self, TSLexErrorAttempt attempt);
+static inline uint32_t ts_lex_error_attempt_hash(uint32_t byte);
 
 void wb_ts_lexer_clear_cache(Lexer *self) {
   self->main_lex_cache = (TSLexTableView){0};
@@ -65,7 +69,11 @@ void wb_ts_lexer_clear_dead_ends(Lexer *self) {
   array_delete(&self->comments.boundaries);
   self->comments = (TSUnterminatedComments){0};
   memset(self->ext_scan_cache, 0, sizeof(self->ext_scan_cache));
-  for (unsigned i = 0; i <= TS_LEX_ERROR_SKIP_COUNT; i++) array_delete(&self->error_skips[i].attempts);
+  array_delete(&self->error_skips.skips);
+  array_delete(&self->error_skips.attempts);
+  ts_free(self->error_skips.slots);
+  self->error_skips.slots = NULL;
+  self->error_skips.slot_count = self->error_skips.used_slot_count = 0;
 }
 
 static void ts_lex_free_dead_cache(Lexer *self) {
@@ -275,5 +283,53 @@ static void ts_lex_grow_dead_slots(TSLexDeadEndCache *cache) {
 
 static inline uint32_t ts_lex_dead_hash(uint16_t state, uint32_t byte_plus_1) {
   uint32_t h = (byte_plus_1 >> 6) * 0x9e3779b1u ^ ((uint32_t)state * 0x85ebca6bu) ^ byte_plus_1;
+  return h ^ (h >> 16);
+}
+
+// The index of an earlier skip that tried `byte` in the lexer mode and the scanner state of `skip`, or `UINT32_MAX`.
+uint32_t wb_ts_lexer_find_error_skip(const TSLexErrorSkips *self, uint32_t byte, const TSLexErrorSkip *skip) {
+  if (self->slot_count == 0) return UINT32_MAX;
+  uint32_t mask = self->slot_count - 1u;
+  for (uint32_t i = ts_lex_error_attempt_hash(byte) & mask; self->slots[i].skip_index_plus_1; i = (i + 1u) & mask) {
+    if (self->slots[i].byte != byte) continue;
+    uint32_t index = self->slots[i].skip_index_plus_1 - 1u;
+    const TSLexErrorSkip *other = array_get(&self->skips, index);
+    if (
+      other->scanner_state_id == skip->scanner_state_id && other->lex_state == skip->lex_state &&
+      other->external_lex_state == skip->external_lex_state
+    ) return index;
+  }
+  return UINT32_MAX;
+}
+
+void wb_ts_lexer_record_error_attempts(TSLexErrorSkips *self, uint32_t skip_index) {
+  while ((self->used_slot_count + self->attempts.size) * 2u > self->slot_count) ts_lex_grow_error_slots(self);
+  for (uint32_t i = 0; i < self->attempts.size; i++) {
+    ts_lex_insert_error_attempt(self, (TSLexErrorAttempt){self->attempts.contents[i], skip_index + 1u});
+  }
+  self->used_slot_count += self->attempts.size;
+  array_clear(&self->attempts);
+}
+
+static void ts_lex_grow_error_slots(TSLexErrorSkips *self) {
+  TSLexErrorAttempt *old_slots = self->slots;
+  uint32_t old_count = self->slot_count;
+  self->slot_count = old_count ? old_count * 2u : TS_LEX_ERROR_ATTEMPT_INIT_SLOTS;
+  self->slots = ts_calloc(self->slot_count, sizeof(*self->slots));
+  for (uint32_t i = 0; i < old_count; i++) {
+    if (old_slots[i].skip_index_plus_1) ts_lex_insert_error_attempt(self, old_slots[i]);
+  }
+  ts_free(old_slots);
+}
+
+static void ts_lex_insert_error_attempt(TSLexErrorSkips *self, TSLexErrorAttempt attempt) {
+  uint32_t mask = self->slot_count - 1u;
+  uint32_t i = ts_lex_error_attempt_hash(attempt.byte) & mask;
+  while (self->slots[i].skip_index_plus_1) i = (i + 1u) & mask;
+  self->slots[i] = attempt;
+}
+
+static inline uint32_t ts_lex_error_attempt_hash(uint32_t byte) {
+  uint32_t h = byte * 0x9e3779b1u;
   return h ^ (h >> 16);
 }

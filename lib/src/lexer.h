@@ -121,17 +121,30 @@ typedef struct {
   bool valid;
 } TSLexExtScanCache;
 
-#define TS_LEX_ERROR_SKIP_COUNT 2u
-
-// Text that the lexer skipped in the error state because no token started in it.
+// The end of text that the lexer skipped in the error state because no token started in it.
 typedef struct {
-  // Where the lexer tried to find a token after the first try, in ascending order.
-  Array(uint32_t) attempts;
   Length end;
   uint32_t scanner_state_id;
   uint16_t lex_state;
   uint16_t external_lex_state;
 } TSLexErrorSkip;
+
+typedef struct {
+  uint32_t byte;
+  uint32_t skip_index_plus_1;
+} TSLexErrorAttempt;
+
+// The rest of a skip depends only on where the lexer tries to find a token, its mode and the scanner state, so every
+// position that it tried leads to the same end again.
+typedef struct {
+  Array(TSLexErrorSkip) skips;
+  // The positions of the current skip.
+  Array(uint32_t) attempts;
+  // A hash table of the positions of all earlier skips.
+  TSLexErrorAttempt *slots;
+  uint32_t slot_count;
+  uint32_t used_slot_count;
+} TSLexErrorSkips;
 
 typedef struct {
   uint32_t start;
@@ -194,7 +207,7 @@ typedef struct {
   uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
   // The last skips, the most recent first. The one after them holds the attempts of the current skip.
-  TSLexErrorSkip error_skips[TS_LEX_ERROR_SKIP_COUNT + 1];
+  TSLexErrorSkips error_skips;
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
 
@@ -206,6 +219,8 @@ void wb_ts_lexer_init(Lexer *self);
 void wb_ts_lexer_delete(Lexer *self);
 void wb_ts_lexer_clear_cache(Lexer *self);
 void wb_ts_lexer_clear_dead_ends(Lexer *self);
+uint32_t wb_ts_lexer_find_error_skip(const TSLexErrorSkips *self, uint32_t byte, const TSLexErrorSkip *skip);
+void wb_ts_lexer_record_error_attempts(TSLexErrorSkips *self, uint32_t skip_index);
 void wb_ts_lexer_goto_dead_end(Lexer *self, Length position);
 TSBlockCommentResult wb_ts_lexer_scan_block_comment(TSLexer *, uint32_t);
 void wb_ts_lexer_arm_ext_eof_guard(Lexer *self);

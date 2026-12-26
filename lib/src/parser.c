@@ -750,6 +750,7 @@ static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
 static inline bool ts_parser__advance_skipped_error(TSParser *, LexLoopState *);
 static bool ts_parser__reuse_error_skip(TSParser *, LexLoopState *);
 static void ts_parser__record_error_skip(TSParser *, const LexLoopState *);
+static inline TSLexErrorSkip ts_parser__error_skip(const LexLoopState *);
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *, bool
 );
@@ -1117,7 +1118,7 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
     st->error_end_position = st->error_start_position;
     st->error_token_end_position = st->error_start_position;
     st->first_error_character = self->lexer.data.lookahead;
-    array_clear(&self->lexer.error_skips[TS_LEX_ERROR_SKIP_COUNT].attempts);
+    array_clear(&self->lexer.error_skips.attempts);
   }
   if (self->lexer.current_position.bytes == st->error_end_position.bytes) {
     if (self->lexer.data.eof(&self->lexer.data)) {
@@ -1132,39 +1133,38 @@ static inline bool ts_parser__advance_skipped_error(TSParser *self, LexLoopState
   return ts_parser__reuse_error_skip(self, st);
 }
 
-// Ends the current skip where an earlier one ended that tried to find a token at the same position. The rest of a skip
-// depends only on that position, the lexer mode and the scanner state. Without this, each version that recovers inside
-// a long run of such text reads the rest of the run again.
+// Ends the current skip where an earlier one ended that tried to find a token at the same position. Without this, each
+// version that recovers inside a long run of such text reads the rest of the run again.
 static bool ts_parser__reuse_error_skip(TSParser *self, LexLoopState *st) {
   if (st->internal_eof) return false;
+  TSLexErrorSkips *skips = &self->lexer.error_skips;
   uint32_t position = st->error_end_position.bytes;
-  for (unsigned i = 0; i < TS_LEX_ERROR_SKIP_COUNT; i++) {
-    const TSLexErrorSkip *skip = &self->lexer.error_skips[i];
-    if (
-      skip->attempts.size == 0 || position < skip->attempts.contents[0] || position > *array_back(&skip->attempts) ||
-      skip->scanner_state_id != st->external_scanner_state_id || skip->lex_state != st->lex_mode.lex_state ||
-      skip->external_lex_state != st->lex_mode.external_lex_state
-    ) continue;
-    uint32_t index, exists;
-    array_search_sorted_with(&skip->attempts, _compare_int, position, &index, &exists);
-    if (!exists) continue;
-    st->error_token_end_position = skip->end;
-    st->reused_error_skip = true;
-    return true;
+  TSLexErrorSkip skip = ts_parser__error_skip(st);
+  uint32_t index = wb_ts_lexer_find_error_skip(skips, position, &skip);
+  if (index == UINT32_MAX) {
+    array_push(&skips->attempts, position);
+    return false;
   }
-  array_push(&self->lexer.error_skips[TS_LEX_ERROR_SKIP_COUNT].attempts, position);
-  return false;
+  st->error_token_end_position = array_get(&skips->skips, index)->end;
+  st->reused_error_skip = true;
+  wb_ts_lexer_record_error_attempts(skips, index);
+  return true;
 }
 
 static void ts_parser__record_error_skip(TSParser *self, const LexLoopState *st) {
-  TSLexErrorSkip *skips = self->lexer.error_skips;
-  TSLexErrorSkip skip = skips[TS_LEX_ERROR_SKIP_COUNT];
-  skip.end = st->error_token_end_position;
-  skip.scanner_state_id = st->external_scanner_state_id;
-  skip.lex_state = st->lex_mode.lex_state;
-  skip.external_lex_state = st->lex_mode.external_lex_state;
-  memmove(&skips[1], &skips[0], TS_LEX_ERROR_SKIP_COUNT * sizeof(*skips));
-  skips[0] = skip;
+  TSLexErrorSkips *skips = &self->lexer.error_skips;
+  if (skips->attempts.size == 0) return;
+  array_push(&skips->skips, ts_parser__error_skip(st));
+  wb_ts_lexer_record_error_attempts(skips, skips->skips.size - 1);
+}
+
+static inline TSLexErrorSkip ts_parser__error_skip(const LexLoopState *st) {
+  return (TSLexErrorSkip){
+    .end = st->error_token_end_position,
+    .scanner_state_id = st->external_scanner_state_id,
+    .lex_state = st->lex_mode.lex_state,
+    .external_lex_state = st->lex_mode.external_lex_state,
+  };
 }
 
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
