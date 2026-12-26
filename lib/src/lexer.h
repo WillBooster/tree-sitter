@@ -10,14 +10,6 @@ extern "C" {
 #include "tree_sitter/api.h"
 #include "./parser.h"
 
-#ifndef TS_NOINLINE
-#if defined _WIN32 && !defined __GNUC__
-#define TS_NOINLINE __declspec(noinline)
-#else
-#define TS_NOINLINE __attribute__((noinline))
-#endif
-#endif
-
 #ifndef TS_FORCE_INLINE
 #if defined _WIN32 && !defined __GNUC__
 #define TS_FORCE_INLINE static __forceinline

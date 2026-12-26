@@ -20,6 +20,14 @@
 #endif
 #endif
 
+#ifndef TS_NOINLINE
+#if defined _WIN32 && !defined __GNUC__
+#define TS_NOINLINE __declspec(noinline)
+#else
+#define TS_NOINLINE __attribute__((noinline))
+#endif
+#endif
+
 // For static functions on the per-token path that also have rarely used callers: compilers stop inlining a large
 // static function once it has a second caller. The web runtime needs these calls inlined even at -Os.
 #ifndef TS_SPEED_INLINE
