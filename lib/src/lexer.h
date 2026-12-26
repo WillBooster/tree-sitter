@@ -206,7 +206,6 @@ typedef struct {
   bool scanned_comment;
   uint32_t recovered_opener_end;
   TSLexExtScanCache ext_scan_cache[2];
-  // The last skips, the most recent first. The one after them holds the attempts of the current skip.
   TSLexErrorSkips error_skips;
   TSLexTableView main_lex_cache;
   TSLexTableView kw_lex_cache;
