@@ -3287,7 +3287,10 @@ static bool ts_parser__advance(
           table_entry.action_count == 1 &&
           (table_entry.actions[0] & TS_PARSE_ACTION_TYPE_MASK) == TSParseActionTypeShift &&
           ts_subtree_total_bytes(lookahead.subtree) > 0;
-        if (!deterministic_shift) {
+        // Reusing an empty external token would bypass the bound on their number.
+        bool is_empty_external =
+          ts_subtree_total_bytes(lookahead.subtree) == 0 && ts_subtree_has_external_tokens(lookahead.subtree);
+        if (!deterministic_shift && !is_empty_external) {
           ts_parser__set_cached_token(
             self, position, scanner_state_id, lookahead, wb_ts_stack_after_extra(self->stack, version)
           );
