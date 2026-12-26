@@ -1,0 +1,20 @@
+================================================================================
+A scope opener with two aliases
+================================================================================
+
+public static fn (T)=>T; call(T) invoke(T)
+
+--------------------------------------------------------------------------------
+
+(program
+  (declaration
+    (parameters_start)
+    (identifier)
+    (value_use
+      (identifier)))
+  (call
+    (arguments_start)
+    (identifier))
+  (call
+    (arguments_start)
+    (identifier)))

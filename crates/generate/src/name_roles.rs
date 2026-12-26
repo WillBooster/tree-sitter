@@ -119,6 +119,18 @@ impl NameRoles {
         names
     }
 
+    pub(crate) fn referenced_fields(&self) -> impl Iterator<Item = &str> {
+        let bindings = self.bindings.iter().map(|binding| &binding.field);
+        let owners = self
+            .scopes
+            .iter()
+            .filter_map(|scope| scope.next_scope_at.as_ref())
+            .flat_map(|owner| [&owner.scope_field, &owner.inner_field]);
+        bindings
+            .chain(owners)
+            .map(|field| field.trim_end_matches('*'))
+    }
+
     pub(crate) fn shift_contexts(&self) -> impl Iterator<Item = (&[String], bool)> {
         self.scopes
             .iter()

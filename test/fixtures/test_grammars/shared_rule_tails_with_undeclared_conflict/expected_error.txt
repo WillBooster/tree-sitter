@@ -1,0 +1,13 @@
+Unresolved conflict for symbol sequence:
+
+  'if'  '('  'x'  ')'  'if'  '('  'x'  ')'  statement  •  'else'  …
+
+Possible interpretations:
+
+  1:  'if'  '('  'x'  ')'  (guard  'if'  '('  'x'  ')'  statement  •  'else'  statement)
+  2:  'if'  '('  'x'  ')'  (guard  'if'  '('  'x'  ')'  statement)  •  'else'  …
+
+Possible resolutions:
+
+  1:  Specify a left or right associativity in `guard`
+  2:  Add a conflict for these rules: `guard`

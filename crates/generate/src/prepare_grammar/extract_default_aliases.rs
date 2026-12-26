@@ -14,9 +14,8 @@ struct SymbolStatus {
     appears_unaliased: bool,
 }
 
-// Update the grammar by finding symbols that always are aliased, and for each such symbol,
-// promoting one of its aliases to a "default alias", which is applied globally instead
-// of in a context-specific way.
+// Find symbols that always are aliased, and for each such symbol, promote one of its aliases to a
+// "default alias", which is applied globally instead of in a context-specific way.
 //
 // This has two benefits:
 // * It reduces the overhead of storing production-specific alias info in the parse table.
@@ -26,7 +25,7 @@ struct SymbolStatus {
 pub(super) fn extract_default_aliases(
     g: &InputGrammar,
     meta: &ExtractedGrammarMeta,
-    out: &mut ProductionStore,
+    out: &ProductionStore,
 ) -> AliasMap {
     let mut terminal_status_list = vec![SymbolStatus::default(); meta.lexical_variables.len()];
     let mut non_terminal_status_list = vec![SymbolStatus::default(); g.variables.len()];
@@ -82,18 +81,18 @@ pub(super) fn extract_default_aliases(
     }
 
     let symbols_with_statuses = terminal_status_list
-        .iter_mut()
+        .iter()
         .enumerate()
         .map(|(i, status)| (Symbol::terminal(i), status))
         .chain(
             non_terminal_status_list
-                .iter_mut()
+                .iter()
                 .enumerate()
                 .map(|(i, status)| (Symbol::non_terminal(i), status)),
         )
         .chain(
             external_status_list
-                .iter_mut()
+                .iter()
                 .enumerate()
                 .map(|(i, status)| (Symbol::external(i), status)),
         );
@@ -104,45 +103,39 @@ pub(super) fn extract_default_aliases(
     let mut result = BTreeMap::new();
     for (symbol, status) in symbols_with_statuses {
         if status.appears_unaliased {
-            status.aliases.clear();
-        } else if let Some(default_entry) = status
+            continue;
+        }
+        if let Some((_, &(alias, _))) = status
             .aliases
             .iter()
             .enumerate()
             .max_by_key(|(i, (_, count))| (count, -(*i as i64)))
-            .map(|(_, entry)| *entry)
         {
-            status.aliases.clear();
-            status.aliases.push(default_entry);
-            result.insert(symbol, default_entry.0);
+            result.insert(symbol, alias);
         }
     }
 
-    // Wherever a symbol is aliased as its default alias, remove the usage of the alias,
-    // because it will now be redundant.
+    result
+}
+
+/// Remove the aliases that are the default of their symbol, because they are redundant.
+pub(super) fn remove_default_aliases(default_aliases: &AliasMap, out: &mut ProductionStore) {
     let mut alias_positions_to_clear = Vec::new();
     let mut required_aliases = FxHashSet::default();
     for &(p_start, p_end) in &out.var_prods {
         alias_positions_to_clear.clear();
 
         let productions = &out.productions[p_start as usize..p_end as usize];
-        collect_required_aliases(productions, &out.steps, &result, &mut required_aliases);
+        collect_required_aliases(
+            productions,
+            &out.steps,
+            default_aliases,
+            &mut required_aliases,
+        );
         for prod in productions {
             for (j, step) in out.steps[prod.step_range()].iter().enumerate() {
-                let symbol = step.symbol();
-                let symbol_index = symbol.index as usize;
-                let status = match symbol.kind {
-                    SymbolType::External => &external_status_list[symbol_index],
-                    SymbolType::Terminal => &terminal_status_list[symbol_index],
-                    SymbolType::NonTerminal => &non_terminal_status_list[symbol_index],
-                    SymbolType::End | SymbolType::EndOfNonTerminalExtra => {
-                        panic!("Unexpected end token")
-                    }
-                };
-
-                // If this step is aliased as the symbol's default alias, then remove that alias.
                 if let Some(alias) = step.alias()
-                    && Some(alias) == status.aliases.first().map(|t| t.0)
+                    && default_aliases.get(&step.symbol()) == Some(&alias)
                     && !required_aliases.contains(&(j, alias))
                 {
                     alias_positions_to_clear.push(prod.steps_start as usize + j);
@@ -154,8 +147,6 @@ pub(super) fn extract_default_aliases(
             out.steps[step_index].set_alias(None);
         }
     }
-
-    result
 }
 
 /// Collects the step indices and aliases at which some production aliases a symbol that does not
@@ -239,7 +230,8 @@ mod tests {
             ..Default::default()
         };
 
-        let pool_map = extract_default_aliases(&g, &meta, &mut out);
+        let pool_map = extract_default_aliases(&g, &meta, &out);
+        remove_default_aliases(&pool_map, &mut out);
 
         // t0 -> a1, t2 -> a3 (v1 wins the tie from appearing first), t3 -> a6 (used twice)
         // t1 -> none (appears unaliased in v2).

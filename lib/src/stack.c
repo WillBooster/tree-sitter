@@ -298,7 +298,16 @@ forceinline void stack_node_add_subtree(StackNode *node, Subtree subtree, TSName
   }
 }
 
-static bool stack__subtree_is_equivalent(Subtree left, Subtree right) {
+static bool stack__subtree_matches(Subtree left, Subtree right);
+
+static bool stack__subtree_is_equivalent(const TSLanguage *language, Subtree left, Subtree right) {
+  if (!stack__subtree_matches(left, right)) return false;
+  return left.bits == right.bits || (ts_subtree_error_cost(left) > 0 && ts_subtree_error_cost(right) > 0) ||
+    wb_ts_subtree_unshared_child_count(left, language) == wb_ts_subtree_unshared_child_count(right, language);
+}
+
+// Compares everything that makes two subtrees equivalent except their child counts.
+static bool stack__subtree_matches(Subtree left, Subtree right) {
   if (left.bits == right.bits) return true;
   if (!left.ptr || !right.ptr) return false;
 
@@ -309,7 +318,6 @@ static bool stack__subtree_is_equivalent(Subtree left, Subtree right) {
   return (
     ts_subtree_padding(left).bytes == ts_subtree_padding(right).bytes &&
     ts_subtree_size(left).bytes == ts_subtree_size(right).bytes &&
-    ts_subtree_child_count(left) == ts_subtree_child_count(right) &&
     ts_subtree_extra(left) == ts_subtree_extra(right) &&
     ts_subtree_trailing_extra(left) == ts_subtree_trailing_extra(right) &&
     ts_subtree_identifier_roles(left) == ts_subtree_identifier_roles(right) &&
@@ -448,7 +456,7 @@ static bool stack_node__try_merge_link(
   StackLinkMergeState *merge
 ) {
   SubtreePool *subtree_pool = stack->subtree_pool;
-  if (!stack__subtree_is_equivalent(existing_link->subtree, link.subtree)) return false;
+  if (!stack__subtree_is_equivalent(subtree_pool->language, existing_link->subtree, link.subtree)) return false;
   bool same_predecessor = existing_link->node == link.node;
   if (!same_predecessor && (
     !stack_node__can_merge_predecessors(existing_link->node, link.node) ||
@@ -1670,7 +1678,7 @@ static int stack__preferred_completed_role_path(const Stack *stack, const StackH
   StackLink x = stack_node_links_const(a)[0], y = stack_node_links_const(b)[0];
   // A merge after shifting the lookahead sees the competing completed constituent one link down.
   if (x.subtree.ptr && y.subtree.ptr && !ts_subtree_child_count(x.subtree) &&
-      !ts_subtree_child_count(y.subtree) && stack__subtree_is_equivalent(x.subtree, y.subtree)) {
+      !ts_subtree_child_count(y.subtree) && stack__subtree_matches(x.subtree, y.subtree)) {
     a = x.node;
     b = y.node;
     if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return 0;
@@ -1745,11 +1753,11 @@ static bool stack__same_small_subtree(Subtree a, Subtree b) {
     a = left[--pending]; b = right[pending];
     if (!a.ptr || !b.ptr) return false;
     if (a.bits == b.bits) continue;
-    if (++visited > MAX_PREFERRED_SUBTREE_NODES || !stack__subtree_is_equivalent(a, b) || ts_subtree_error_cost(a) || ts_subtree_error_cost(b) ||
+    if (++visited > MAX_PREFERRED_SUBTREE_NODES || !stack__subtree_matches(a, b) || ts_subtree_error_cost(a) || ts_subtree_error_cost(b) ||
         ts_subtree_production_id(a) != ts_subtree_production_id(b) ||
         ts_subtree_dynamic_precedence(a) != ts_subtree_dynamic_precedence(b)) return false;
     uint32_t count = ts_subtree_child_count(a);
-    if (count > MAX_PREFERRED_SUBTREE_NODES - pending) return false;
+    if (count != ts_subtree_child_count(b) || count > MAX_PREFERRED_SUBTREE_NODES - pending) return false;
     for (uint32_t i = 0; i < count; i++) {
       left[pending] = ts_subtree_children(a)[i];
       right[pending++] = ts_subtree_children(b)[i];
