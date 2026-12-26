@@ -1293,15 +1293,24 @@ impl<'a> ParseTableBuilder<'a> {
         }
 
         if matches!(entry.actions.last(), Some(ParseAction::Shift { .. })) {
-            // If all of the items in the conflict have the same parent symbol,
-            // and that parent symbol is auxiliary, then this is the intentional
-            // shift-reduce ambiguity of a binary repeat rule; resolve it to reduce.
+            // If all of the items in the conflict belong to one auxiliary rule, the conflict is
+            // about where one repetition ends.
             let conflicting_variable_index =
                 conflicting_items.iter().next().unwrap().variable_index;
-            if self.syntax_grammar.variables[conflicting_variable_index as usize].is_auxiliary()
+            let repeat = Symbol::non_terminal(conflicting_variable_index as usize);
+            let is_in_repeat = self.syntax_grammar.variables[conflicting_variable_index as usize]
+                .is_auxiliary()
                 && conflicting_items
                     .iter()
-                    .all(|item| item.variable_index == conflicting_variable_index)
+                    .all(|item| item.variable_index == conflicting_variable_index);
+
+            // The binary rule `repeat -> repeat repeat` is ambiguous on purpose; resolve it to
+            // reduce.
+            if is_in_repeat
+                && conflicting_items.iter().all(|item| {
+                    let steps = item.production(self.syntax_grammar).steps;
+                    item.is_done() || steps.iter().all(|step| step.symbol() == repeat)
+                })
             {
                 entry.actions.pop();
                 return Ok(());
@@ -1377,6 +1386,17 @@ impl<'a> ParseTableBuilder<'a> {
                     }
                     (false, false, true) => {
                         entry.actions.keep_last();
+                    }
+                    // The rest of the longer alternative is an alternative of its own, so
+                    // reducing keeps the input valid, as for the `;` in
+                    // `repeat(choice(seq(method, optional(';')), ';'))`.
+                    _ if is_in_repeat
+                        && conflicting_items.iter().all(|item| {
+                            item.is_done() || Self::is_rest_repeatable(self.syntax_grammar, item)
+                        }) =>
+                    {
+                        entry.actions.pop();
+                        return Ok(());
                     }
                     _ => {}
                 }
@@ -1735,6 +1755,18 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
         parents
+    }
+
+    fn is_rest_repeatable(grammar: &SyntaxGrammar, item: &ParseItem) -> bool {
+        let rest = &item.production(grammar).steps[item.step_index as usize..];
+        grammar
+            .variable_prod_ids(item.variable_index as usize)
+            .any(|id| {
+                let alternative = grammar.production(id).steps;
+                rest.iter()
+                    .map(|step| step.symbol())
+                    .eq(alternative.iter().map(|step| step.symbol()))
+            })
     }
 
     fn compare_precedence(
