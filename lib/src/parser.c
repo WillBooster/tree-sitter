@@ -52,8 +52,7 @@
 
 #define TREE_NAME(tree) SYM_NAME(ts_subtree_symbol(tree))
 
-// One for each bit of the state in which a scanner can store the blocks that it still has to close.
-#define MAX_EMPTY_EXT_TOKENS (8 * TREE_SITTER_SERIALIZATION_BUFFER_SIZE)
+#define INITIAL_EMPTY_EXT_TOKENS (8 * TREE_SITTER_SERIALIZATION_BUFFER_SIZE)
 #define EMPTY_EXT_TOKENS_PER_BYTE 4
 #define MAX_VERSION_COUNT_OVERFLOW 4
 #ifndef TREE_SITTER_MAX_VERSION_COUNT
@@ -247,9 +246,8 @@ struct TSParser {
   void *external_scanner_payload;
   FILE *dot_graph_file;
   unsigned accept_count;
-  // How many empty external tokens were accepted, less those that later progress up to the byte made up for.
-  uint32_t empty_ext_token_count;
   uint32_t empty_ext_token_byte;
+  uint64_t empty_ext_tokens_left;
   uint64_t operation_count;
   uint64_t total_operation_count;
   uint64_t max_operations;
@@ -744,7 +742,6 @@ TS_SPEED_INLINE int ts_parser__run_ext_scan(TSParser *, Length, LexLoopState *, 
 TS_SPEED_INLINE bool ts_parser__accept_empty_ext_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *
 );
-static bool ts_parser__has_empty_token_left(TSParser *, uint32_t);
 static inline bool ts_parser__can_cache_ext_scan(const TSParser *);
 TS_SPEED_INLINE bool ts_parser__lex_internal_attempt(TSParser *, LexLoopState *);
 static LookaheadToken ts_parser__get_extra_cached_token(TSParser *, StackVersion, TSStateId, size_t, uint32_t, uint8_t);
@@ -1016,25 +1013,11 @@ TS_SPEED_INLINE bool ts_parser__accept_empty_ext_token(
     LOG("ignore_empty_external_token symbol:%s", SYM_NAME(symbol));
     return false;
   }
-  if (!ts_parser__has_empty_token_left(self, st->start_position.bytes)) {
+  if (!self->empty_ext_tokens_left) {
     LOG("limit_empty_external_tokens symbol:%s", SYM_NAME(symbol));
     return false;
   }
-  return true;
-}
-
-// After an empty token, the scanner is called again at the same position, when the error state skips the token and also when
-// a repetition of the grammar or an inserted missing token leads back to it. A scanner that changes its state each time
-// would never let the parser move on.
-static bool ts_parser__has_empty_token_left(TSParser *self, uint32_t byte) {
-  if (byte > self->empty_ext_token_byte) {
-    uint64_t made_up = (uint64_t)EMPTY_EXT_TOKENS_PER_BYTE * (byte - self->empty_ext_token_byte);
-    self->empty_ext_token_count -=
-      made_up < self->empty_ext_token_count ? (uint32_t)made_up : self->empty_ext_token_count;
-    self->empty_ext_token_byte = byte;
-  }
-  if (self->empty_ext_token_count == MAX_EMPTY_EXT_TOKENS) return false;
-  self->empty_ext_token_count++;
+  self->empty_ext_tokens_left--;
   return true;
 }
 
@@ -4079,7 +4062,7 @@ void wb_ts_parser_reset(TSParser *self) {
   scanner_state_table_reset(&self->scanner_states);
   ts_parser__reset_name_roles(self);
   self->accept_count = 0;
-  self->empty_ext_token_count = 0;
+  self->empty_ext_tokens_left = INITIAL_EMPTY_EXT_TOKENS;
   self->empty_ext_token_byte = 0;
   self->accept_version = STACK_VERSION_NONE;
   self->accept_slices = (StackSliceArray) array_new();
@@ -4121,6 +4104,7 @@ static bool ts_parser__has_better_version_ahead(TSParser *self, StackVersion ver
   return false;
 }
 
+static inline void ts_parser__extend_empty_token_budget(TSParser *self, uint32_t position);
 static void ts_parser__extend_work_budget(TSParser *self, uint32_t position);
 
 TSTree *wb_ts_parser_parse(
@@ -4228,6 +4212,7 @@ TSTree *wb_ts_parser_parse(
         LOG_STACK();
 
         position = wb_ts_stack_position(self->stack, version).bytes;
+        if (position > self->empty_ext_token_byte) ts_parser__extend_empty_token_budget(self, position);
         uint32_t budget_step = WORK_BUDGET_STEP << self->tree_pool.code_unit_shift;
         if (position > self->budgeted_position + budget_step) ts_parser__extend_work_budget(self, position);
         if (position > last_position || (version > 0 && position == last_position)) {
@@ -4295,6 +4280,19 @@ exit:
   wb_ts_lexer_flush_operations(&self->lexer);
   wb_ts_parser_reset(self);
   return result;
+}
+
+// Layout blocks and HTML elements can all close at one byte. Each new furthest position
+// funds an opening token and a later close. A single long token or skipped range can
+// refill the initial reserve but must not fund an arbitrarily long run of empty tokens.
+static inline void ts_parser__extend_empty_token_budget(TSParser *self, uint32_t position) {
+  uint64_t refill = (uint64_t)EMPTY_EXT_TOKENS_PER_BYTE * (position - self->empty_ext_token_byte);
+  uint64_t room = 2;
+  if (self->empty_ext_tokens_left < INITIAL_EMPTY_EXT_TOKENS) {
+    room += INITIAL_EMPTY_EXT_TOKENS - self->empty_ext_tokens_left;
+  }
+  self->empty_ext_tokens_left += refill < room ? refill : room;
+  self->empty_ext_token_byte = position;
 }
 
 static void ts_parser__extend_work_budget(TSParser *self, uint32_t position) {
