@@ -715,7 +715,6 @@ typedef struct {
   bool external_scanner_state_changed;
   bool error_mode;
   bool skipped_error;
-  bool reused_error_skip;
   bool retry_internal;
   bool internal_eof;
   bool internal_already_failed;
@@ -852,7 +851,6 @@ static inline void ts_parser__init_lex_loop(
   st->external_scanner_state_changed = false;
   st->error_mode = parse_state == ERROR_STATE;
   st->skipped_error = false;
-  st->reused_error_skip = false;
   st->retry_internal = false;
   st->internal_eof = false;
   st->internal_already_failed = false;
@@ -1142,11 +1140,12 @@ static bool ts_parser__reuse_error_skip(TSParser *self, LexLoopState *st) {
   TSLexErrorSkip skip = ts_parser__error_skip(st);
   uint32_t index = wb_ts_lexer_find_error_skip(skips, position, &skip);
   if (index == UINT32_MAX) {
-    array_push(&skips->attempts, position);
+    if (skips->attempts.size == 0 || position - *array_back(&skips->attempts) >= TS_LEX_ERROR_ATTEMPT_DISTANCE) {
+      array_push(&skips->attempts, position);
+    }
     return false;
   }
   st->error_token_end_position = array_get(&skips->skips, index)->end;
-  st->reused_error_skip = true;
   wb_ts_lexer_record_error_attempts(skips, index);
   return true;
 }
@@ -1176,7 +1175,7 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
 ) {
   LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
-    if (!st->reused_error_skip && !st->internal_eof) ts_parser__record_error_skip(self, st);
+    ts_parser__record_error_skip(self, st);
     Length padding = length_sub(st->error_start_position, st->start_position);
     Length size = length_sub(st->error_token_end_position, st->error_start_position);
     result.subtree = wb_ts_subtree_new_error(

@@ -129,18 +129,21 @@ typedef struct {
   uint16_t external_lex_state;
 } TSLexErrorSkip;
 
+#define TS_LEX_ERROR_ATTEMPT_DISTANCE 16u
+
 typedef struct {
   uint32_t byte;
   uint32_t skip_index_plus_1;
 } TSLexErrorAttempt;
 
 // The rest of a skip depends only on where the lexer tries to find a token, its mode and the scanner state, so every
-// position that it tried leads to the same end again.
+// position that it tried leads to the same end again. Only some of these positions are remembered to save memory: a skip
+// that meets an earlier one tries the same positions from there on, and soon reaches a remembered one.
 typedef struct {
   Array(TSLexErrorSkip) skips;
-  // The positions of the current skip.
+  // The positions of the current skip to remember.
   Array(uint32_t) attempts;
-  // A hash table of the positions of all earlier skips.
+  // A hash table of the remembered positions of all earlier skips.
   TSLexErrorAttempt *slots;
   uint32_t slot_count;
   uint32_t used_slot_count;
