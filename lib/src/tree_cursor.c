@@ -13,7 +13,7 @@ typedef struct {
   const TSTree *tree;
   Length position;
   uint32_t child_index;
-  uint32_t structural_child_index;
+  uint16_t structural_child_index;
   uint32_t descendant_index;
   const TSSymbol *alias_sequence;
 } CursorChildIterator;
@@ -199,7 +199,18 @@ void wb_ts_tree_cursor_delete(TSTreeCursor *_self) {
   array_delete(&self->stack);
 }
 
-// TSTreeCursor - walking the tree
+static TSFieldId ts_tree_cursor_child_field_id(
+  const TSLanguage *, const TreeCursorEntry *, const TreeCursorEntry *
+);
+
+static inline void ts_tree_cursor_push(TreeCursor *self, TreeCursorEntry entry, bool visible) {
+  if (!visible) {
+    entry.inherited_field_id = ts_tree_cursor_child_field_id(
+      self->tree->language, array_back(&self->stack), &entry
+    );
+  }
+  array_push(&self->stack, entry);
+}
 
 TreeCursorStep wb_ts_tree_cursor_goto_first_child_internal(TSTreeCursor *_self) {
   TreeCursor *self = (TreeCursor *)_self;
@@ -208,11 +219,11 @@ TreeCursorStep wb_ts_tree_cursor_goto_first_child_internal(TSTreeCursor *_self) 
   CursorChildIterator iterator = ts_tree_cursor_iterate_children(self);
   while (ts_tree_cursor_child_iterator_next(&iterator, &entry, &visible)) {
     if (visible) {
-      array_push(&self->stack, entry);
+      ts_tree_cursor_push(self, entry, visible);
       return TreeCursorStepVisible;
     }
     if (ts_subtree_visible_child_count(*entry.subtree) > 0) {
-      array_push(&self->stack, entry);
+      ts_tree_cursor_push(self, entry, visible);
       return TreeCursorStepHidden;
     }
   }
@@ -252,7 +263,7 @@ TreeCursorStep wb_ts_tree_cursor_goto_last_child_internal(TSTreeCursor *_self) {
     }
   }
   if (last_entry.subtree) {
-    array_push(&self->stack, last_entry);
+    ts_tree_cursor_push(self, last_entry, last_step == TreeCursorStepVisible);
     return last_step;
   }
 
@@ -295,11 +306,11 @@ static inline int64_t ts_tree_cursor_goto_first_child_for_byte_and_point(
       uint32_t visible_child_count = ts_subtree_visible_child_count(*entry.subtree);
       if (at_goal) {
         if (visible) {
-          array_push(&self->stack, entry);
+          ts_tree_cursor_push(self, entry, visible);
           return visible_child_index;
         }
         if (visible_child_count > 0) {
-          array_push(&self->stack, entry);
+          ts_tree_cursor_push(self, entry, visible);
           did_descend = true;
           break;
         }
@@ -332,7 +343,14 @@ TreeCursorStep wb_ts_tree_cursor_goto_sibling_internal(
   uint32_t initial_size = self->stack.size;
 
   while (self->stack.size > 1) {
+    if (self->stack.size < initial_size && ts_tree_cursor_is_entry_visible(self, self->stack.size - 1)) break;
+
     TreeCursorEntry entry = array_pop(&self->stack);
+    if (
+      advance == ts_tree_cursor_child_iterator_next &&
+      entry.child_index + 1 == ts_subtree_child_count(*array_back(&self->stack)->subtree)
+    ) continue;
+
     CursorChildIterator iterator = ts_tree_cursor_iterate_children(self);
     iterator.child_index = entry.child_index;
     iterator.structural_child_index = entry.structural_child_index;
@@ -341,16 +359,15 @@ TreeCursorStep wb_ts_tree_cursor_goto_sibling_internal(
 
     bool visible = false;
     advance(&iterator, &entry, &visible);
-    if (visible && self->stack.size + 1 < initial_size) break;
 
     while (advance(&iterator, &entry, &visible)) {
       if (visible) {
-        array_push(&self->stack, entry);
+        ts_tree_cursor_push(self, entry, visible);
         return TreeCursorStepVisible;
       }
 
       if (ts_subtree_visible_child_count(*entry.subtree)) {
-        array_push(&self->stack, entry);
+        ts_tree_cursor_push(self, entry, visible);
         return TreeCursorStepHidden;
       }
     }
@@ -474,7 +491,7 @@ void wb_ts_tree_cursor_goto_descendant(
 
     while (ts_tree_cursor_child_iterator_next(&iterator, &entry, &visible)) {
       if (iterator.descendant_index > goal_descendant_index) {
-        array_push(&self->stack, entry);
+        ts_tree_cursor_push(self, entry, visible);
         if (visible && entry.descendant_index == goal_descendant_index) {
           return;
         } else {
@@ -557,32 +574,26 @@ TSNode wb_ts_tree_cursor_parent_node(const TSTreeCursor *_self) {
 TSFieldId wb_ts_tree_cursor_current_field_id(const TSTreeCursor *_self) {
   const TreeCursor *self = (const TreeCursor *)_self;
 
-  // Walk up the tree, visiting the current node and its invisible ancestors.
-  for (unsigned i = self->stack.size - 1; i > 0; i--) {
-    TreeCursorEntry *entry = array_get(&self->stack, i);
-    TreeCursorEntry *parent_entry = array_get(&self->stack, i - 1);
+  if (self->stack.size <= 1) return 0;
+  return ts_tree_cursor_child_field_id(
+    self->tree->language, array_get(&self->stack, self->stack.size - 2), array_back(&self->stack)
+  );
+}
 
-    // Stop walking up when another visible node is found.
-    if (
-      i != self->stack.size - 1 &&
-      ts_tree_cursor_is_entry_visible(self, i)
-    ) break;
-
-    if (ts_subtree_extra(*entry->subtree)) break;
-
-    const TSFieldMapEntry *field_map, *field_map_end;
-    ts_language_field_map(
-      self->tree->language,
-      ts_subtree_production_id(*parent_entry->subtree),
-      &field_map, &field_map_end
-    );
-    for (const TSFieldMapEntry *map = field_map; map < field_map_end; map++) {
-      if (!map->inherited && map->child_index == entry->structural_child_index) {
-        return map->field_id;
-      }
+static TSFieldId ts_tree_cursor_child_field_id(
+  const TSLanguage *language,
+  const TreeCursorEntry *parent,
+  const TreeCursorEntry *child
+) {
+  if (ts_subtree_extra(*child->subtree)) return 0;
+  const TSFieldMapEntry *map, *end;
+  ts_language_field_map(language, ts_subtree_production_id(*parent->subtree), &map, &end);
+  for (; map != end; map++) {
+    if (!map->inherited && map->child_index == child->structural_child_index) {
+      return map->field_id;
     }
   }
-  return 0;
+  return parent->inherited_field_id;
 }
 
 const char *wb_ts_tree_cursor_current_field_name(const TSTreeCursor *_self) {

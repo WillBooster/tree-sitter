@@ -2211,6 +2211,21 @@ fn test_hidden_node_fields_respect_inner_shadowing() {
             outer,
             "{case}"
         );
+        cursor.reset(root);
+        assert!(cursor.goto_last_child());
+        let last_field = match case {
+            "shadow" => "inner",
+            "shadowed_tail" => "other",
+            _ => "outer",
+        };
+        assert_eq!(cursor.field_name(), Some(last_field), "{case}");
+        cursor.reset(root);
+        let last = source.len() - 1;
+        assert_eq!(cursor.goto_first_child_for_byte(last), Some(last));
+        assert_eq!(cursor.field_name(), Some(last_field));
+        cursor.reset(root);
+        cursor.goto_descendant(last + 1);
+        assert_eq!(cursor.field_name(), Some(last_field));
     }
 }
 
@@ -2222,7 +2237,7 @@ fn test_field_lookup_resumes_parent_before_shadowed_candidate() {
             "rules": {
                 "document": {"type": "SYMBOL", "name": "pair"},
                 "pair": {"type": "SEQ", "members": [
-                    {"type": "SYMBOL", "name": "_a"},
+                    {"type": "FIELD", "name": "left", "content": {"type": "SYMBOL", "name": "_a"}},
                     {"type": "FIELD", "name": "target", "content": {"type": "SYMBOL", "name": "_b"}}
                 ]},
                 "_a": {"type": "CHOICE", "members": [
@@ -2251,5 +2266,17 @@ fn test_field_lookup_resumes_parent_before_shadowed_candidate() {
             pair.children_by_field_name("target", &mut cursor).next(),
             field
         );
+        cursor.reset(pair);
+        assert_eq!(cursor.goto_first_child_for_byte(1), Some(1));
+        assert!(cursor.goto_next_sibling());
+        assert_eq!(cursor.node().kind(), "m");
+        assert_eq!(cursor.field_name(), Some("inner"));
+        assert!(cursor.goto_next_sibling());
+        assert_eq!(cursor.node().kind(), "n");
+        assert_eq!(cursor.field_name(), Some("target"));
+        assert!(cursor.goto_previous_sibling());
+        assert!(cursor.goto_previous_sibling());
+        assert_eq!(cursor.node().kind(), "r");
+        assert_eq!(cursor.field_name(), Some("left"));
     }
 }
