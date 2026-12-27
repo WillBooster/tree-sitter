@@ -222,6 +222,8 @@ static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static bool name_parameters_both_unresolved(const TSNameRoleStore *, NameParameter, NameParameter);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
 
+enum { NameWrapperFresh = 1, NameWrapperAmbiguous };
+
 static bool name_list_disputed(TSParser *self, uint32_t opening) {
   ScannerStateTable *lists = &self->name_roles->disputed_lists;
   return lists->entries.size && scanner_state_table_lookup(lists, (const char *)&opening, sizeof(opening), false);
@@ -232,11 +234,13 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return true;
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return false;
-  if (name_map_get(maps, self->name_roles->wrapped_lists, x->opening_byte)) return false;
+  uint32_t outer = name_scope_enclosing_names(self, x->parent);
+  if (name_map_get(maps, self->name_roles->wrapped_lists, x->opening_byte) == NameWrapperAmbiguous &&
+      !name_map_merge(maps, x->locals, outer, NameMapRestrict)) return false;
   if (name_parameters_both_unresolved(self->tree_pool.role_store, x->parameter, y->parameter)) return false;
   if (self->name_roles->list_pass == NameListsResolving && name_list_disputed(self, x->opening_byte)) return false;
   preference->parameters = name_scope_parameter_preference(maps, x->locals, y->locals,
-    name_scope_enclosing_names(self, x->parent), name_scope_enclosing_names(self, y->parent));
+    outer, name_scope_enclosing_names(self, y->parent));
   if (preference->parameters == StackParametersIncomparable) {
     preference->parameters = name_parameter_choice(self, x, y);
   }
@@ -549,9 +553,10 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
+static void name_record_wrapper(TSParser *, const NameScope *, uint32_t, uint32_t);
 static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, bool);
 
-static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, bool ends_parameter) {
+static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, bool wrapped) {
   if (!key) return;
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
@@ -571,12 +576,21 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, b
   uint32_t before = scope->names;
   scope->names = name_map_put(maps, before, key, binding->role);
   if (!scope->collect_locals) return;
-  if (ends_parameter && scope->pending_scope >> 16) {
-    workspace->wrapped_lists = name_map_put(maps, workspace->wrapped_lists, scope->opening_byte, 1);
-  }
+  if (wrapped) name_record_wrapper(self, scope, before, key);
   uint16_t shadowed = name_check_parameter_reuse(self, scope, key, false);
   binding->repeated_parameter |= shadowed && shadowed != binding->role;
   scope->locals = before == scope->locals ? scope->names : name_map_put(maps, scope->locals, key, binding->role);
+}
+
+static void name_record_wrapper(TSParser *self, const NameScope *scope, uint32_t before, uint32_t key) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  NameMapPool *maps = &workspace->maps;
+  uint32_t state = name_map_get(maps, workspace->wrapped_lists, scope->opening_byte);
+  if (state == NameWrapperAmbiguous) return;
+  bool ambiguous = name_map_get(maps, before, key) || name_map_get(maps, scope->file_names, key) ||
+    name_map_get(maps, scope->invalidated, key) || (!state && ts_rank_tuple(self->tree_pool.role_store, scope->parameter.rank).score < 0);
+  workspace->wrapped_lists = name_map_put(maps, workspace->wrapped_lists, scope->opening_byte,
+                                           ambiguous ? NameWrapperAmbiguous : NameWrapperFresh);
 }
 
 static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scope, uint32_t key, bool leading_use) {
@@ -610,21 +624,25 @@ static uint32_t name_subtree_store(TSParser *self, TSNode node, uint64_t selecto
   Subtree tree = *(const Subtree *)node.id;
   // Keep cache keys unique when the subtree pool recycles discarded alternatives.
   wb_ts_subtree_retain(tree);
-  array_push(&workspace->subtree_values, ((NameSubtreeValue){tree, value}));
+  array_push(&workspace->subtree_values, ((NameSubtreeValue){.tree = tree, .value = value}));
   return id;
 }
 
-static void name_spine_save(TSParser *self, uint64_t selector, uint32_t value) {
+static void name_spine_save(TSParser *self, uint64_t selector, uint32_t value, uint32_t capture_depth) {
   NameRolesWorkspace *workspace = self->name_roles;
   for (uint32_t i = 0; i < workspace->spine_nodes.size; i++) {
-    name_subtree_store(self, *array_get(&workspace->spine_nodes, i), selector, value);
+    uint32_t id = name_subtree_store(self, *array_get(&workspace->spine_nodes, i), selector, value);
+    array_get(&workspace->subtree_values, id - 1)->has_capture = i < capture_depth;
   }
 }
 
-static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field, bool create) {
+static const NameSubtreeValue *name_spine_cached(TSParser *, TSNode, TSFieldId);
+static bool name_has_capture_child(const TSLanguage *, Subtree);
+
+static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field, bool create, bool *wrapped) {
   NameRolesWorkspace *workspace = self->name_roles;
   array_clear(&workspace->spine_nodes);
-  uint32_t spelling = 0;
+  uint32_t spelling = 0, capture_depth = 0;
   bool cached = false;
   for (;;) {
     Subtree tree = *(const Subtree *)node.id;
@@ -632,22 +650,47 @@ static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field
       spelling = name_role_identifier(self, node, create || workspace->spine_nodes.size);
       break;
     }
-    if (ts_subtree_size_bytes(tree) >= NameSpineThreshold) {
-      uint32_t id = name_subtree_index(self, node, field, false);
-      if (id) {
-        spelling = array_get(&workspace->subtree_values, id - 1)->value;
-        cached = true;
-        break;
+    const NameSubtreeValue *entry = name_spine_cached(self, node, field);
+    if (entry) {
+      spelling = entry->value;
+      if (entry->has_capture) {
+        *wrapped = true;
+        capture_depth = workspace->spine_nodes.size;
       }
-      array_push(&workspace->spine_nodes, node);
+      cached = true;
+      break;
+    }
+    if (name_has_capture_child(self->language, tree)) {
+      *wrapped = true;
+      capture_depth = workspace->spine_nodes.size;
     }
     node = wb_ts_node_unique_direct_field(node, field);
     if (!node.id) break;
   }
   if (cached || workspace->spine_nodes.size >= NameSpineThreshold) {
-    name_spine_save(self, field, spelling);
+    name_spine_save(self, field, spelling, capture_depth);
   }
   return spelling;
+}
+
+static const NameSubtreeValue *name_spine_cached(TSParser *self, TSNode node, TSFieldId field) {
+  if (ts_subtree_size_bytes(*(const Subtree *)node.id) < NameSpineThreshold) return NULL;
+  NameRolesWorkspace *workspace = self->name_roles;
+  uint32_t id = name_subtree_index(self, node, field, false);
+  if (id) return array_get(&workspace->subtree_values, id - 1);
+  array_push(&workspace->spine_nodes, node);
+  return NULL;
+}
+
+static bool name_has_capture_child(const TSLanguage *language, Subtree tree) {
+  const Subtree *children = ts_subtree_children(tree);
+  for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
+    const uint16_t *op = name_role_ops(language, ts_subtree_symbol(children[i]));
+    for (; op && *op; op = name_role_next_op(op)) {
+      if (*op == NameRoleCaptureScope) return true;
+    }
+  }
+  return false;
 }
 
 static uint64_t name_scope_attachment(uint16_t instruction, uint16_t kind) {
@@ -669,7 +712,7 @@ static uint32_t name_inner_scope(TSParser *self, TSNode node, TSFieldId field, u
       array_push(&workspace->spine_nodes, node);
     }
   }
-  if (workspace->spine_nodes.size >= NameSpineThreshold) name_spine_save(self, selector, result);
+  if (workspace->spine_nodes.size >= NameSpineThreshold) name_spine_save(self, selector, result, 0);
   return result;
 }
 
@@ -739,13 +782,14 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
   TSNode child = wb_ts_node_unique_direct_field(node, field);
   if (!child.id) return;
   bool nested = (op[3] & NameRoleRepeatField) && ts_subtree_child_count(*(const Subtree *)child.id);
-  uint32_t key = nested ? name_spine_spelling(self, child, field, !binding->only_when_bound)
+  bool wrapped = false;
+  uint32_t key = nested ? name_spine_spelling(self, child, field, !binding->only_when_bound, &wrapped)
                         : name_role_identifier(self, child, !binding->only_when_bound);
   if (*op == NameRoleFileBind) {
     name_role_bind_file(self, key, binding, op[2]);
   } else {
     binding->next = op[2];
-    name_role_bind(self, key, binding, wb_ts_node_end_byte(node) == wb_ts_node_end_byte(child));
+    name_role_bind(self, key, binding, wrapped);
   }
 }
 

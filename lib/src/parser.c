@@ -142,6 +142,7 @@ typedef struct {
 typedef struct {
   Subtree tree;
   uint32_t value;
+  bool has_capture;
 } NameSubtreeValue;
 
 typedef struct {
