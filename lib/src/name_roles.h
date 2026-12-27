@@ -545,7 +545,7 @@ static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field
       spelling = name_role_identifier(self, node, create || workspace->spine_nodes.size);
       break;
     }
-    if (ts_subtree_size(tree).bytes >= NameSpineThreshold) {
+    if (ts_subtree_size_bytes(tree) >= NameSpineThreshold) {
       uint32_t id = name_subtree_index(self, node, field, false);
       if (id) {
         spelling = array_get(&workspace->subtree_values, id - 1)->value;
@@ -585,7 +585,7 @@ static uint32_t name_inner_scope(TSParser *self, TSNode node, TSFieldId field, u
       result = array_get(&workspace->subtree_values, id - 1)->value;
       break;
     }
-    if (ts_subtree_size(*(const Subtree *)node.id).bytes >= NameSpineThreshold) {
+    if (ts_subtree_size_bytes(*(const Subtree *)node.id) >= NameSpineThreshold) {
       array_push(&workspace->spine_nodes, node);
     }
   }
@@ -833,8 +833,10 @@ static TSRoleRank name_scope_version_rank(TSParser *self, StackVersion version, 
 
 static uint32_t name_roles_at_leaf(TSParser *self, uint32_t context, Subtree child, Length start) {
   const NameScope *scope = name_scope_borrow(self, context);
-  if ((!scope->names && !scope->file_names) || ts_subtree_error_cost(child) || ts_subtree_size(child).extent.row) return 0;
-  uint32_t key = name_role_key(self, start, ts_subtree_size(child).bytes, false);
+  if ((!scope->names && !scope->file_names) || ts_subtree_error_cost(child)) return 0;
+  Length size = ts_subtree_size(child);
+  if (size.extent.row) return 0;
+  uint32_t key = name_role_key(self, start, size.bytes, false);
   if (!key) return 0;
   NameMapPool *maps = &self->name_roles->maps;
   uint16_t local = scope->names && name_map_get(maps, scope->invalidated, key)
@@ -906,7 +908,7 @@ static TS_NOINLINE bool ts_parser__guard_allows_shift(
 }
 
 static bool name_role_has_unbound_alternative(TSParser *self, StackVersion version, Subtree child, Length start, uint16_t flags) {
-  uint32_t end = start.bytes + ts_subtree_size(child).bytes;
+  uint32_t end = start.bytes + ts_subtree_size_bytes(child);
   for (StackVersion i = 0, n = wb_ts_stack_version_count(self->stack); i < n; i++) {
     if (i != version && wb_ts_stack_is_active(self->stack, i) &&
         wb_ts_stack_position(self->stack, i).bytes == end &&
