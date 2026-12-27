@@ -602,10 +602,11 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
+static void name_record_dispute(NameRolesWorkspace *, uint32_t, uint32_t);
 static void name_record_wrapper(TSParser *, const NameScope *, uint32_t, uint32_t, uint32_t);
 static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, bool);
 
-static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapper_end) {
+static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapped, uint32_t wrapper_end) {
   if (!key) return;
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
@@ -625,7 +626,10 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, u
   uint32_t before = scope->names;
   scope->names = name_map_put(maps, before, key, binding->role);
   if (!scope->collect_locals) return;
-  if (wrapper_end) name_record_wrapper(self, scope, before, key, wrapper_end);
+  if (wrapped) {
+    name_record_wrapper(self, scope, before, key, wrapper_end);
+    name_record_dispute(workspace, scope->opening_byte, wrapped);
+  }
   uint16_t shadowed = name_check_parameter_reuse(self, scope, key, false);
   binding->repeated_parameter |= shadowed && shadowed != binding->role;
   scope->locals = before == scope->locals ? scope->names : name_map_put(maps, scope->locals, key, binding->role);
@@ -654,12 +658,16 @@ static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scop
   uint32_t names = name_scope_enclosing_names(self, scope->parent);
   uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
   if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE && !name_map_get(maps, scope->invalidated, key)) return role;
-  if (leading_use && workspace->list_pass != NameListsResolving) {
-    uint32_t keys = name_map_get(maps, workspace->reused_names, scope->opening_byte);
-    keys = name_map_put(maps, keys, key, 1);
-    workspace->reused_names = name_map_put(maps, workspace->reused_names, scope->opening_byte, keys);
-  }
+  if (leading_use) name_record_dispute(workspace, scope->opening_byte, key);
   return 0;
+}
+
+static void name_record_dispute(NameRolesWorkspace *workspace, uint32_t opening, uint32_t key) {
+  if (workspace->list_pass == NameListsResolving) return;
+  NameMapPool *maps = &workspace->maps;
+  uint32_t keys = name_map_get(maps, workspace->disputed_names, opening);
+  keys = name_map_put(maps, keys, key, 1);
+  workspace->disputed_names = name_map_put(maps, workspace->disputed_names, opening, keys);
 }
 
 #include "./name_spine.h"
@@ -671,7 +679,7 @@ static void name_transfer_scope(TSParser *self, TSNode node, uint32_t opening, N
   if (*op == NameRoleCaptureScope) {
     if (scope->pending_scope == (((uint32_t)op[1] << 16) | op[2])) {
       NameRolesWorkspace *workspace = self->name_roles;
-      uint32_t keys = name_map_get(&workspace->maps, workspace->reused_names, opening);
+      uint32_t keys = name_map_get(&workspace->maps, workspace->disputed_names, opening);
       if (keys && name_map_merge(&workspace->maps, scope->pending, keys, NameMapRestrict)) {
         name_subtree_store(self, wb_ts_node_new(NULL, node.id, length_zero(), 0), NAME_DISPUTED_LIST, opening);
         workspace->list_pass = NameListsPending;
@@ -730,14 +738,14 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
   TSNode child = wb_ts_node_unique_direct_field(node, field);
   if (!child.id) return;
   bool nested = (op[3] & NameRoleRepeatField) && ts_subtree_child_count(*(const Subtree *)child.id);
-  bool wrapped = false;
+  uint32_t wrapped = 0;
   uint32_t key = nested ? name_spine_spelling(self, child, field, !binding->only_when_bound, &wrapped)
                         : name_role_identifier(self, child, !binding->only_when_bound);
   if (*op == NameRoleFileBind) {
     name_role_bind_file(self, key, binding, op[2]);
   } else {
     binding->next = op[2];
-    name_role_bind(self, key, binding, wrapped ? wb_ts_node_end_byte(node) : 0);
+    name_role_bind(self, key, binding, wrapped, wrapped ? wb_ts_node_end_byte(node) : 0);
   }
 }
 
