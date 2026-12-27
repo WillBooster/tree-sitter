@@ -206,8 +206,9 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return true;
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return false;
-  *preferred = name_scope_parameter_preference(maps, x->locals, y->locals,
-    name_scope_borrow(self, x->parent)->names, name_scope_borrow(self, y->parent)->names);
+  const NameScope *a = name_scope_borrow(self, x->parent), *b = name_scope_borrow(self, y->parent);
+  if (a->collect_locals || b->collect_locals) return false;
+  *preferred = name_scope_parameter_preference(maps, x->locals, y->locals, a->names, b->names);
   return *preferred != 0;
 }
 
