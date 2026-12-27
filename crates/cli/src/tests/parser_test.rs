@@ -1,5 +1,6 @@
 use std::{
     cell::Cell,
+    collections::HashMap,
     ops::ControlFlow,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -611,6 +612,7 @@ fn assert_first_named_token(
 
 #[test]
 fn test_partial_reduction_precedence_is_independent_of_rule_order() {
+    let mut languages = HashMap::new();
     let orders = [
         ["lower", "unrelated", "preferred"],
         ["lower", "preferred", "unrelated"],
@@ -637,8 +639,8 @@ fn test_partial_reduction_precedence_is_independent_of_rule_order() {
                     terminal
                 });
             }
-            let grammar = serde_json::json!({
-                "name": format!("partial_reduction_precedence_{mode}_{index}"),
+            let mut grammar = serde_json::json!({
+                "name": "partial_reduction_precedence",
                 "rules": rules,
                 "precedences": [match mode {
                     0 => serde_json::json!([{"type": "SYMBOL", "name": "preferred"}, {"type": "SYMBOL", "name": "lower"}]),
@@ -648,10 +650,15 @@ fn test_partial_reduction_precedence_is_independent_of_rule_order() {
                 }],
                 "conflicts": [["preferred", "unrelated"]]
             });
-            let (name, code) = generate_parser(&grammar.to_string()).unwrap();
-            let language = get_test_language(&name, &code, None);
+            // Compare generated C under a common name, but give each distinct library its own loader path.
+            let (_, code) = generate_parser(&grammar.to_string()).unwrap();
+            let language = languages.entry(code).or_insert_with(|| {
+                grammar["name"] = format!("partial_reduction_precedence_{mode}_{index}").into();
+                let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+                get_test_language(&name, &code, None)
+            });
             let mut parser = Parser::new();
-            parser.set_language(&language).unwrap();
+            parser.set_language(language).unwrap();
             for source in ["zxa", "zxc"] {
                 let tree = parser.parse(source).unwrap();
                 assert!(!tree.root_node().has_error(), "{mode}: {order:?}: {source}");
