@@ -194,6 +194,7 @@ typedef struct {
 
 typedef struct {
   Array(NameCapture) alternatives;
+  uint32_t reused_names;
   ScannerStateTable disputed_lists;
   enum { NameListsInitial, NameListsPending, NameListsResolving } list_pass;
   ScannerStateTable scopes;
@@ -3800,6 +3801,34 @@ static inline bool ts_parser__needs_balancing(Subtree tree) {
     ts_subtree_heap_ref_count(tree.ptr) == 1;
 }
 
+static bool ts_parser__find_disputed_lists(TSParser *self) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  if (!self->canceled_balancing) {
+    array_clear(&workspace->spine_nodes);
+    array_push(&workspace->spine_nodes, wb_ts_node_new(NULL, &self->finished_tree, length_zero(), 0));
+  }
+  while (workspace->spine_nodes.size) {
+    if (!ts_parser__check_progress(self, NULL, NULL, 1)) return false;
+    TSNode node = array_pop(&workspace->spine_nodes);
+    Subtree tree = *(const Subtree *)node.id;
+    if (name_role_ops(self->language, ts_subtree_symbol(tree))) {
+      uint32_t id = name_subtree_index(self, node, NAME_DISPUTED_LIST, false);
+      if (id) {
+        uint32_t opening = array_get(&workspace->subtree_values, id - 1)->value;
+        scanner_state_table_lookup(&workspace->disputed_lists, (const char *)&opening, sizeof(opening), true);
+      }
+    }
+    const Subtree *children = ts_subtree_children(tree);
+    for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
+      if (ts_subtree_child_count(children[i])) {
+        array_push(&workspace->spine_nodes, wb_ts_node_new(NULL, &children[i], length_zero(), 0));
+      }
+    }
+  }
+  self->canceled_balancing = false;
+  return true;
+}
+
 static bool ts_parser__balance_subtree(TSParser *self) {
   Subtree finished_tree = self->finished_tree;
 
@@ -3904,6 +3933,7 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     scanner_state_table_reset(&self->name_roles->scope_pairs);
     array_clear(&self->name_roles->pair_results);
     memset(self->name_roles->cached_scopes, 0, sizeof(self->name_roles->cached_scopes));
+    self->name_roles->reused_names = 0;
     array_clear(&self->name_roles->maps.nodes);
     array_delete(&self->name_roles->maps.memo);
     self->name_roles->maps.memo_count = 0;
@@ -4053,6 +4083,17 @@ bool wb_ts_parser_set_included_ranges(
 
 const TSRange *wb_ts_parser_included_ranges(const TSParser *self, uint32_t *count) {
   return wb_ts_lexer_included_ranges(&self->lexer, count);
+}
+
+static bool ts_parser__finish_tree(TSParser *self) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  if (workspace && workspace->list_pass == NameListsPending) {
+    if (!ts_parser__find_disputed_lists(self)) return false;
+    if (workspace->disputed_lists.entries.size) return true;
+    workspace->list_pass = NameListsInitial;
+  }
+  ts_parser__clear_name_subtrees(self);
+  return ts_parser__balance_subtree(self);
 }
 
 static void ts_parser__reset_pass(TSParser *self);
@@ -4277,17 +4318,16 @@ parse:
   } while (version_count != 0);
 
 balance:
+  ts_assert(self->finished_tree.ptr);
+  if (!ts_parser__finish_tree(self)) {
+    if (self->exceeded_max_operations) goto exit;
+    self->canceled_balancing = true;
+    return NULL;
+  }
   if (self->name_roles && self->name_roles->list_pass == NameListsPending) {
     self->name_roles->list_pass = NameListsResolving;
     ts_parser__reset_pass(self);
     goto parse;
-  }
-  ts_parser__clear_name_subtrees(self);
-  ts_assert(self->finished_tree.ptr);
-  if (!ts_parser__balance_subtree(self)) {
-    if (self->exceeded_max_operations) goto exit;
-    self->canceled_balancing = true;
-    return NULL;
   }
   self->canceled_balancing = false;
   LOG("done");
