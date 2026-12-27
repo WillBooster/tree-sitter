@@ -284,8 +284,8 @@ static StackNode *stack_node_alloc(StackNodePool *pool) {
 
 forceinline void stack_node_add_subtree(StackNode *, Subtree, TSNameRoleStore *);
 
-static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
-                                 StackNodePool *pool, TSNameRoleStore *store) {
+forceinline StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
+                                      StackNodePool *pool, TSNameRoleStore *store) {
   StackNode *node = stack_node_alloc(pool);
   node->position = previous_node->position;
   node->ref_count = 1;

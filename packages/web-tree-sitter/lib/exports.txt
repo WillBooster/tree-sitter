@@ -45,7 +45,7 @@
 "ts_node_to_string_wasm",
 "wb_ts_parser_delete",
 "ts_parser_enable_logger_wasm",
-"ts_parser_new_wasm",
+"wb_ts_parser_new",
 "ts_parser_parse_wasm",
 "ts_parser_parse_limited_wasm",
 "ts_parser_last_parse_operations_wasm",

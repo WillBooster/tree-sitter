@@ -3118,7 +3118,7 @@ static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter) {
   return result;
 }
 
-static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {
+TS_SPEED_INLINE bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {
   if (!ts_parser__check_lexer_progress(self, operations)) {
     if (lookahead && lookahead->ptr) {
       wb_ts_subtree_release(&self->tree_pool, *lookahead);

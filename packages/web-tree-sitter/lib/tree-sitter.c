@@ -6,7 +6,7 @@
 #include <tree_sitter/api.h>
 #include "memory_limit.h"
 
-static const uint32_t INPUT_BUFFER_SIZE = 64 * 1024;
+static _Alignas(uint16_t) char input_buffer[64 * 1024];
 
 const void *TRANSFER_BUFFER[20] = { NULL };
 
@@ -180,20 +180,16 @@ static const char *call_parse_callback(
   TSPoint position,
   uint32_t *bytes_read
 ) {
-  char *buffer = (char *)payload;
   tree_sitter_parse_callback(
-    buffer,
-    byte_to_code_unit(INPUT_BUFFER_SIZE),
+    input_buffer,
+    byte_to_code_unit(sizeof input_buffer),
     byte_to_code_unit(byte),
     position.row,
     byte_to_code_unit(position.column),
     bytes_read
   );
   *bytes_read = code_unit_to_byte(*bytes_read);
-  if (*bytes_read > INPUT_BUFFER_SIZE) {
-    *bytes_read = INPUT_BUFFER_SIZE;
-  }
-  return buffer;
+  return input_buffer;
 }
 
 static void call_log_callback(
@@ -208,13 +204,6 @@ static bool progress_callback(
   TSParseState *state
 ) {
   return tree_sitter_progress_callback(state->current_byte_offset, state->has_error);
-}
-
-void ts_parser_new_wasm() {
-  TSParser *parser = wb_ts_parser_new();
-  char *input_buffer = calloc(INPUT_BUFFER_SIZE, sizeof(char));
-  TRANSFER_BUFFER[0] = parser;
-  TRANSFER_BUFFER[1] = input_buffer;
 }
 
 void ts_parser_enable_logger_wasm(TSParser *self, bool should_log) {
@@ -266,12 +255,8 @@ static void unmarshal_parse_inputs(WasmParseInputs *out) {
   out->has_progress_callback = (uintptr_t)TRANSFER_BUFFER[4] != 0;
 }
 
-static TSTree *parse_with_callback(
-  TSParser *self,
-  char *input_buffer,
-  bool has_progress_callback
-) {
-  TSInput input = {input_buffer, call_parse_callback, TS_WEB_INPUT_ENCODING, NULL};
+static TSTree *parse_with_callback(TSParser *self, bool has_progress_callback) {
+  TSInput input = {NULL, call_parse_callback, TS_WEB_INPUT_ENCODING, NULL};
   TSParseOptions options = {
     .payload = NULL,
     .progress_callback = has_progress_callback ? progress_callback : NULL,
@@ -279,15 +264,12 @@ static TSTree *parse_with_callback(
   return wb_ts_parser_parse_with_options(self, input, options);
 }
 
-TSTree *ts_parser_parse_wasm(
-  TSParser *self,
-  char *input_buffer
-) {
+TSTree *ts_parser_parse_wasm(TSParser *self) {
   WasmParseInputs parsed;
   unmarshal_parse_inputs(&parsed);
   apply_included_ranges(self, &parsed.ranges, parsed.range_count);
   wb_ts_parser_set_max_operations(self, parsed.max_operations);
-  TSTree *tree = parse_with_callback(self, input_buffer, parsed.has_progress_callback);
+  TSTree *tree = parse_with_callback(self, parsed.has_progress_callback);
   marshal_u64(wb_ts_parser_last_parse_operations(self));
   return tree;
 }
@@ -318,10 +300,7 @@ static TSParser *create_limited_parser(
 }
 
 // code-gauge-allow functionNcss -- keeps the parse budget and table-cache cleanup in the setjmp frame
-TSTree *ts_parser_parse_limited_wasm(
-  TSParser *self,
-  char *input_buffer
-) {
+TSTree *ts_parser_parse_limited_wasm(TSParser *self) {
   WasmParseInputs parsed;
   unmarshal_parse_inputs(&parsed);
   WebParseBudget *budget = web_budget_new(parsed.ranges);
@@ -345,7 +324,7 @@ TSTree *ts_parser_parse_limited_wasm(
   void *reserved_cache = wb_ts_parser_reserve_table_cache(self);
   if (reserved_cache) web_budget_remove(budget, reserved_cache);
   TSParser *limited_parser = create_limited_parser(self, budget, &parsed);
-  TSTree *tree = parse_with_callback(limited_parser, input_buffer, parsed.has_progress_callback);
+  TSTree *tree = parse_with_callback(limited_parser, parsed.has_progress_callback);
   uint64_t operations = wb_ts_parser_last_parse_operations(limited_parser);
   if (parsed.range_count || !has_default_included_range(self)) {
     uint32_t included_range_count;

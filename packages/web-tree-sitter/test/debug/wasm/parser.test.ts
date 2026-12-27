@@ -250,6 +250,25 @@ describe('Parser', () => {
       expect(tree.rootNode.toString()).toBe('(program (expression_statement (identifier)))');
     });
 
+    it('keeps the active input intact when a callback attempts a nested parse', () => {
+      const other = new Parser().setLanguage(JavaScript);
+      try {
+        const source = 'let value = 42;';
+        tree = parser.parse((index) => {
+          if (index === 0) expect(() => other.parse('different')).toThrow('nested parse');
+          return source.slice(index, index + 4);
+        });
+        expect(tree?.rootNode.toString()).toBe(
+          '(program (lexical_declaration (variable_declarator name: (identifier) value: (number))))'
+        );
+        const next = other.parse('different');
+        expect(next?.rootNode.text).toBe('different');
+        next?.delete();
+      } finally {
+        other.delete();
+      }
+    });
+
     it("stops reading when the input callback returns something that's not a string", () => {
       const parts = ['abc', 'def', 'ghi', {}, {}, {}, 'second-word', ' '];
       tree = parser.parse(() => parts.shift() as string)!;

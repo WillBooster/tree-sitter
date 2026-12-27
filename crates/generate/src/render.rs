@@ -197,8 +197,14 @@ struct SmallTables {
 }
 
 enum SetPlan {
-    Measure(FxHashMap<Vec<Vec<u16>>, isize>),
-    Share(FxHashSet<Vec<Vec<u16>>>),
+    Measure {
+        sets: FxHashMap<Vec<Vec<u16>>, isize>,
+        bitmaps: FxHashMap<Vec<u16>, isize>,
+    },
+    Share {
+        sets: FxHashSet<Vec<Vec<u16>>>,
+        bitmaps: FxHashSet<Vec<u16>>,
+    },
 }
 
 enum SharedRow {
@@ -217,7 +223,7 @@ impl SharedRow {
     fn record_savings(self, words: usize, tables: &mut SmallTables) {
         if let Self::Full { sets, words: full } = self
             && sets.len() > 1
-            && let Some(SetPlan::Measure(savings)) = &mut tables.set_plan
+            && let Some(SetPlan::Measure { sets: savings, .. }) = &mut tables.set_plan
         {
             let reference = 3 + sets.len();
             if words > reference {
@@ -1671,14 +1677,17 @@ impl Generator {
         let hot = self.hot_parse_states();
         let hot = hot.as_deref();
         let any_role = vec![RowRole::Any; groups.len()];
-        let mut plan = Some(SetPlan::Measure(FxHashMap::default()));
+        let mut plan = Some(SetPlan::Measure {
+            sets: FxHashMap::default(),
+            bitmaps: FxHashMap::default(),
+        });
         let (mut smallest, mut dictionaries) =
             self.encode_small_rows(groups, half, hot, &any_role, next_index, plan)?;
-        if let Some(SetPlan::Measure(savings)) = dictionaries.set_plan.take() {
-            let shared = savings
-                .into_iter()
-                .filter_map(|(sets, net)| (net > 0).then_some(sets));
-            dictionaries.set_plan = Some(SetPlan::Share(shared.collect()));
+        if let Some(SetPlan::Measure { sets, bitmaps }) = dictionaries.set_plan.take() {
+            dictionaries.set_plan = Some(SetPlan::Share {
+                sets: profitable(sets),
+                bitmaps: profitable(bitmaps),
+            });
         }
         let choices = self.choose_bases(groups, hot, half, &dictionaries);
         plan = dictionaries.set_plan.take();
@@ -2048,12 +2057,8 @@ impl Generator {
         minimize: bool,
         tables: &SmallTables,
     ) -> usize {
-        let bitmap_words = Self::bitmap_row_words(entries, &tables.bitmap_headers);
-        let (flag, words) = Self::choose_small_state_encoding(
-            groups.iter().map(|(_, symbols)| symbols.len()),
-            bitmap_words,
-            minimize,
-        );
+        let header = Self::bitmap_header(entries);
+        let (flag, words) = Self::plain_encoding(groups, entries.len(), &header, minimize, tables);
         self.shared_parse_row(groups, minimize || flag == 0, tables)
             .map_or(words, |row| words.min(row.words()))
     }
@@ -2066,21 +2071,7 @@ impl Generator {
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
         let header = Self::bitmap_header(entries);
-        let bitmap_words = if entries.is_empty() {
-            usize::MAX
-        } else {
-            let hdr_words = if tables.bitmap_headers.contains_key(&header) {
-                0
-            } else {
-                header.len()
-            };
-            hdr_words + 2 + entries.len()
-        };
-        let (flag, words) = Self::choose_small_state_encoding(
-            groups.iter().map(|(_, symbols)| symbols.len()),
-            bitmap_words,
-            minimize,
-        );
+        let (flag, words) = Self::plain_encoding(groups, entries.len(), &header, minimize, tables);
         if let Some(row) = self.shared_parse_row(groups, minimize || flag == 0, tables) {
             if row.words() < words {
                 return row.encode(groups, tables);
@@ -2101,6 +2092,13 @@ impl Generator {
             values.extend(entries.iter().map(|&(_, value)| value as u16));
             return Self::push_row(values, SMALL_STATE_BITMAP_FLAG, tables);
         }
+        if flag == SMALL_STATE_PAIR_FLAG
+            && entries.len() > 1
+            && let Some(SetPlan::Measure { bitmaps, .. }) = &mut tables.set_plan
+        {
+            let setup = header.len() as isize;
+            *bitmaps.entry(header).or_insert(-setup) += (entries.len() - 1) as isize;
+        }
         let values = self.encode_grouped_or_pair_row(groups, entries, flag);
         Self::push_row(values, flag, tables)
     }
@@ -2115,20 +2113,29 @@ impl Generator {
         Ok(index | flag)
     }
 
-    fn bitmap_row_words(
-        entries: &[(usize, u32)],
-        bitmap_headers: &FxHashMap<Vec<u16>, usize>,
-    ) -> usize {
-        if entries.is_empty() {
-            return usize::MAX;
-        }
-        let header = Self::bitmap_header(entries);
-        let hdr_words = if bitmap_headers.contains_key(&header) {
-            0
+    fn plain_encoding(
+        groups: &[SmallStateGroup],
+        count: usize,
+        header: &[u16],
+        minimize: bool,
+        tables: &SmallTables,
+    ) -> (usize, usize) {
+        let shared = tables.bitmap_headers.contains_key(header)
+            || matches!(&tables.set_plan, Some(SetPlan::Share { bitmaps, .. }) if bitmaps.contains(header));
+        let bitmap_words = if count == 0 {
+            usize::MAX
         } else {
-            header.len()
+            2 + count + if shared { 0 } else { header.len() }
         };
-        hdr_words + 2 + entries.len()
+        let (flag, words) = Self::choose_small_state_encoding(
+            groups.iter().map(|(_, symbols)| symbols.len()),
+            bitmap_words,
+            minimize,
+        );
+        if flag == SMALL_STATE_PAIR_FLAG && bitmap_words < words {
+            return (SMALL_STATE_BITMAP_FLAG, bitmap_words);
+        }
+        (flag, words)
     }
 
     fn bitmap_header(entries: &[(usize, u32)]) -> Vec<u16> {
@@ -2189,7 +2196,7 @@ impl Generator {
             });
         }
         let words = if allow_many_groups
-            && let Some(SetPlan::Share(shared)) = &tables.set_plan
+            && let Some(SetPlan::Share { sets: shared, .. }) = &tables.set_plan
             && shared.contains(&sets)
         {
             3 + sets.len()
@@ -3066,9 +3073,41 @@ pub fn render_c_code(
     .generate()
 }
 
+fn profitable<T: Eq + std::hash::Hash>(savings: FxHashMap<T, isize>) -> FxHashSet<T> {
+    savings
+        .into_iter()
+        .filter_map(|(key, net)| (net > 0).then_some(key))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Generator, Symbol, SymbolType};
+    use super::{Generator, SMALL_STATE_BITMAP_FLAG, SMALL_STATE_PAIR_FLAG, Symbol, SymbolType};
+
+    #[test]
+    fn short_pair_rows_share_a_bitmap_only_when_it_pays_for_the_header() {
+        let mut generator = Generator::default();
+        let symbols = [0, 15, 63, 64];
+        for i in 0..=64 {
+            generator.symbol_order.insert(Symbol::terminal(i), i);
+            generator.symbols_by_order.push(Symbol::terminal(i));
+        }
+        let states = [1, 5, 9, 13, 17].map(|start| {
+            let groups = symbols
+                .into_iter()
+                .zip(start..)
+                .map(|(i, value)| ((value, SymbolType::Terminal), vec![Symbol::terminal(i)]))
+                .collect();
+            [groups, Vec::new()]
+        });
+        let tied = generator.smallest_rows(&states[..4], 0, 0).unwrap();
+        assert_eq!(tied.next_index, 4 * 9);
+        assert_eq!(tied.map[0], SMALL_STATE_PAIR_FLAG);
+        let shared = generator.smallest_rows(&states, 0, 0).unwrap();
+        assert_eq!(shared.next_index, 12 + 5 * 6);
+        assert_eq!(shared.map[0], SMALL_STATE_BITMAP_FLAG | 12);
+        assert_eq!(shared.rows[5].values, [0, 0, 17, 18, 19, 20]);
+    }
 
     #[test]
     fn shared_rows_amortize_the_full_row_even_past_64k_words() {
