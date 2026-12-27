@@ -163,13 +163,17 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
   TSParser *parser = payload;
   NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
   NameMapPool *maps = &parser->name_roles->maps;
-  uint32_t key;
+  uint32_t key, parameters, enclosing;
   if ((winner.pending_scope >> 16) && winner.pending != other.pending) {
     key = name_map_added_key(maps, winner.pending, other.pending);
+    parameters = other.pending;
+    enclosing = other.names;
     winner.pending = other.pending;
   } else if ((winner.closing_destination >> 16) && winner.collect_locals) {
     key = name_map_added_key(maps, winner.locals, other.locals);
     if (!key) return false;
+    parameters = other.locals;
+    enclosing = name_scope_borrow(parser, other.parent)->names;
     uint32_t role = name_map_get(maps, winner.locals, key);
     if (!name_map_equal(maps, winner.names, name_map_put(maps, other.names, key, role))) return false;
     winner.locals = other.locals;
@@ -177,7 +181,11 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
   } else {
     return false;
   }
-  return key && !name_map_get(maps, other.invalidated, key) && !memcmp(&winner, &other, sizeof(winner));
+  if (!key || name_map_get(maps, other.invalidated, key) || memcmp(&winner, &other, sizeof(winner))) return false;
+  // Compaction can remove the named peer for just one subset of fresh parameters.
+  // A penalty on the remaining pairs would favor that subset over more complete parameter lists.
+  return !name_map_get(maps, enclosing, key) ||
+    name_map_equal(maps, parameters, name_map_merge(maps, parameters, enclosing, NameMapShadowed));
 }
 
 static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_t left, uint32_t right) {
