@@ -1699,7 +1699,8 @@ static int stack__compare_completed_links(const SubtreePool *pool, StackLink lef
   Subtree a = left.subtree, b = right.subtree;
   if (left.node != right.node || !a.ptr || !b.ptr || !ts_subtree_child_count(a) || !ts_subtree_child_count(b)) return 0;
   if (ts_subtree_error_cost(a) || ts_subtree_error_cost(b) || ts_subtree_extra(a) || ts_subtree_extra(b)) return 0;
-  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || !stack__same_byte_lengths(a, b)) return 0;
+  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || ts_subtree_padding(a).bytes != ts_subtree_padding(b).bytes ||
+      ts_subtree_size(a).bytes != ts_subtree_size(b).bytes) return 0;
   TSRoleRank left_rank = ts_subtree_dynamic_precedence(a), right_rank = ts_subtree_dynamic_precedence(b);
   if (left_rank == right_rank) return 0;
   TSRoleTuple l = ts_rank_tuple(pool->role_store, left_rank), r = ts_rank_tuple(pool->role_store, right_rank);

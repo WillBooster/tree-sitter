@@ -1231,10 +1231,10 @@ lib.c:scanner_state_aa_skew
 # Num Counters:
 4
 # Counter Values:
-178664
-80793
-88285
-80793
+178607
+80868
+88353
+80868
 
 lib.c:scanner_state_aa_split
 # Func Hash:
@@ -1242,11 +1242,11 @@ lib.c:scanner_state_aa_split
 # Num Counters:
 5
 # Counter Values:
-178664
-178664
-31080
-35620
-31080
+178607
+178607
+31039
+35583
+31039
 
 lib.c:scanner_state_bucket_find
 # Func Hash:
@@ -1255,9 +1255,9 @@ lib.c:scanner_state_bucket_find
 4
 # Counter Values:
 998118
-1032241
+1032468
 645377
-133927
+134027
 
 lib.c:scanner_state_bucket_insert
 # Func Hash:
@@ -1266,11 +1266,11 @@ lib.c:scanner_state_bucket_insert
 6
 # Counter Values:
 464086
-313970
-178664
-94296
-178664
-94296
+313974
+178607
+94188
+178607
+94188
 
 lib.c:scanner_state_compare_key
 # Func Hash:
@@ -1278,9 +1278,9 @@ lib.c:scanner_state_compare_key
 # Num Counters:
 5
 # Counter Values:
-1210905
-565404
-218295
+1211075
+565574
+218446
 124
 0
 
@@ -1394,9 +1394,9 @@ lib.c:stack__clear_pop_all
 
 lib.c:stack__compare_completed_links
 # Func Hash:
-1934151836528733647
+13406664496727994344
 # Num Counters:
-26
+28
 # Counter Values:
 146060
 134890
@@ -1416,6 +1416,8 @@ lib.c:stack__compare_completed_links
 11170
 11170
 104
+11066
+11066
 11066
 11066
 1132
@@ -1821,9 +1823,9 @@ lib.c:stack__same_byte_lengths
 # Num Counters:
 3
 # Counter Values:
-325417
-323103
-313351
+314351
+312037
+302285
 
 lib.c:stack__same_lexical_context
 # Func Hash:
@@ -2128,9 +2130,9 @@ lib.c:stack_node__pair_slot
 6
 # Counter Values:
 1822
-1846
+1828
 1822
-62
+44
 38
 38
 
@@ -6448,11 +6450,11 @@ lib.c:ts_parser__dry_run_state
 197686
 30
 0
-87702
+87571
 87178
 87178
 87178
-87434
+87401
 87178
 
 lib.c:ts_parser__empty_token_at_end
@@ -8836,7 +8838,7 @@ lib.c:ts_subtree_padding_bytes
 # Num Counters:
 1
 # Counter Values:
-6158966
+6136834
 
 lib.c:ts_subtree_pool_exceeds_work_budget
 # Func Hash:
@@ -8941,7 +8943,7 @@ lib.c:ts_subtree_size_bytes
 # Num Counters:
 1
 # Counter Values:
-7104306
+7082174
 
 lib.c:ts_subtree_stack_link_count
 # Func Hash:
