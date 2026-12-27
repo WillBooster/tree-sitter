@@ -222,6 +222,7 @@ static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static bool name_adds_later_parameter(NameMapPool *, const NameScope *, const NameScope *, uint32_t);
 static bool name_parameters_both_unresolved(const TSNameRoleStore *, NameParameter, NameParameter);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
+static bool name_prefers_unnamed(TSParser *, const NameScope *, const NameScope *);
 static StackParameterChoice name_prefer_unshadowed(TSParser *, const NameScope *, const NameScope *, uint32_t);
 
 enum { NameWrapperFresh = 1 };
@@ -249,6 +250,10 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
     preference->parameters = name_parameter_choice(self, x, y);
   } else if (preference->parameters == StackParametersNone && x->parent == y->parent && outer) {
     preference->parameters = name_prefer_unshadowed(self, x, y, outer);
+  } else if (preference->parameters == StackParametersLeft && name_prefers_unnamed(self, x, y)) {
+    preference->parameters = StackParametersRight;
+  } else if (preference->parameters == StackParametersRight && name_prefers_unnamed(self, y, x)) {
+    preference->parameters = StackParametersLeft;
   }
   return preference->parameters != StackParametersNone;
 }
@@ -282,6 +287,13 @@ static StackParameterChoice name_parameter_choice(TSParser *self, const NameScop
   TSRoleTuple l = ts_rank_tuple(store, a.rank), r = ts_rank_tuple(store, b.rank);
   if ((l.cost || l.score < 0) && (r.cost || r.score < 0)) return StackParametersIncomparable;
   return ts_rank_better(store, a.rank, b.rank) ? StackParametersLeft : StackParametersRight;
+}
+
+static bool name_prefers_unnamed(TSParser *self, const NameScope *named, const NameScope *unnamed) {
+  NameParameter a = named->parameter, b = unnamed->parameter;
+  return a.key && !b.key && a.end_byte == b.end_byte &&
+         ts_rank_better(self->tree_pool.role_store, b.rank, a.rank) &&
+         name_map_added_key(&self->name_roles->maps, named->locals, unnamed->locals) == a.key;
 }
 
 static StackParameterChoice name_prefer_unshadowed(TSParser *self, const NameScope *x, const NameScope *y, uint32_t outer) {
@@ -827,7 +839,7 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
 }
 
 static void name_role_add_mismatch(TSParser *, MutableSubtree);
-static void name_check_parameter_use(TSParser *, const NameScope *, Subtree, Length);
+static bool name_check_parameter_use(TSParser *, const NameScope *, Subtree, Length);
 
 // code-gauge-allow functionCognitiveComplexity -- scope events and bindings share the same reduction context
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
@@ -840,20 +852,20 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
   Length position = wb_ts_stack_position(self->stack, version);
   Length start = length_add(position, ts_subtree_padding(tree.root));
   TSNode node = wb_ts_node_new(&tree, &tree.root, start, 0);
-  uint16_t initial = binding.scope.scope;
+  bool annotated = false;
   for (; op && *op; op = name_role_next_op(op)) {
-    if (*op == NameRoleClose && op[1] == initial) {
-      name_scope_close(self, &binding.scope, initial);
+    if (*op == NameRoleClose && op[1] == original.scope) {
+      name_scope_close(self, &binding.scope, original.scope);
     }
     if (!has_lookahead || ts_subtree_error_cost(tree.root)) continue;
     if (*op == NameRoleCaptureScope || *op == NameRolePublishScope) {
       name_transfer_scope(self, node, position.bytes, &binding.scope, op);
       continue;
     }
-    if (*op == NameRoleBind) name_check_parameter_use(self, &original, tree.root, start);
+    if (*op == NameRoleBind) annotated = name_check_parameter_use(self, &original, tree.root, start);
     if (*op == NameRoleBind || *op == NameRoleFileBind) name_role_apply_binding(self, node, op, &binding);
   }
-  if (binding.scope.locals != original.locals && binding.scope.closing_destination >> 16) {
+  if ((annotated || binding.scope.locals != original.locals) && binding.scope.closing_destination >> 16) {
     binding.scope.parameter = (NameParameter){
       .key = name_map_added_key(&self->name_roles->maps, binding.scope.locals, original.locals),
       .end_byte = start.bytes + ts_subtree_size_bytes(tree.root),
@@ -867,11 +879,13 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
   }
 }
 
-static void name_check_parameter_use(TSParser *self, const NameScope *scope, Subtree tree, Length start) {
-  NameRolesWorkspace *workspace = self->name_roles;
-  if (workspace->list_pass == NameListsResolving || !(scope->closing_destination >> 16) || !scope->locals) return;
+static bool name_check_parameter_use(TSParser *self, const NameScope *scope, Subtree tree, Length start) {
+  if (!(scope->closing_destination >> 16) || (!scope->locals && !scope->file_names)) return false;
+  TSRoleTuple rank = ts_rank_tuple(self->tree_pool.role_store, ts_subtree_dynamic_precedence(tree));
   while (ts_subtree_child_count(tree)) tree = ts_subtree_children(tree)[0];
-  name_check_parameter_reuse(self, scope, name_role_leaf_spelling(self, tree, 0, start, false), true);
+  uint32_t key = name_role_leaf_spelling(self, tree, 0, start, false);
+  name_check_parameter_reuse(self, scope, key, true);
+  return key && !rank.cost && rank.score > 0 && name_map_get(&self->name_roles->maps, scope->file_names, key);
 }
 
 static bool name_role_site(const TSLanguage *language, TableEntry entry) {
