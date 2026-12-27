@@ -2051,14 +2051,6 @@ fn test_nested_parameter_bindings() {
             fn(int V) { fn(int Z) { V(j); Z(j); } V(j); }
             T(!); T(j); U(!); U(j);
         } } } } } }";
-    let tree = parser.parse(nested).unwrap();
-    let root = tree.root_node();
-    assert!(!root.has_error());
-    let last = nested.find("U(j);").unwrap();
-    let statement = root
-        .descendant_for_byte_range(last, last + "U(j);".len())
-        .unwrap();
-    assert_eq!(statement.kind(), "declaration");
     let mixed = "type T, U, V, X, Y;
         fn(int T) { fn(int Y) { fn(int V) { fn(int X) { fn(int U) { fn(int T) {
             fn(int U) { {{ fn(int T) { U(j); T(!); } }} U(j); }
@@ -2076,6 +2068,21 @@ fn test_nested_parameter_bindings() {
         })
         .collect::<Vec<_>>();
     assert_eq!(uses, ["call", "call", "declaration"]);
+    let restored = "type T, U, W, X, Y, Z;
+        fn(int U) { fn(int X) { fn(int T) { fn(int Z) { fn(int T) { fn(int U) { fn(int Y) {
+            fn(int Z) { fn(int W) { Z(j); W(j); } Z(j); }
+            T(!); T(j); U(!); U(j);
+        } } } } } } }";
+    for source in [nested, restored] {
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let last = source.find("U(j);").unwrap();
+        let statement = root
+            .descendant_for_byte_range(last, last + "U(j);".len())
+            .unwrap();
+        assert_eq!(statement.kind(), "declaration", "{source}");
+    }
     let names = ["T", "U", "V"];
     let cases = (0..names.len().pow(4)).map(|mut index| {
         let [a, b, c, d] = [(); 4].map(|()| {

@@ -1939,7 +1939,6 @@ static uint32_t stack__seed_budget_environments(Stack *self, unsigned limit) {
 enum { BudgetUnseen, BudgetDiscard, BudgetKeep };
 
 static void stack__collect_budget_candidates(Stack *self, StackVersion version, StackBudgetChoices *choices);
-static uint64_t stack__distinct_binding_limit(Stack *self, StackRoleBudget budget);
 
 static bool stack__new_budget_environment(Stack *self, StackVersion version, StackRoleBudget budget, StackBudgetChoices *choices) {
   if (choices) {
@@ -1949,8 +1948,7 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, Sta
   }
   stack__collect_budget_candidates(self, version, choices);
   uint32_t best = stack__seed_budget_environments(self, budget.ranked);
-  uint64_t limit = stack__distinct_binding_limit(self, budget);
-  for (uint64_t n = 0; n < limit && best != UINT32_MAX; n++) {
+  for (uint64_t n = 0; n < budget.distinct && best != UINT32_MAX; n++) {
     BudgetCandidate winner = *array_get(&self->budget_candidates, best);
     if (choices) *array_get(choices, winner.version) = BudgetKeep;
     else if (winner.version == version) return true;
@@ -1969,15 +1967,6 @@ static void stack__collect_budget_candidates(Stack *self, StackVersion version, 
     array_push(&self->budget_candidates, ((BudgetCandidate){i, other->name_role_context_id, 0}));
     if (choices) *array_get(choices, i) = BudgetDiscard;
   }
-}
-
-static uint64_t stack__distinct_binding_limit(Stack *self, StackRoleBudget budget) {
-  for (uint32_t i = 0; i < self->budget_candidates.size; i++) {
-    uint32_t depth = array_get(&self->budget_candidates, i)->depth;
-    // A second set of paths can preserve bindings restored when the same inner names leave scope.
-    if (depth >= StackSharedEnteredNames && depth != UINT32_MAX) return 2 * budget.distinct + budget.ranked;
-  }
-  return budget.distinct;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- one scan compares recovery cost and counts competitors in both syntax and lexer states

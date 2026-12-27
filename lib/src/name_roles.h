@@ -129,7 +129,7 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
     if (!name_map_equal(&workspace->maps, x->file_names, y->file_names) ||
         !name_map_equal(&workspace->maps, x->invalidated, y->invalidated)) same_entered = same_visible = false;
     if (!same_entered || !same_visible) {
-      depth = same_entered ? StackSharedEnteredNames : (same_visible ? 1 : 0);
+      depth = same_entered || same_visible ? 1 : 0;
       break;
     }
     uint32_t index = name_scope_pair_index(workspace, a, b, ScopePairSharedDepth);
