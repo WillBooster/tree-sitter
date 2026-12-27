@@ -2131,11 +2131,16 @@ fn test_parameter_choices_across_scope_exits() {
             "type T; fn(int T) { T(!); maybe value T; otherwise value T; end T(j); }",
             "call",
         ),
+        (
+            "type T; fn(int T) { maybe value T; { unknown U; } end
+             fn(int U) { fn(int T) { fn(int U) { fn(int T) { T(j); T(!); } } } } }",
+            "declaration",
+        ),
     ] {
         let tree = parser.parse(source).unwrap();
         let root = tree.root_node();
         assert!(!root.has_error());
-        let parameter = source.find("int T").unwrap();
+        let parameter = source.rfind("int T").unwrap();
         let statement = source.find("T(j);").unwrap();
         assert_eq!(
             root.descendant_for_byte_range(parameter, parameter + 5)

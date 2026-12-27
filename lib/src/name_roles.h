@@ -730,7 +730,7 @@ static uint32_t name_scope_pack_capture(void *payload, uint32_t named, uint32_t 
   NameMapNode outer = name_map_lookup(maps, y.names, key);
   NameCapture capture = {.trees = pair, .fallbacks = 1, .inherited = name_map_get(maps, x.decisions, key)};
   uint32_t fallback = name_scope_inherit(workspace, &capture, outer, bound);
-  if (!fallback || fallback == NAME_MAP_BOUND_WITHOUT_ROLE) return 0;
+  if (!fallback) return 0;
   if (fallback == bound) return named;
   name_subtree_store(self, wb_ts_node_new(NULL, &pair.preferred, length_zero(), 0), NAME_CAPTURE_SPELLING, key);
   wb_ts_subtree_retain(pair.fallback);
