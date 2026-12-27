@@ -25,7 +25,8 @@ static NameScope name_scope_load(const TSParser *self, uint32_t id) {
 }
 
 static uint32_t name_scope_save(TSParser *self, NameScope scope) {
-  if (!scope.names && !scope.file_names && !scope.parent && !scope.scope && !scope.pending_scope && !scope.invalidated && !scope.captures) {
+  if (!scope.names && !scope.file_names && !scope.parent && !scope.scope && !scope.pending_scope &&
+      !scope.invalidated && !scope.captures && !scope.decisions && !scope.packed) {
     return 0;
   }
   NameRolesWorkspace *workspace = self->name_roles;
@@ -70,6 +71,8 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .joined_invalidated =
       name_map_merge(maps, x.joined_invalidated, y.joined_invalidated, NameMapOverlay),
     .captures = x.captures,
+    .packed = x.packed,
+    .decisions = x.decisions,
   };
   if (x.pending_scope == y.pending_scope && x.pending_scope) {
     joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapLocalAlternatives);
@@ -117,6 +120,11 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   uint32_t depth = NAME_SCOPE_EQUAL_DEPTH;
   while (a != b) {
     const NameScope *x = name_scope_borrow(parser, a), *y = name_scope_borrow(parser, b);
+    if (!name_map_equal(&workspace->maps, x->decisions, y->decisions) ||
+        !name_map_equal(&workspace->maps, x->packed, y->packed)) {
+      depth = 0;
+      break;
+    }
     bool same_visible = name_map_equal(&workspace->maps, x->names, y->names);
     bool same_entered = same_visible;
     if (x->pending || y->pending) {
@@ -196,6 +204,8 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, St
     }
     const NameScope *x = name_scope_borrow(self, a), *y = name_scope_borrow(self, b);
     bool different_handoff = require_same_scopes && (
+      !name_map_equal(&workspace->maps, x->packed, y->packed) ||
+      !name_map_equal(&workspace->maps, x->decisions, y->decisions) ||
       x->closing_destination != y->closing_destination || x->pending_scope != y->pending_scope ||
       !name_map_equal(&workspace->maps, x->transferred_names, y->transferred_names) ||
       (x->pending_scope && !name_map_equal(&workspace->maps, x->pending, y->pending))
@@ -293,6 +303,7 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
   NameMapPool *maps = &self->name_roles->maps;
   NameScope outer = name_scope_load(self, scope->parent);
   outer.captures = scope->captures;
+  outer.decisions = scope->decisions;
   outer.file_names = scope->choice
     ? name_scope_end_choice(maps, scope, scope->joined_file_names, scope->file_names, outer.file_names, NameMapFileAgreement)
     : scope->file_names;
@@ -346,6 +357,14 @@ static uint32_t name_scope_destination(TSParser *self, StackVersion version, con
   return op[3];
 }
 
+static uint32_t name_scope_shadow(NameMapPool *maps, uint32_t packed, uint32_t entering) {
+  if (!packed || !entering) return packed;
+  NameMapNode node = name_map_node(maps, entering);
+  if (!node.bit) return name_map_remove(maps, packed, node.prefix);
+  packed = name_scope_shadow(maps, packed, node.child[0]);
+  return name_scope_shadow(maps, packed, node.child[1]);
+}
+
 static void name_scope_open(TSParser *self, StackVersion version, NameScope *scope, const uint16_t *op,
                             NameHandoff pending) {
   const uint16_t *owners = op + 4;
@@ -372,6 +391,8 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .transparent = expose,
     .closing_destination = destination,
     .transferred_names = entering,
+    .packed = name_scope_shadow(&self->name_roles->maps, scope->packed, entering),
+    .decisions = scope->decisions,
     .collect_locals = destination || share_locals,
     .file_names = scope->file_names,
     .names = names,
@@ -476,6 +497,7 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
       name_map_put(&self->name_roles->maps, binding->scope.pending, key, binding->role);
   } else {
     NameMapPool *maps = &self->name_roles->maps;
+    binding->scope.packed = name_map_remove(maps, binding->scope.packed, key);
     uint32_t before = binding->scope.names;
     binding->scope.names = name_map_put(maps, before, key, binding->role);
     if (binding->scope.collect_locals) {
@@ -696,6 +718,102 @@ static bool name_role_reduction(const TSLanguage *language, TableEntry entry, Re
   return count == 1 || (count > 1 && (entry.action_count > 1 || (name_role_use_flags(language, action.symbol) & NameRoleUseRequired)) && name_role_site(language, entry));
 }
 
+#define NAME_CAPTURE_NAMED ((uint32_t)1 << 31)
+
+static uint32_t name_scope_capture_key(NameMapPool *, NameScope, NameScope, uint32_t);
+
+static uint32_t name_scope_pack_capture(void *payload, uint32_t named, uint32_t unnamed, StackCapture pair) {
+  TSParser *self = payload;
+  NameRolesWorkspace *workspace = self->name_roles;
+  NameMapPool *maps = &workspace->maps;
+  NameScope x = name_scope_load(self, named), y = name_scope_load(self, unnamed);
+  uint32_t key = name_scope_capture_key(maps, x, y, pair.opening);
+  if (!key) return 0;
+  uint32_t previous = name_map_get(maps, y.packed, key);
+  uint32_t role = name_map_get(maps, y.names, key);
+  if (previous) {
+    NameCapture prior = *array_get(&workspace->alternatives, previous - 1);
+    uint32_t decision = name_map_get(maps, x.decisions, prior.trees.start);
+    if (!(decision & NAME_CAPTURE_NAMED)) role = prior.role;
+    if (decision) previous = 0;
+  }
+  if (role == name_map_get(maps, x.transferred_names, key)) return named;
+  wb_ts_subtree_retain(pair.preferred);
+  wb_ts_subtree_retain(pair.fallback);
+  array_push(&workspace->alternatives, ((NameCapture){pair, previous, role}));
+  x.packed = name_map_put(maps, x.packed, key, workspace->alternatives.size);
+  return name_scope_save(self, x);
+}
+
+static uint32_t name_scope_capture_key(NameMapPool *maps, NameScope x, NameScope y, uint32_t opening) {
+  if (!x.transferred_names || y.transferred_names || x.opening_byte != opening || x.parent != y.parent) return 0;
+  uint32_t key = name_map_added_key(maps, x.transferred_names, 0);
+  if (!key || name_map_get(maps, x.invalidated, key)) return 0;
+  uint32_t bound = name_map_get(maps, x.transferred_names, key);
+  if (!name_map_equal(maps, x.names, name_map_put(maps, y.names, key, bound))) return 0;
+  y.packed = x.packed;
+  y.names = x.names;
+  y.transferred_names = x.transferred_names;
+  return memcmp(&x, &y, sizeof(x)) ? 0 : key;
+}
+
+static void name_scope_expand(TSParser *self, StackVersion version, Subtree token, Length start) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
+  if (!scope.packed || !token.ptr || ts_subtree_child_count(token)) return;
+  uint32_t key = name_role_key(self, start, ts_subtree_size(token).bytes, false);
+  NameMapPool *maps = &workspace->maps;
+  uint32_t id = name_map_get(maps, scope.packed, key);
+  if (!id) return;
+  NameCapture capture = *array_get(&workspace->alternatives, id - 1);
+  if (name_map_get(maps, scope.decisions, capture.trees.start)) return;
+  NameScope fallback = scope;
+  scope.decisions = name_map_put(maps, scope.decisions, capture.trees.start, id | NAME_CAPTURE_NAMED);
+  fallback.decisions = name_map_put(maps, fallback.decisions, capture.trees.start, id);
+  StackVersion alternate = wb_ts_stack_copy_version(self->stack, version);
+  *wb_ts_stack_name_roles(self->stack, version) = name_scope_save(self, scope);
+  *wb_ts_stack_name_roles(self->stack, alternate) = name_scope_save(self, fallback);
+}
+
+static void name_scope_apply_fallback(TSParser *, NameScope *, NameCapture, Subtree *);
+
+static void name_scope_materialize(TSParser *self, StackVersion version, MutableSubtree parent) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  if (!workspace || !workspace->alternatives.size) return;
+  uint32_t *context = wb_ts_stack_name_roles(self->stack, version);
+  NameScope scope = name_scope_load(self, *context);
+  if (!scope.decisions) return;
+  uint32_t start = wb_ts_stack_position(self->stack, version).bytes;
+  Subtree *children = ts_subtree_children(parent);
+  bool replaced = false;
+  for (uint32_t i = 0; i < parent.ptr->child_count; i++) {
+    Subtree tree = children[i];
+    uint32_t id = name_map_get(&workspace->maps, scope.decisions, start);
+    start += ts_subtree_total_bytes(tree);
+    if (!id) continue;
+    NameCapture capture = *array_get(&workspace->alternatives, (id & ~NAME_CAPTURE_NAMED) - 1);
+    if (tree.bits != capture.trees.preferred.bits) continue;
+    scope.decisions = name_map_remove(&workspace->maps, scope.decisions, capture.trees.start);
+    if (id & NAME_CAPTURE_NAMED) continue;
+    name_scope_apply_fallback(self, &scope, capture, &children[i]);
+    replaced = true;
+  }
+  if (replaced) wb_ts_subtree_summarize_children(&self->tree_pool, parent, self->language);
+  if (scope.decisions != name_scope_borrow(self, *context)->decisions) *context = name_scope_save(self, scope);
+}
+
+static void name_scope_apply_fallback(TSParser *self, NameScope *scope, NameCapture capture, Subtree *child) {
+  // An inherited typedef excludes every intervening capture of the same spelling.
+  // Propagate this constraint one scope at a time to avoid revisiting the whole chain.
+  if (capture.previous) {
+    uint32_t prior = array_get(&self->name_roles->alternatives, capture.previous - 1)->trees.start;
+    scope->decisions = name_map_put(&self->name_roles->maps, scope->decisions, prior, capture.previous);
+  }
+  wb_ts_subtree_retain(capture.trees.fallback);
+  wb_ts_subtree_release(&self->tree_pool, *child);
+  *child = capture.trees.fallback;
+}
+
 static uint32_t name_roles_at_leaf(TSParser *self, uint32_t context, Subtree child, Length start) {
   const NameScope *scope = name_scope_borrow(self, context);
   if ((!scope->names && !scope->file_names) || ts_subtree_error_cost(child) || ts_subtree_size(child).extent.row) return 0;
@@ -704,6 +822,11 @@ static uint32_t name_roles_at_leaf(TSParser *self, uint32_t context, Subtree chi
   NameMapPool *maps = &self->name_roles->maps;
   uint16_t local = scope->names && name_map_get(maps, scope->invalidated, key)
     ? NAME_MAP_BOUND_WITHOUT_ROLE : name_map_get(maps, scope->names, key);
+  uint32_t id = name_map_get(maps, scope->packed, key);
+  if (id && scope->decisions && local != NAME_MAP_BOUND_WITHOUT_ROLE) {
+    NameCapture capture = *array_get(&self->name_roles->alternatives, id - 1);
+    if (name_map_get(maps, scope->decisions, capture.trees.start) == id) local = capture.role;
+  }
   return (name_map_get(maps, scope->file_names, key) << 16) | local;
 }
 

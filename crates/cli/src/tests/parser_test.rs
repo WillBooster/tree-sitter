@@ -2046,43 +2046,6 @@ fn test_nested_parameter_bindings() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
-    let nested = "type T, U, V, X, Y, Z;
-        fn(int Z) { fn(int Y) { fn(int V) { fn(int X) { fn(int U) { fn(int T) {
-            fn(int V) { fn(int Z) { V(j); Z(j); } V(j); }
-            T(!); T(j); U(!); U(j);
-        } } } } } }";
-    let mixed = "type T, U, V, X, Y;
-        fn(int T) { fn(int Y) { fn(int V) { fn(int X) { fn(int U) { fn(int T) {
-            fn(int U) { {{ fn(int T) { U(j); T(!); } }} U(j); }
-            T(!); T(j); U(!); U(j);
-        } } } } } }";
-    let tree = parser.parse(mixed).unwrap();
-    let root = tree.root_node();
-    assert!(!root.has_error());
-    let uses = mixed
-        .match_indices("U(j);")
-        .map(|(start, text)| {
-            root.descendant_for_byte_range(start, start + text.len())
-                .unwrap()
-                .kind()
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(uses, ["call", "call", "declaration"]);
-    let restored = "type T, U, W, X, Y, Z;
-        fn(int U) { fn(int X) { fn(int T) { fn(int Z) { fn(int T) { fn(int U) { fn(int Y) {
-            fn(int Z) { fn(int W) { Z(j); W(j); } Z(j); }
-            T(!); T(j); U(!); U(j);
-        } } } } } } }";
-    for source in [nested, restored] {
-        let tree = parser.parse(source).unwrap();
-        let root = tree.root_node();
-        assert!(!root.has_error());
-        let last = source.find("U(j);").unwrap();
-        let statement = root
-            .descendant_for_byte_range(last, last + "U(j);".len())
-            .unwrap();
-        assert_eq!(statement.kind(), "declaration", "{source}");
-    }
     let names = ["T", "U", "V"];
     let cases = (0..names.len().pow(4)).map(|mut index| {
         let [a, b, c, d] = [(); 4].map(|()| {
@@ -2150,6 +2113,51 @@ fn test_nested_parameter_bindings() {
             while function.kind() == "block" {
                 function = function.named_child(0).unwrap();
             }
+        }
+    }
+}
+
+#[test]
+fn test_parameter_choices_across_scope_exits() {
+    let language = get_test_fixture_language("scoped_name_roles");
+    let mut parser = Parser::new();
+    parser.set_language(&language).unwrap();
+    for (outer, inner) in [
+        ("ZYVXUT", "fn(int V) { fn(int Z) { V(j); Z(j); } V(j); }"),
+        ("UXTZTUY", "fn(int Z) { fn(int W) { Z(j); W(j); } Z(j); }"),
+        ("TUWZZVYU", "fn(int T) { fn(int Y) { T(j); Y(j); } T(j); }"),
+        (
+            "TYVXUT",
+            "fn(int U) { {{ fn(int T) { U(j); T(!); } }} U(j); }",
+        ),
+        ("TUYVUXU", "fn(int T) { fn(int Y) { T(j); Y(!); } T(j); }"),
+    ] {
+        let mut source = String::from("type T, U, V, W, X, Y, Z; ");
+        for name in outer.chars() {
+            source.push_str(&format!("fn(int {name}) {{ "));
+        }
+        let start = source.len();
+        source.push_str(inner);
+        let end = source.len();
+        source.push_str(" T(!); T(j); U(!); U(j); ");
+        source.push_str(&"}".repeat(outer.len()));
+
+        let tree = parser.parse(&source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error(), "{source}");
+        for (offset, arg) in source
+            .match_indices("(j);")
+            .chain(source.match_indices("(!);"))
+        {
+            let statement = root
+                .descendant_for_byte_range(offset - 1, offset + arg.len())
+                .unwrap();
+            let expected = if (start..end).contains(&offset) && arg == "(j);" {
+                "call"
+            } else {
+                "declaration"
+            };
+            assert_eq!(statement.kind(), expected, "{source} at {offset}");
         }
     }
 }
