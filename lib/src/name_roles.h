@@ -150,6 +150,21 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   return depth == NAME_SCOPE_EQUAL_DEPTH ? UINT32_MAX : depth;
 }
 
+static bool name_scope_has_nested_bindings(void *payload, uint32_t id) {
+  TSParser *self = payload;
+  NameMapPool *maps = &self->name_roles->maps;
+  const NameScope *scope = name_scope_borrow(self, id);
+  uint32_t entering = scope->pending;
+  if (!scope->pending_scope) {
+    entering = scope->transferred_names;
+    scope = name_scope_borrow(self, scope->parent);
+  }
+  if (!entering || !scope->transferred_names) return false;
+  uint32_t outer = name_scope_borrow(self, scope->parent)->names;
+  return !name_map_equal(maps, scope->names, name_scope_entered_names(maps, scope->names, entering)) &&
+    !name_map_equal(maps, outer, name_scope_entered_names(maps, outer, scope->transferred_names));
+}
+
 static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
   TSParser *parser = payload;
   NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);

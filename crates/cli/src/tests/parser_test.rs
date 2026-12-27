@@ -2042,6 +2042,61 @@ fn test_keyword_lookup_with_overlapping_unicode_word_prefixes() {
 }
 
 #[test]
+fn test_nested_parameter_bindings() {
+    let language = get_test_fixture_language("scoped_name_roles");
+    let mut parser = Parser::new();
+    parser.set_language(&language).unwrap();
+    let names = ["T", "U", "V"];
+    for mut index in 0..names.len().pow(4) {
+        let [a, b, c, d] = [(); 4].map(|()| {
+            let name = names[index % names.len()];
+            index /= names.len();
+            name
+        });
+        let source = format!(
+            "type T, U, V;
+            fn(int {a}) {{ fn(int {b}) {{ fn(int {c}) {{ fn(int {d}) {{
+              fn(int T) {{ fn(int U) {{ T(j); U(j); }} T(j); }}
+              T(!); T(j); U(!); U(j);
+            }} }} }} }}"
+        );
+        let tree = parser.parse(&source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error(), "{source}");
+        let mut function = root.named_child(1).unwrap();
+        for (i, name) in [a, b, c, d, "T", "U"].into_iter().enumerate() {
+            let parameters = function.named_child(0).unwrap();
+            let parameter = parameters.named_child(0).unwrap();
+            let expected = if i >= 4 || name == "V" {
+                "named"
+            } else {
+                "abstract"
+            };
+            assert_eq!(parameter.kind(), expected, "{source} at {i}");
+            let block = function.named_child(1).unwrap();
+            let statements = block
+                .named_children(&mut block.walk())
+                .map(|node| node.kind())
+                .collect::<Vec<_>>();
+            let expected: &[&str] = match i {
+                3 => &[
+                    "function",
+                    "declaration",
+                    "declaration",
+                    "declaration",
+                    "declaration",
+                ],
+                4 => &["function", "call"],
+                5 => &["call", "call"],
+                _ => &["function"],
+            };
+            assert_eq!(statements, expected, "{source} at {i}");
+            function = block.named_child(0).unwrap();
+        }
+    }
+}
+
+#[test]
 fn test_scoped_name_roles_across_input_encodings() {
     let excluded = "value ΩOMEGA;";
     let source = format!(

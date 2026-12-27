@@ -185,6 +185,7 @@ struct Stack {
   StackNameRoleJoin join_name_roles;
   StackNameRoleCapturePreference prefers_capture;
   StackRoleSharedDepth shared_depth;
+  StackNestedBindings has_nested_bindings;
   Array(BudgetCandidate) budget_candidates;
 };
 
@@ -1049,7 +1050,8 @@ static void stack__clear_pop_all(Stack *self) {
 }
 
 Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJoin join_name_roles,
-                       StackNameRoleCapturePreference prefers_capture, StackRoleSharedDepth shared_depth) {
+                       StackNameRoleCapturePreference prefers_capture, StackRoleSharedDepth shared_depth,
+                       StackNestedBindings has_nested_bindings) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
@@ -1058,6 +1060,7 @@ Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJo
   self->join_name_roles = join_name_roles;
   self->prefers_capture = prefers_capture;
   self->shared_depth = shared_depth;
+  self->has_nested_bindings = has_nested_bindings;
   self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, 0, &self->node_pool, NULL);
   wb_ts_stack_clear(self);
 
@@ -1938,12 +1941,28 @@ static uint32_t stack__seed_budget_environments(Stack *self, unsigned limit) {
 
 enum { BudgetUnseen, BudgetDiscard, BudgetKeep };
 
+static void stack__collect_budget_candidates(Stack *self, StackVersion version, StackBudgetChoices *choices);
+static uint32_t stack__prefer_nested_bindings(Stack *self, uint32_t best);
+
 static bool stack__new_budget_environment(Stack *self, StackVersion version, unsigned limit, StackBudgetChoices *choices) {
   if (choices) {
     if (!choices->size) array_grow_by(choices, self->heads.size);
     uint8_t choice = *array_get(choices, version);
     if (choice != BudgetUnseen) return choice == BudgetKeep;
   }
+  stack__collect_budget_candidates(self, version, choices);
+  uint32_t best = stack__seed_budget_environments(self, limit);
+  for (unsigned n = 0; n < limit && best != UINT32_MAX; n++) {
+    if (n + 1 == limit) best = stack__prefer_nested_bindings(self, best);
+    BudgetCandidate winner = *array_get(&self->budget_candidates, best);
+    if (choices) *array_get(choices, winner.version) = BudgetKeep;
+    else if (winner.version == version) return true;
+    if (n + 1 < limit) best = stack__most_distinct_environment(self, winner.context);
+  }
+  return choices && *array_get(choices, version) == BudgetKeep;
+}
+
+static void stack__collect_budget_candidates(Stack *self, StackVersion version, StackBudgetChoices *choices) {
   const StackHead *head = array_get(&self->heads, version);
   array_clear(&self->budget_candidates);
   for (StackVersion i = 0; i < self->heads.size; i++) {
@@ -1953,14 +1972,17 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, uns
     array_push(&self->budget_candidates, ((BudgetCandidate){i, other->name_role_context_id, 0}));
     if (choices) *array_get(choices, i) = BudgetDiscard;
   }
-  uint32_t best = stack__seed_budget_environments(self, limit);
-  for (unsigned n = 0; n < limit && best != UINT32_MAX; n++) {
-    BudgetCandidate winner = *array_get(&self->budget_candidates, best);
-    if (choices) *array_get(choices, winner.version) = BudgetKeep;
-    else if (winner.version == version) return true;
-    best = stack__most_distinct_environment(self, winner.context);
+}
+
+// Two paths may agree on every visible name while restoring different bindings after the inner scope.
+static uint32_t stack__prefer_nested_bindings(Stack *self, uint32_t best) {
+  for (uint32_t i = 0; i < self->budget_candidates.size; i++) {
+    BudgetCandidate candidate = *array_get(&self->budget_candidates, i);
+    if (self->has_nested_bindings(self->name_role_payload, candidate.context)) {
+      return candidate.depth == UINT32_MAX ? best : i;
+    }
   }
-  return choices && *array_get(choices, version) == BudgetKeep;
+  return best;
 }
 
 bool wb_ts_stack_is_first_viable_version_in_state(
