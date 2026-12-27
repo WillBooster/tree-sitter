@@ -154,7 +154,8 @@ struct RowMode {
     base: Option<usize>,
 }
 
-type SmallStateGroups = Vec<((u32, SymbolType), Vec<Symbol>)>;
+type SmallStateGroup = ((u32, SymbolType), Vec<Symbol>);
+type SmallStateGroups = Vec<SmallStateGroup>;
 
 /// Word indices of reduce records, keyed by symbol, child count, dynamic precedence, and production id.
 type ReduceRecords = IndexMap<(Symbol, u16, i32, u16), u32, FxBuildHasher>;
@@ -188,9 +189,71 @@ struct SmallTables {
     rows: Vec<SmallParseRow>,
     row_offsets: FxHashMap<Vec<(usize, u32)>, usize>,
     symbol_sets: FxHashMap<Vec<u16>, usize>,
+    set_rows: FxHashMap<Vec<usize>, usize>,
+    set_plan: Option<SetPlan>,
     bitmap_headers: FxHashMap<Vec<u16>, usize>,
     descriptors: FxHashMap<Vec<u16>, usize>,
     bases: RowBases,
+}
+
+enum SetPlan {
+    Measure(FxHashMap<Vec<Vec<u16>>, isize>),
+    Share(FxHashSet<Vec<Vec<u16>>>),
+}
+
+enum SharedRow {
+    Full { sets: Vec<Vec<u16>>, words: usize },
+    Reference { offset: usize, count: usize },
+}
+
+impl SharedRow {
+    fn words(&self) -> usize {
+        match self {
+            Self::Full { words, .. } => *words,
+            Self::Reference { count, .. } => 3 + count,
+        }
+    }
+
+    fn record_savings(self, words: usize, tables: &mut SmallTables) {
+        if let Self::Full { sets, words: full } = self
+            && sets.len() > 1
+            && let Some(SetPlan::Measure(savings)) = &mut tables.set_plan
+        {
+            let reference = 3 + sets.len();
+            if words > reference {
+                let setup = full - reference;
+                *savings.entry(sets).or_insert(-(setup as isize)) += (words - reference) as isize;
+            }
+        }
+    }
+
+    fn encode(self, groups: &[SmallStateGroup], tables: &mut SmallTables) -> RenderResult<usize> {
+        let mut values = Vec::new();
+        match self {
+            Self::Reference { offset, .. } => {
+                values.extend([0, offset as u16, (offset >> 16) as u16]);
+                values.extend(groups.iter().map(|((value, _), _)| *value as u16));
+            }
+            Self::Full { sets, .. } => {
+                let mut offsets = Vec::with_capacity(sets.len());
+                values.push(sets.len() as u16);
+                for (set, ((value, _), _)) in sets.into_iter().zip(groups) {
+                    let offset = Generator::add_shared_values(
+                        set,
+                        &mut tables.symbol_sets,
+                        &mut tables.rows,
+                        &mut tables.next_index,
+                    )?;
+                    offsets.push(offset);
+                    values.extend([*value as u16, offset as u16, (offset >> 16) as u16]);
+                }
+                if offsets.len() > 1 {
+                    tables.set_rows.insert(offsets, tables.next_index);
+                }
+            }
+        }
+        Generator::push_row(values, SMALL_STATE_SET_FLAG, tables)
+    }
 }
 
 use base_selection::RowRole;
@@ -1608,12 +1671,22 @@ impl Generator {
         let hot = self.hot_parse_states();
         let hot = hot.as_deref();
         let any_role = vec![RowRole::Any; groups.len()];
-        let (mut smallest, dictionaries) =
-            self.encode_small_rows(groups, half, hot, &any_role, next_index)?;
+        let mut plan = Some(SetPlan::Measure(FxHashMap::default()));
+        let (mut smallest, mut dictionaries) =
+            self.encode_small_rows(groups, half, hot, &any_role, next_index, plan)?;
+        if let Some(SetPlan::Measure(savings)) = dictionaries.set_plan.take() {
+            let shared = savings
+                .into_iter()
+                .filter_map(|(sets, net)| (net > 0).then_some(sets));
+            dictionaries.set_plan = Some(SetPlan::Share(shared.collect()));
+        }
         let choices = self.choose_bases(groups, hot, half, &dictionaries);
+        plan = dictionaries.set_plan.take();
         drop(dictionaries);
         for roles in choices {
-            let (based, _) = self.encode_small_rows(groups, half, hot, &roles, next_index)?;
+            let (based, dictionaries) =
+                self.encode_small_rows(groups, half, hot, &roles, next_index, plan)?;
+            plan = dictionaries.set_plan;
             if based.next_index < smallest.next_index {
                 smallest = based;
             }
@@ -1634,6 +1707,7 @@ impl Generator {
         hot: Option<&[bool]>,
         roles: &[RowRole],
         next_index: usize,
+        mut plan: Option<SetPlan>,
     ) -> RenderResult<(SmallRows, SmallTables)> {
         let mut tables = SmallTables {
             next_index,
@@ -1647,6 +1721,9 @@ impl Generator {
         });
         for state_id in state_ids {
             let described = self.is_cold(hot, state_id);
+            if described && plan.is_some() {
+                tables.set_plan = plan.take();
+            }
             let mode = RowMode {
                 described,
                 minimize: hot.is_some() && described,
@@ -1671,6 +1748,8 @@ impl Generator {
         let dictionaries = SmallTables {
             symbol_sets: tables.symbol_sets,
             bitmap_headers: tables.bitmap_headers,
+            set_rows: tables.set_rows,
+            set_plan: tables.set_plan,
             ..SmallTables::default()
         };
         Ok((rows, dictionaries))
@@ -1762,7 +1841,7 @@ impl Generator {
     // code-gauge-allow functionCognitiveComplexity -- each branch is one of the encodings that the row can have
     fn add_small_terminal_row(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         RowMode {
             described,
             minimize,
@@ -1805,7 +1884,7 @@ impl Generator {
     /// Adds a state's goto row and returns its map entry.
     fn add_small_goto_row(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         mode: RowMode,
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
@@ -1840,7 +1919,7 @@ impl Generator {
     // code-gauge-allow functionNcss -- each branch is one of the encodings that the row can have
     fn add_described_goto_or_plain(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         entries: Vec<(usize, u32)>,
         exceptions: Vec<(usize, u32)>,
         set: Vec<u16>,
@@ -1949,7 +2028,7 @@ impl Generator {
 
     fn add_plain_row(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         minimize: bool,
         tables: &mut SmallTables,
@@ -1964,7 +2043,7 @@ impl Generator {
 
     fn plain_row_words(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         minimize: bool,
         tables: &SmallTables,
@@ -1975,14 +2054,13 @@ impl Generator {
             bitmap_words,
             minimize,
         );
-        self.shared_parse_row_words(groups, minimize || flag == 0, &tables.symbol_sets)
-            .filter(|&shared_words| shared_words < words)
-            .unwrap_or(words)
+        self.shared_parse_row(groups, minimize || flag == 0, tables)
+            .map_or(words, |row| words.min(row.words()))
     }
 
     fn add_small_parse_rows(
         &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         minimize: bool,
         tables: &mut SmallTables,
@@ -2003,10 +2081,13 @@ impl Generator {
             bitmap_words,
             minimize,
         );
-        if let Some(offset) =
-            self.encode_shared_parse_row(groups, words, minimize || flag == 0, tables)?
-        {
-            return Ok(offset);
+        if let Some(row) = self.shared_parse_row(groups, minimize || flag == 0, tables) {
+            if row.words() < words {
+                return row.encode(groups, tables);
+            }
+            if minimize || flag == 0 {
+                row.record_savings(words, tables);
+            }
         }
         if flag == SMALL_STATE_BITMAP_FLAG {
             let hdr_offset = Self::add_shared_values(
@@ -2077,73 +2158,50 @@ impl Generator {
         header
     }
 
-    fn encode_shared_parse_row(
+    fn shared_parse_row(
         &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
-        unshared_words: usize,
+        groups: &[SmallStateGroup],
         allow_many_groups: bool,
-        tables: &mut SmallTables,
-    ) -> RenderResult<Option<usize>> {
+        tables: &SmallTables,
+    ) -> Option<SharedRow> {
         if groups.len() > 4 && !allow_many_groups {
-            return Ok(None);
+            return None;
         }
         let sets = groups
             .iter()
             .map(|(_, symbols)| self.symbol_set(symbols))
             .collect::<Vec<_>>();
-        let words = 1
-            + groups.len() * 3
-            + sets
-                .iter()
-                .filter(|set| !tables.symbol_sets.contains_key(*set))
-                .map(Vec::len)
-                .sum::<usize>();
-        if words >= unshared_words {
-            return Ok(None);
-        }
         let mut offsets = Vec::with_capacity(sets.len());
-        for set in sets {
-            let offset = Self::add_shared_values(
-                set,
-                &mut tables.symbol_sets,
-                &mut tables.rows,
-                &mut tables.next_index,
-            )?;
-            offsets.push(offset);
+        let mut new_words = 0;
+        for set in &sets {
+            if let Some(&offset) = tables.symbol_sets.get(set) {
+                offsets.push(offset);
+            } else {
+                new_words += set.len();
+            }
         }
-        let mut values = Vec::with_capacity(1 + groups.len() * 3);
-        values.push(groups.len() as u16);
-        for (((value, _), _), set_offset) in groups.iter().zip(offsets) {
-            values.extend([
-                *value as u16,
-                (set_offset & 0xffff) as u16,
-                (set_offset >> 16) as u16,
-            ]);
+        if new_words == 0
+            && let Some(&offset) = tables.set_rows.get(&offsets)
+        {
+            return Some(SharedRow::Reference {
+                offset,
+                count: groups.len(),
+            });
         }
-        Self::push_row(values, SMALL_STATE_SET_FLAG, tables).map(Some)
-    }
-
-    fn shared_parse_row_words(
-        &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
-        allow_many_groups: bool,
-        symbol_sets: &FxHashMap<Vec<u16>, usize>,
-    ) -> Option<usize> {
-        if groups.len() > 4 && !allow_many_groups {
-            return None;
-        }
-        let set_words = groups
-            .iter()
-            .map(|(_, symbols)| self.symbol_set(symbols))
-            .filter(|set| !symbol_sets.contains_key(set))
-            .map(|set| set.len())
-            .sum::<usize>();
-        Some(1 + groups.len() * 3 + set_words)
+        let words = if allow_many_groups
+            && let Some(SetPlan::Share(shared)) = &tables.set_plan
+            && shared.contains(&sets)
+        {
+            3 + sets.len()
+        } else {
+            1 + sets.len() * 3 + new_words
+        };
+        Some(SharedRow::Full { sets, words })
     }
 
     fn encode_grouped_or_pair_row(
         &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         flag: usize,
     ) -> Vec<u16> {
@@ -2291,7 +2349,7 @@ impl Generator {
             .map_or(0, |(&(first, _), &(last, _))| last / 64 - first / 64 + 1)
     }
 
-    fn row_entries(&self, groups: &SmallStateGroups) -> Vec<(usize, u32)> {
+    fn row_entries(&self, groups: &[SmallStateGroup]) -> Vec<(usize, u32)> {
         let mut entries = groups
             .iter()
             .flat_map(|((value, _), symbols)| {
@@ -3006,4 +3064,33 @@ pub fn render_c_code(
         ..Default::default()
     }
     .generate()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Generator, Symbol, SymbolType};
+
+    #[test]
+    fn shared_rows_amortize_the_full_row_even_past_64k_words() {
+        let mut generator = Generator::default();
+        for i in 0..5 {
+            generator.symbol_order.insert(Symbol::terminal(i), i);
+            generator.symbols_by_order.push(Symbol::terminal(i));
+        }
+        let states = [1, 2, 3].map(|value| {
+            let groups = vec![
+                ((value, SymbolType::Terminal), vec![Symbol::terminal(0)]),
+                (
+                    (value + 3, SymbolType::Terminal),
+                    (1..5).map(Symbol::terminal).collect(),
+                ),
+            ];
+            [groups, Vec::new()]
+        });
+        let start = 1 << 16;
+        let rows = generator.smallest_rows(&states, 0, start).unwrap();
+        assert_eq!(rows.next_index - start, 13 + 2 * 5);
+        assert_eq!(rows.rows[3].values, [0, 6, 1, 2, 5]);
+        assert_eq!(rows.rows[4].values, [0, 6, 1, 3, 6]);
+    }
 }

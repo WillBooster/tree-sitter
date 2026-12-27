@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Sparse lookup and lookahead iteration share inline row decoders.
 #ifndef TREE_SITTER_LANGUAGE_H_
 #define TREE_SITTER_LANGUAGE_H_
 
@@ -105,7 +106,10 @@ typedef struct {
   const uint16_t *data;
   const uint16_t *group_end;
   const uint16_t *set_data;
-  uint64_t bitmap_bits;
+  union {
+    uint64_t bitmap_bits;
+    const uint16_t *set_values;
+  };
   uint32_t set_bits;
   uint32_t set_symbol;
   ActionLayout layout;
@@ -143,6 +147,20 @@ uint16_t wb_ts_language_lookup_small_compact(const TSLanguage *self, uint32_t in
 
 static inline uint32_t ts_language__small_offset(const uint16_t *words) {
   return words[0] | (uint32_t)words[1] << 16;
+}
+
+// A zero group count introduces an offset to a full row followed by replacement values
+// in that row's group order. References never point to another reference.
+static inline const uint16_t *ts_language_set_row(
+  const TSLanguage *self, uint32_t offset, const uint16_t **values
+) {
+  const uint16_t *row = self->small_parse_table + offset;
+  if (*row) {
+    *values = NULL;
+    return row;
+  }
+  *values = row + 3;
+  return self->small_parse_table + ts_language__small_offset(row + 1);
 }
 
 // Whether the shared symbol set at `offset` in `small_parse_table` contains `symbol`.
@@ -340,7 +358,9 @@ static inline void ts_lookahead_iterator__start_small_row(LookaheadIterator *sel
   }
   self->is_pair_state = encoding == SMALL_STATE_PAIR_FLAG;
   self->is_set_state = encoding == SMALL_STATE_SET_FLAG;
-  self->data = &language->small_parse_table[offset];
+  self->data = self->is_set_state
+    ? ts_language_set_row(language, offset, &self->set_values)
+    : &language->small_parse_table[offset];
   self->group_end = self->is_set_state ? NULL : self->data + 1;
   self->group_count = *self->data;
   if (self->is_pair_state || self->is_set_state) self->data++;
@@ -462,9 +482,9 @@ static inline bool ts_lookahead_iterator__next_set(LookaheadIterator *self) {
       self->set_symbol += 16;
     } else if (self->group_count) {
       self->group_count--;
-      self->table_value = *(self->data++);
-      uint32_t offset = self->data[0] | ((uint32_t)self->data[1] << 16);
-      self->data += 2;
+      self->table_value = self->set_values ? *(self->set_values++) : self->data[0];
+      uint32_t offset = ts_language__small_offset(self->data + 1);
+      self->data += 3;
       const uint16_t *set = &self->language->small_parse_table[offset];
       self->set_symbol = set[0] * 16u - 16;
       self->set_data = set + 2;

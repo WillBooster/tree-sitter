@@ -16,3 +16,18 @@ name k79;
   (statement (identifier))
   (other_statement)
   (other_statement))
+
+==================
+Shared keywords with distinct closing tokens
+==================
+
+[# square
+k16]
+{# brace
+k79}
+
+---
+
+(source_file
+  (statement (comment))
+  (statement (comment)))

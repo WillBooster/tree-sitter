@@ -138,7 +138,7 @@ const TSSymbol *wb_ts_language_subtypes(
   }
 
   supertype = wb_ts_language_public_symbol(self, supertype);
-  if (!wb_ts_language_symbol_metadata(self, supertype).supertype) {
+  if (!(wb_ts_language_symbol_metadata(self, supertype) & TS_SYMBOL_METADATA_SUPERTYPE)) {
     *length = 0;
     return NULL;
   }
@@ -274,15 +274,13 @@ static uint16_t ts_language_lookup_shared_set(
   uint32_t offset,
   TSSymbol symbol
 ) {
-  const uint16_t *data = &self->small_parse_table[offset];
+  const uint16_t *values;
+  const uint16_t *data = ts_language_set_row(self, offset, &values);
   uint32_t count = *(data++);
-  uint32_t block = symbol / 16;
-  uint32_t bit = 1u << (symbol % 16);
   for (uint32_t i = 0; i < count; i++, data += 3) {
-    uint32_t set_offset = data[1] | ((uint32_t)data[2] << 16);
-    const uint16_t *set = &self->small_parse_table[set_offset];
-    uint32_t word = block - set[0];
-    if (word < set[1] && (set[word + 2] & bit)) return data[0];
+    if (ts_language_small_set_contains(self, ts_language__small_offset(data + 1), symbol)) {
+      return values ? values[i] : data[0];
+    }
   }
   return 0;
 }
@@ -321,20 +319,9 @@ TSSymbolMetadata wb_ts_language_symbol_metadata(
   const TSLanguage *self,
   TSSymbol symbol
 ) {
-  if (symbol == ts_builtin_sym_error) {
-    return (TSSymbolMetadata){.visible = true, .named = true};
-  }
-  if (symbol == ts_builtin_sym_error_repeat) {
-    return (TSSymbolMetadata){.visible = false, .named = false};
-  }
-  uint8_t flags = self->symbol_metadata[symbol];
-  return (TSSymbolMetadata){
-    .visible = (flags & TS_SYMBOL_METADATA_VISIBLE) != 0,
-    .named = (flags & TS_SYMBOL_METADATA_NAMED) != 0,
-    .supertype = (flags & TS_SYMBOL_METADATA_SUPERTYPE) != 0,
-    .immediate = (flags & TS_SYMBOL_METADATA_IMMEDIATE) != 0,
-    .shared_tail = (flags & TS_SYMBOL_METADATA_SHARED_TAIL) != 0,
-  };
+  if (symbol == ts_builtin_sym_error) return TS_SYMBOL_METADATA_VISIBLE | TS_SYMBOL_METADATA_NAMED;
+  if (symbol == ts_builtin_sym_error_repeat) return 0;
+  return self->symbol_metadata[symbol];
 }
 
 TSSymbol wb_ts_language_public_symbol(
@@ -367,7 +354,8 @@ TSSymbol wb_ts_language_symbol_for_name(
   uint16_t count = (uint16_t)wb_ts_language_symbol_count(self);
   for (TSSymbol i = 0; i < count; i++) {
     TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(self, i);
-    if ((!metadata.visible && !metadata.supertype) || metadata.named != is_named) continue;
+    if (!(metadata & (TS_SYMBOL_METADATA_VISIBLE | TS_SYMBOL_METADATA_SUPERTYPE))) continue;
+    if (((metadata & TS_SYMBOL_METADATA_NAMED) != 0) != is_named) continue;
     const char *symbol_name = self->string_data + self->symbol_name_offsets[i];
     if (!strncmp(symbol_name, string, length) && strlen(symbol_name) == length) {
       return self->public_symbol_map[i];
@@ -381,9 +369,10 @@ TSSymbolType wb_ts_language_symbol_type(
   TSSymbol symbol
 ) {
   TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(self, symbol);
-  if (metadata.named && metadata.visible) return TSSymbolTypeRegular;
-  if (metadata.visible) return TSSymbolTypeAnonymous;
-  if (metadata.supertype) return TSSymbolTypeSupertype;
+  if (metadata & TS_SYMBOL_METADATA_VISIBLE) {
+    return metadata & TS_SYMBOL_METADATA_NAMED ? TSSymbolTypeRegular : TSSymbolTypeAnonymous;
+  }
+  if (metadata & TS_SYMBOL_METADATA_SUPERTYPE) return TSSymbolTypeSupertype;
   return TSSymbolTypeAuxiliary;
 }
 

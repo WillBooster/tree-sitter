@@ -124,7 +124,7 @@ static inline bool ts_node__is_relevant(TSNode self, bool include_anonymous) {
   } else {
     TSSymbol alias = ts_node__alias(&self);
     if (alias) {
-      return wb_ts_language_symbol_metadata(self.tree->language, alias).named;
+      return wb_ts_language_symbol_metadata(self.tree->language, alias) & TS_SYMBOL_METADATA_NAMED;
     } else {
       return ts_subtree_visible(tree) && ts_subtree_named(tree);
     }
@@ -537,7 +537,7 @@ char *wb_ts_node_string(TSNode self) {
   return wb_ts_subtree_string(
     ts_node__subtree(self),
     alias_symbol,
-    wb_ts_language_symbol_metadata(self.tree->language, alias_symbol).visible,
+    wb_ts_language_symbol_metadata(self.tree->language, alias_symbol) & TS_SYMBOL_METADATA_VISIBLE,
     self.tree->language,
     (SubtreeStringOptions) {0}
   );
@@ -548,7 +548,7 @@ char *wb_ts_node_string_pretty(TSNode self, size_t initial_indent_level) {
   return wb_ts_subtree_string(
     ts_node__subtree(self),
     alias_symbol,
-    wb_ts_language_symbol_metadata(self.tree->language, alias_symbol).visible,
+    wb_ts_language_symbol_metadata(self.tree->language, alias_symbol) & TS_SYMBOL_METADATA_VISIBLE,
     self.tree->language,
     (SubtreeStringOptions) {.pretty = true, .initial_indent_level = initial_indent_level}
   );
@@ -569,7 +569,7 @@ bool wb_ts_node_is_extra(TSNode self) {
 bool wb_ts_node_is_named(TSNode self) {
   TSSymbol alias = ts_node__alias(&self);
   return alias
-    ? wb_ts_language_symbol_metadata(self.tree->language, alias).named
+    ? wb_ts_language_symbol_metadata(self.tree->language, alias) & TS_SYMBOL_METADATA_NAMED
     : ts_subtree_named(ts_node__subtree(self));
 }
 

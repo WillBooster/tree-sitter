@@ -237,8 +237,7 @@ static inline Subtree ts_subtree_pack_inline(
   uint64_t raw =
     SUBTREE_INLINE_BIT |
     inline_flags |
-    (metadata.visible ? SUBTREE_INLINE_VISIBLE : 0ULL) |
-    (metadata.named ? SUBTREE_INLINE_NAMED : 0ULL) |
+    ((uint64_t)(metadata & SUBTREE_SYMBOL_FLAGS) << SUBTREE_INLINE_FLAGS_SHIFT) |
     ((uint64_t)symbol << SUBTREE_INLINE_SYMBOL_SHIFT) |
     ((uint64_t)size.bytes << SUBTREE_INLINE_SIZE_SHIFT) |
     ((uint64_t)padding.bytes << SUBTREE_INLINE_PAD_BYTES_SHIFT) |
@@ -303,8 +302,7 @@ Subtree wb_ts_subtree_new_leaf(
 
   SubtreeHeapData *data = wb_ts_subtree_pool_alloc_node(pool, 0);
   uint8_t flags =
-    (metadata.visible ? SUBTREE_FLAG_VISIBLE : 0u) |
-    (metadata.named ? SUBTREE_FLAG_NAMED : 0u) |
+    (metadata & SUBTREE_SYMBOL_FLAGS) |
     (extra ? SUBTREE_FLAG_EXTRA : 0u) |
     (has_external_tokens ? SUBTREE_FLAG_HAS_EXTERNAL_TOKENS : 0u);
   *data = (SubtreeHeapData) {
@@ -355,8 +353,7 @@ void wb_ts_subtree_set_symbol(
     *self = mut_spilled;
   } else {
     self->ptr->symbol = symbol;
-    ts_subtree_heap_set_flag(self->ptr, SUBTREE_FLAG_NAMED, metadata.named);
-    ts_subtree_heap_set_flag(self->ptr, SUBTREE_FLAG_VISIBLE, metadata.visible);
+    self->ptr->flags = (self->ptr->flags & ~SUBTREE_SYMBOL_FLAGS) | (metadata & SUBTREE_SYMBOL_FLAGS);
   }
 }
 
@@ -421,13 +418,12 @@ void wb_ts_subtree_compact_identifiers(SubtreePool *pool, MutableSubtree parent)
     Subtree child = children[i];
     if (ts_subtree_is_inline(child) || child.ptr->child_count || !child.ptr->promoted_identifier ||
         child.ptr->symbol > TS_MAX_INLINE_TREE_SYMBOL) continue;
-    TSSymbolMetadata metadata = {.visible = ts_subtree_visible(child), .named = ts_subtree_named(child)};
     uint64_t flags = (ts_subtree_extra(child) ? SUBTREE_INLINE_EXTRA : 0) |
                      (ts_subtree_missing(child) ? SUBTREE_INLINE_MISSING : 0) |
                      (ts_subtree_has_external_tokens(child) ? SUBTREE_INLINE_EXTERNAL : 0);
     children[i] = ts_subtree_pack_inline(
       child.ptr->symbol, ts_subtree_heap_padding(child.ptr), ts_subtree_heap_size(child.ptr),
-      metadata, flags, child.ptr->scanner_state_id
+      child.ptr->flags, flags, child.ptr->scanner_state_id
     );
     wb_ts_subtree_release(pool, child);
   }
@@ -525,6 +521,7 @@ typedef struct {
   const TSLanguage *language;
   const TSSymbol *alias_sequence;
   uint32_t structural_index;
+  uint32_t repetition_item_count;
   bool charges_error_extent;
   bool is_extra_group;
   const SubtreePool *pool;
@@ -557,7 +554,7 @@ static inline bool ts_subtree__summarize_visibility(
     ? summary->alias_sequence[summary->structural_index]
     : 0;
   if (alias) {
-    named = wb_ts_language_symbol_metadata(summary->language, alias).named;
+    named = wb_ts_language_symbol_metadata(summary->language, alias) & TS_SYMBOL_METADATA_NAMED;
   } else if (!visible) {
     return false;
   }
@@ -585,6 +582,8 @@ static inline void ts_subtree__summarize_inline_child(
     node->error_cost += ERROR_COST_PER_SKIPPED_TREE;
   }
   ts_subtree__summarize_visibility(node, summary, ts_subtree_symbol(child), extra, visible, named);
+  summary->structural_index += !extra;
+  summary->repetition_item_count += !extra;
   if (has_external) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS, true);
     node->scanner_state_id = ts_subtree_scanner_state_id(child);
@@ -651,6 +650,9 @@ static void ts_subtree__summarize_heap_child(
     node->named_child_count += data->named_child_count;
   }
 
+  summary->structural_index += !extra;
+  summary->repetition_item_count += grandchild_count && data->symbol == node->symbol
+    ? data->repetition_item_count : !extra;
   bool has_external = ts_subtree_heap_flag(data, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS);
   if (has_external) {
     ts_subtree_heap_set_flag(node, SUBTREE_FLAG_HAS_EXTERNAL_TOKENS, true);
@@ -732,23 +734,16 @@ static void ts_subtree__summarize_children(SubtreePool *pool, MutableSubtree sel
   };
 
   const Subtree *children = ts_subtree_children(self);
-  uint32_t repetition_item_count = 0;
   for (uint32_t i = 0; i < self.ptr->child_count; i++) {
     Subtree child = children[i];
-    if (ts_subtree__is_repetition_node(child, self.ptr->symbol)) {
-      repetition_item_count += child.ptr->repetition_item_count;
-    } else if (!ts_subtree_extra(child)) {
-      repetition_item_count++;
-    }
     if (ts_subtree_is_inline(child)) {
       ts_subtree__summarize_inline_child(self.ptr, &summary, child, i == 0);
     } else {
       ts_subtree__summarize_heap_child(self.ptr, &summary, child, i == 0);
     }
-    if (!ts_subtree_extra(child)) summary.structural_index++;
   }
 
-  self.ptr->repetition_item_count = repetition_item_count;
+  self.ptr->repetition_item_count = summary.repetition_item_count;
   self.ptr->lengths = ts_subtree_pack_lengths(pool, summary.lengths.padding, summary.lengths.size);
   if (charges_error_extent) {
     self.ptr->error_cost += ts_subtree__error_extent_cost(pool, summary.lengths.size);
@@ -793,15 +788,12 @@ MutableSubtree wb_ts_subtree_finish_node(SubtreePool *pool, SubtreeHeapData *dat
                                          uint32_t child_count, unsigned production_id,
                                          const TSLanguage *language) {
   TSSymbolMetadata metadata = wb_ts_language_symbol_metadata(language, symbol);
-  uint8_t flags =
-    (metadata.visible ? SUBTREE_FLAG_VISIBLE : 0u) |
-    (metadata.named ? SUBTREE_FLAG_NAMED : 0u);
   *data = (SubtreeHeapData) {
     .symbol = symbol,
     .child_count = child_count,
     .production_id = (uint16_t)production_id,
     .ref_count = 1,
-    .flags = flags,
+    .flags = metadata & SUBTREE_SYMBOL_FLAGS,
   };
   MutableSubtree result = ts_mutable_subtree_from_ptr(data);
   ts_subtree__summarize_children(pool, result, language);
@@ -1091,7 +1083,7 @@ static uint32_t ts_subtree__shared_tail_index(const TSLanguage *language, const 
   uint32_t end = count;
   while (end > 0 && ts_subtree_extra(children[end - 1])) end--;
   if (end == 0 || ts_subtree_child_count(children[end - 1]) == 0) return count;
-  bool is_tail = wb_ts_language_symbol_metadata(language, ts_subtree_symbol(children[end - 1])).shared_tail;
+  bool is_tail = wb_ts_language_symbol_metadata(language, ts_subtree_symbol(children[end - 1])) & TS_SYMBOL_METADATA_SHARED_TAIL;
   return is_tail ? end - 1 : count;
 }
 
@@ -1249,7 +1241,7 @@ static size_t ts_subtree__write_to_string(
           ? frame->alias_sequence[frame->structural_child_index]
           : 0;
         bool subtree_alias_is_named = subtree_alias_symbol
-          ? wb_ts_language_symbol_metadata(language, subtree_alias_symbol).named
+          ? wb_ts_language_symbol_metadata(language, subtree_alias_symbol) & TS_SYMBOL_METADATA_NAMED
           : false;
 
         const char *child_field_name = frame->is_visible ? NULL : frame->field_name;
