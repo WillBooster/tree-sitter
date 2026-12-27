@@ -1718,7 +1718,6 @@ static bool stack__completed_role_links(const StackHead *left, const StackHead *
       ts_subtree_size(first).bytes != ts_subtree_size(second).bytes) return false;
   pair->preferred = first;
   pair->fallback = second;
-  pair->start = x.node->position.bytes;
   return true;
 }
 

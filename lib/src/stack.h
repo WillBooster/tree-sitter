@@ -36,7 +36,7 @@ typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMod
 typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
 typedef struct {
   Subtree preferred, fallback;
-  uint32_t start, opening;
+  uint32_t opening;
 } StackCapture;
 typedef uint32_t (*StackPackCapture)(void *, uint32_t, uint32_t, StackCapture);
 Subtree wb_ts_stack_reduction_leaf(const Stack *, StackVersion, Length *);

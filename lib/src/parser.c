@@ -157,11 +157,8 @@ typedef struct {
   uint32_t pending_scope;
   uint32_t closing_destination;
   uint32_t transferred_names;
-  uint32_t packed;     // Spelling to capture. Only differing roles need a decision.
-  uint32_t fallback_names;
-  uint32_t joined_fallback_names;
   uint32_t deferred_fallbacks;
-  uint32_t decisions;  // Declarator start to selected capture. This survives the closing brace until reduction.
+  uint32_t decisions;  // Spelling to selected capture. This survives the closing brace until reduction.
   uint32_t joined_names;
   uint32_t joined_invalidated;
   uint32_t file_names;
@@ -175,7 +172,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 96, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 84, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -184,8 +181,8 @@ typedef struct {
 typedef struct {
   StackCapture trees;
   uint32_t previous;
+  uint32_t inherited;
   uint32_t fallbacks;
-  uint32_t spelling;
 } NameCapture;
 
 typedef struct {
@@ -3919,7 +3916,6 @@ static void ts_parser__clear_name_subtrees(TSParser *self) {
   if (!workspace) return;
   for (uint32_t i = 0; i < workspace->alternatives.size; i++) {
     StackCapture trees = array_get(&workspace->alternatives, i)->trees;
-    wb_ts_subtree_release(&self->tree_pool, trees.preferred);
     wb_ts_subtree_release(&self->tree_pool, trees.fallback);
   }
   array_clear(&workspace->alternatives);
