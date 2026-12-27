@@ -222,6 +222,7 @@ static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static bool name_adds_later_parameter(NameMapPool *, const NameScope *, const NameScope *, uint32_t);
 static bool name_parameters_both_unresolved(const TSNameRoleStore *, NameParameter, NameParameter);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
+static StackParameterChoice name_prefer_unshadowed(TSParser *, const NameScope *, const NameScope *, uint32_t);
 
 enum { NameWrapperFresh = 1 };
 
@@ -246,6 +247,8 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
     outer, name_scope_enclosing_names(self, y->parent));
   if (preference->parameters == StackParametersIncomparable) {
     preference->parameters = name_parameter_choice(self, x, y);
+  } else if (preference->parameters == StackParametersNone && x->parent == y->parent && outer) {
+    preference->parameters = name_prefer_unshadowed(self, x, y, outer);
   }
   return preference->parameters != StackParametersNone;
 }
@@ -279,6 +282,22 @@ static StackParameterChoice name_parameter_choice(TSParser *self, const NameScop
   TSRoleTuple l = ts_rank_tuple(store, a.rank), r = ts_rank_tuple(store, b.rank);
   if ((l.cost || l.score < 0) && (r.cost || r.score < 0)) return StackParametersIncomparable;
   return ts_rank_better(store, a.rank, b.rank) ? StackParametersLeft : StackParametersRight;
+}
+
+static StackParameterChoice name_prefer_unshadowed(TSParser *self, const NameScope *x, const NameScope *y, uint32_t outer) {
+  NameParameter a = x->parameter, b = y->parameter;
+  if (!a.key || !b.key || a.key == b.key || a.end_byte != b.end_byte) return StackParametersNone;
+  NameMapPool *maps = &self->name_roles->maps;
+  bool left_shadows = name_map_get(maps, outer, a.key) != 0;
+  if (left_shadows == (name_map_get(maps, outer, b.key) != 0)) return StackParametersNone;
+  const TSNameRoleStore *store = self->tree_pool.role_store;
+  TSRoleTuple shadow = ts_rank_tuple(store, left_shadows ? a.rank : b.rank);
+  TSRoleTuple fresh = ts_rank_tuple(store, left_shadows ? b.rank : a.rank);
+  if (shadow.score >= 0 || fresh.score < 0 || fresh.cost) return StackParametersNone;
+  uint32_t common = name_map_merge(maps, x->locals, y->locals, NameMapAgreement);
+  if (name_map_added_key(maps, x->locals, common) != a.key ||
+      name_map_added_key(maps, y->locals, common) != b.key) return StackParametersNone;
+  return left_shadows ? StackParametersRight : StackParametersLeft;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
