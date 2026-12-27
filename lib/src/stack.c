@@ -1839,6 +1839,7 @@ typedef struct {
   int preferred;
 } StackMerge;
 
+static int stack__rank_parameter_paths(const Stack *, const StackNode *, const StackNode *);
 static bool stack__compatible_parameter_paths(const StackNode *, const StackNode *);
 
 static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge, StackRoleJoinMode mode) {
@@ -1850,8 +1851,7 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
   StackRolePreference preference = {0};
   if (mode == StackRoleJoinAgreement) {
-    preference.ranked = ts_rank_better(self->subtree_pool->role_store,
-      head2->node->dynamic_precedence, head1->node->dynamic_precedence) ? 1 : -1;
+    preference.ranked = stack__rank_parameter_paths(self, head1->node, head2->node);
   }
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery, &preference)) return false;
@@ -1862,6 +1862,14 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   }
   merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
   return true;
+}
+
+static int stack__rank_parameter_paths(const Stack *stack, const StackNode *a, const StackNode *b) {
+  if (a->dynamic_precedence == b->dynamic_precedence) return -1;
+  // A merged predecessor carries its best rank, which may belong to a different reading of the parameter.
+  if (a->link_count != 1 || b->link_count != 1 ||
+      a->inline_link.node->link_count > 1 || b->inline_link.node->link_count > 1) return 0;
+  return ts_rank_better(stack->subtree_pool->role_store, b->dynamic_precedence, a->dynamic_precedence) ? 1 : -1;
 }
 
 static bool stack__compatible_parameter_paths(const StackNode *a, const StackNode *b) {
