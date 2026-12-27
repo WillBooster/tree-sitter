@@ -602,11 +602,14 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
-static void name_record_dispute(NameRolesWorkspace *, uint32_t, uint32_t);
+enum { NameLeadingUse = 1 };
+
+static void name_record_dispute(NameRolesWorkspace *, uint32_t, uint32_t, uint32_t);
+static void name_resolve_reference(NameRolesWorkspace *, uint32_t, uint32_t, uint32_t);
 static void name_record_wrapper(TSParser *, const NameScope *, uint32_t, uint32_t, uint32_t);
 static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, bool);
 
-static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapped, uint32_t wrapper_end) {
+static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapped, uint32_t end) {
   if (!key) return;
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
@@ -627,9 +630,12 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, u
   scope->names = name_map_put(maps, before, key, binding->role);
   if (!scope->collect_locals) return;
   if (wrapped) {
-    name_record_wrapper(self, scope, before, key, wrapper_end);
-    name_record_dispute(workspace, scope->opening_byte, wrapped);
+    name_record_wrapper(self, scope, before, key, end);
+    if (!name_map_get(maps, scope->locals, wrapped)) {
+      name_record_dispute(workspace, scope->opening_byte, wrapped, end);
+    }
   }
+  if (workspace->disputed_names) name_resolve_reference(workspace, scope->opening_byte, key, end);
   uint16_t shadowed = name_check_parameter_reuse(self, scope, key, false);
   binding->repeated_parameter |= shadowed && shadowed != binding->role;
   scope->locals = before == scope->locals ? scope->names : name_map_put(maps, scope->locals, key, binding->role);
@@ -658,16 +664,27 @@ static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scop
   uint32_t names = name_scope_enclosing_names(self, scope->parent);
   uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
   if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE && !name_map_get(maps, scope->invalidated, key)) return role;
-  if (leading_use) name_record_dispute(workspace, scope->opening_byte, key);
+  if (leading_use) name_record_dispute(workspace, scope->opening_byte, key, NameLeadingUse);
   return 0;
 }
 
-static void name_record_dispute(NameRolesWorkspace *workspace, uint32_t opening, uint32_t key) {
+static void name_record_dispute(NameRolesWorkspace *workspace, uint32_t opening, uint32_t key, uint32_t end) {
   if (workspace->list_pass == NameListsResolving) return;
   NameMapPool *maps = &workspace->maps;
   uint32_t keys = name_map_get(maps, workspace->disputed_names, opening);
-  keys = name_map_put(maps, keys, key, 1);
+  if (name_map_get(maps, keys, key) == NameLeadingUse) return;
+  keys = name_map_put(maps, keys, key, end);
   workspace->disputed_names = name_map_put(maps, workspace->disputed_names, opening, keys);
+}
+
+static void name_resolve_reference(NameRolesWorkspace *workspace, uint32_t opening, uint32_t key, uint32_t end) {
+  NameMapPool *maps = &workspace->maps;
+  uint32_t keys = name_map_get(maps, workspace->disputed_names, opening);
+  uint32_t reference = name_map_get(maps, keys, key);
+  if (!reference || reference == NameLeadingUse || reference == end) return;
+  keys = name_map_remove(maps, keys, key);
+  workspace->disputed_names = keys ? name_map_put(maps, workspace->disputed_names, opening, keys)
+                                   : name_map_remove(maps, workspace->disputed_names, opening);
 }
 
 #include "./name_spine.h"
@@ -745,7 +762,7 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
     name_role_bind_file(self, key, binding, op[2]);
   } else {
     binding->next = op[2];
-    name_role_bind(self, key, binding, wrapped, wrapped ? wb_ts_node_end_byte(node) : 0);
+    name_role_bind(self, key, binding, wrapped, wb_ts_node_end_byte(node));
   }
 }
 
