@@ -145,6 +145,14 @@ typedef struct {
 } NameSubtreeValue;
 
 typedef struct {
+  uint32_t key;
+  uint32_t end_byte;
+  TSRoleRank rank;
+  uint32_t provisional;
+} NameParameter;
+
+typedef struct {
+  NameParameter parameter;
   uint32_t parent;
   uint32_t opening_byte;
   uint32_t names;
@@ -172,7 +180,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 84, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 100, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
