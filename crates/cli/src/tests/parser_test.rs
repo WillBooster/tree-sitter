@@ -2061,6 +2061,8 @@ fn test_nested_parameter_bindings() {
         (["T", "T", "U", "V", "T", "U"], 2, "j", "j"),
         (["T", "U", "V", "T", "T", "U"], 0, "!", "j"),
         (["T", "U", "V", "T", "T", "U"], 0, "j", "!"),
+        (["T", "T", "U", "V", "T", "V"], 0, "j", "!"),
+        (["T", "T", "U", "V", "U", "V"], 2, "j", "!"),
     ]) {
         let open = "{".repeat(blocks);
         let close = "}".repeat(blocks);
@@ -2081,7 +2083,7 @@ fn test_nested_parameter_bindings() {
             let named = match i {
                 4 => first == "j",
                 5 => second == "j",
-                _ => name == "V",
+                _ => name == "V" && (f != "V" || second == "j"),
             };
             let expected = if named { "named" } else { "abstract" };
             assert_eq!(parameter.kind(), expected, "{source} at {i}");

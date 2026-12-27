@@ -1948,8 +1948,7 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, Sta
   }
   stack__collect_budget_candidates(self, version, choices);
   uint32_t best = stack__seed_budget_environments(self, budget.ranked);
-  // Across the two allowances keep the same total cap, spending overflow slots on distinct bindings.
-  uint64_t limit = budget.ranked + 2ull * budget.overflow;
+  uint64_t limit = 4ull * budget.ranked;
   for (uint64_t n = 0; n < limit && best != UINT32_MAX; n++) {
     BudgetCandidate winner = *array_get(&self->budget_candidates, best);
     if (choices) *array_get(choices, winner.version) = BudgetKeep;
