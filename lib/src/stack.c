@@ -1839,6 +1839,7 @@ typedef struct {
   int preferred;
 } StackMerge;
 
+static bool stack__both_parameter_paths_penalized(const Stack *, const StackNode *, const StackNode *);
 static int stack__preferred_parameters(const Stack *, const StackNode *, const StackNode *, StackParameterChoice);
 
 static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge, StackRoleJoinMode mode) {
@@ -1851,6 +1852,7 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   StackRolePreference preference = {0};
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery, &preference)) return false;
+  if (preference.parameters && stack__both_parameter_paths_penalized(self, head1->node, head2->node)) return false;
   if (merge->preferred || mode != StackRoleJoinAgreement || !clean) return true;
   if (preference.parameters) {
     merge->preferred = stack__preferred_parameters(self, head1->node, head2->node, preference.parameters);
@@ -1858,6 +1860,13 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   }
   merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
   return true;
+}
+
+static bool stack__both_parameter_paths_penalized(const Stack *stack, const StackNode *a, const StackNode *b) {
+  const TSNameRoleStore *store = stack->subtree_pool->role_store;
+  TSRoleTuple l = ts_rank_tuple(store, a->dynamic_precedence), r = ts_rank_tuple(store, b->dynamic_precedence);
+  // A capture fallback inherits its penalty from an earlier choice, including outside a callback.
+  return l.score < 0 && r.score < 0 && !l.capture_fallbacks && !r.capture_fallbacks;
 }
 
 static bool stack__has_unpenalized_link(const TSNameRoleStore *, const StackNode *);

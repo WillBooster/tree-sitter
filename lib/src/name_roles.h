@@ -190,7 +190,9 @@ static StackParameterChoice name_scope_parameter_preference(NameMapPool *maps, u
   uint32_t b = name_map_merge(maps, right, protected_right, NameMapRestrict);
   if (!name_map_equal(maps, a, b) || (left_subset && right_subset)) return StackParametersNone;
   if (left_subset) return StackParametersRight;
-  return right_subset ? StackParametersLeft : StackParametersIncomparable;
+  if (right_subset) return StackParametersLeft;
+  if (!name_map_added_key(maps, left, common) || !name_map_added_key(maps, right, common)) return StackParametersNone;
+  return StackParametersIncomparable;
 }
 
 static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_t left, uint32_t right) {
