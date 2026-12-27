@@ -213,6 +213,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, St
     bool different_handoff = require_same_scopes && (
       !name_map_equal(&workspace->maps, x->decisions, y->decisions) ||
       x->closing_destination != y->closing_destination || x->pending_scope != y->pending_scope ||
+      ((x->closing_destination >> 16) && !name_map_equal(&workspace->maps, x->locals, y->locals)) ||
       !name_map_equal(&workspace->maps, x->transferred_names, y->transferred_names) ||
       (x->pending_scope && !name_map_equal(&workspace->maps, x->pending, y->pending))
     );
