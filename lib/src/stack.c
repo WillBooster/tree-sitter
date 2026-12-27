@@ -1856,6 +1856,9 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery, &prefer_local_path)) return false;
   if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
+    const StackNode *a = head1->node, *b = head2->node;
+    if (prefer_local_path && (a->link_count != 1 || b->link_count != 1 ||
+        !stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node))) return false;
     merge->preferred = stack__preferred_budget_path(self, head1, head2, prefer_local_path);
   }
   return true;
