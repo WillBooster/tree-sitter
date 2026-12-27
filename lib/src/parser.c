@@ -20,10 +20,9 @@
 #include "./unicode.h"
 #include "./wasm_store.h"
 
-#define LOG(...)                                                                            \
-  if (self->lexer.logger.log || self->dot_graph_file) {                                     \
-    wb_ts_format(self->lexer.debug_buffer, TREE_SITTER_SERIALIZATION_BUFFER_SIZE, __VA_ARGS__); \
-    ts_parser__log(self);                                                                   \
+#define LOG(...)                                          \
+  if (self->lexer.logger.log || self->dot_graph_file) {    \
+    ts_parser__log_message(self, __VA_ARGS__);             \
   }
 
 #define LOG_LOOKAHEAD(symbol_name, size)                  \
@@ -315,6 +314,16 @@ static const char *ts_string_input_read(
 }
 
 // Parser - Private
+
+static void ts_parser__log(TSParser *);
+
+static TS_FORMAT_ATTRIBUTE(2) void ts_parser__log_message(TSParser *self, const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  wb_ts_format_args(self->lexer.debug_buffer, sizeof(self->lexer.debug_buffer), format, args);
+  va_end(args);
+  ts_parser__log(self);
+}
 
 static void ts_parser__log(TSParser *self) {
   if (self->lexer.logger.log) {
