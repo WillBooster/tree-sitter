@@ -147,6 +147,7 @@ typedef struct TreeArenaSlab {
 } TreeArenaSlab;
 
 #define TREE_ARENA_BIN_COUNT 9
+#define MAX_SPARE_CHILD_ARRAYS 2
 
 typedef struct {
   TreeArenaSlab *head;
@@ -177,6 +178,8 @@ typedef struct {
   TSNameRoleStore *role_store;
   bool has_promoted_identifiers;
   TreeArena arena;
+  Subtree *spare_children[MAX_SPARE_CHILD_ARRAYS];
+  unsigned spare_count;
   MutableSubtreeArray tree_stack;
   CompareState compare_state;
   // An estimate of the work since the parse started: the child links of created nodes, the iterators at each step of a
@@ -196,7 +199,8 @@ static inline bool ts_subtree_pool_exceeds_work_budget(const SubtreePool *self) 
   return self->work > self->work_budget;
 }
 
-void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest);
+SubtreeArray wb_ts_subtree_array_new(SubtreePool *, uint32_t capacity);
+SubtreeArray wb_ts_subtree_array_copy(SubtreePool *, SubtreeArray);
 void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self);
 void wb_ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self);
 void wb_ts_subtree_array_remove_trailing_extras(SubtreeArray *self, SubtreeArray *destination);

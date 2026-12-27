@@ -22,6 +22,7 @@
 // many blocks of at most 4 KiB let the allocator return the memory. A request just above a size
 // class (e.g., 4096 + 32 bytes) would also be rounded up to the next class.
 #define TREE_ARENA_SLAB_BYTES 4096u
+#define SPARE_CHILD_CAPACITY 2
 #define TREE_ARENA_SLAB_WORDS ((TREE_ARENA_SLAB_BYTES - sizeof(TreeArenaSlab)) / sizeof(uint64_t))
 #define SUBTREE_HEADER_WORDS (sizeof(SubtreeHeapData) / sizeof(uint64_t))
 
@@ -29,17 +30,27 @@ _Static_assert(sizeof(Subtree) == 8, "an inline subtree must fit in 8 bytes");
 _Static_assert(sizeof(SubtreeHeapData) == 48, "a heap subtree must fit in 48 bytes");
 _Static_assert(sizeof(LengthSlot) == 3 * sizeof(uint64_t), "full lengths occupy three arena words");
 
-void wb_ts_subtree_array_copy(SubtreeArray self, SubtreeArray *dest) {
-  dest->size = self.size;
-  dest->capacity = self.capacity;
-  dest->contents = self.contents;
-  if (self.capacity > 0) {
-    dest->contents = ts_calloc(self.capacity, sizeof(Subtree));
-    memcpy(dest->contents, self.contents, self.size * sizeof(Subtree));
+SubtreeArray wb_ts_subtree_array_copy(SubtreePool *pool, SubtreeArray self) {
+  SubtreeArray copy = wb_ts_subtree_array_new(pool, self.capacity);
+  copy.size = self.size;
+  if (self.size) {
+    memcpy(copy.contents, self.contents, self.size * sizeof(Subtree));
     for (uint32_t i = 0; i < self.size; i++) {
-      wb_ts_subtree_retain(*array_get(dest, i));
+      wb_ts_subtree_retain(*array_get(&copy, i));
     }
   }
+  return copy;
+}
+
+SubtreeArray wb_ts_subtree_array_new(SubtreePool *pool, uint32_t capacity) {
+  if (!capacity) return (SubtreeArray)array_new();
+  if (capacity <= SPARE_CHILD_CAPACITY) {
+    capacity = SPARE_CHILD_CAPACITY;
+    if (pool->spare_count) {
+      return (SubtreeArray){pool->spare_children[--pool->spare_count], 0, capacity};
+    }
+  }
+  return (SubtreeArray){ts_malloc(capacity * sizeof(Subtree)), 0, capacity};
 }
 
 void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self) {
@@ -49,9 +60,20 @@ void wb_ts_subtree_array_clear(SubtreePool *pool, SubtreeArray *self) {
   array_clear(self);
 }
 
+static void ts_subtree_array_recycle(SubtreePool *, SubtreeArray *);
+
 void wb_ts_subtree_array_delete(SubtreePool *pool, SubtreeArray *self) {
   wb_ts_subtree_array_clear(pool, self);
-  array_delete(self);
+  ts_subtree_array_recycle(pool, self);
+}
+
+static void ts_subtree_array_recycle(SubtreePool *pool, SubtreeArray *self) {
+  if (self->capacity == SPARE_CHILD_CAPACITY && pool->spare_count < MAX_SPARE_CHILD_ARRAYS) {
+    pool->spare_children[pool->spare_count++] = self->contents;
+    array_init(self);
+  } else {
+    array_delete(self);
+  }
 }
 
 void wb_ts_subtree_array_remove_trailing_extras(
@@ -114,6 +136,7 @@ void wb_ts_subtree_pool_clear(SubtreePool *self) {
 }
 
 void wb_ts_subtree_pool_delete(SubtreePool *self) {
+  while (self->spare_count) ts_free(self->spare_children[--self->spare_count]);
   wb_ts_tree_arena_slab_free_all(self->arena.head);
   self->arena = (TreeArena) {0};
   if (self->tree_stack.contents) array_delete(&self->tree_stack);
@@ -798,7 +821,7 @@ MutableSubtree wb_ts_subtree_new_node(
     Subtree *dest = (Subtree *)data - child_count;
     memcpy(dest, children->contents, (size_t)child_count * sizeof(Subtree));
   }
-  array_delete(children);
+  ts_subtree_array_recycle(pool, children);
   MutableSubtree result = wb_ts_subtree_finish_node(pool, data, symbol, child_count, production_id, language);
   if (pool->has_promoted_identifiers && (symbol == ts_builtin_sym_error || symbol == ts_builtin_sym_error_repeat)) {
     wb_ts_subtree_compact_identifiers(pool, result);
