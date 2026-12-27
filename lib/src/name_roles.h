@@ -201,15 +201,22 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
     !name_map_equal(&self->name_roles->maps, name_scope_borrow(self, left)->locals, name_scope_borrow(self, right)->locals);
 }
 
+static uint32_t name_scope_enclosing_names(TSParser *, uint32_t);
+
 static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x, const NameScope *y, int *preferred) {
   NameMapPool *maps = &self->name_roles->maps;
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return true;
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return false;
-  const NameScope *a = name_scope_borrow(self, x->parent), *b = name_scope_borrow(self, y->parent);
-  if (a->collect_locals || b->collect_locals) return false;
-  *preferred = name_scope_parameter_preference(maps, x->locals, y->locals, a->names, b->names);
+  *preferred = name_scope_parameter_preference(maps, x->locals, y->locals,
+    name_scope_enclosing_names(self, x->parent), name_scope_enclosing_names(self, y->parent));
   return *preferred != 0;
+}
+
+static uint32_t name_scope_enclosing_names(TSParser *self, uint32_t parent) {
+  const NameScope *scope = name_scope_borrow(self, parent);
+  while (scope->collect_locals) scope = name_scope_borrow(self, scope->parent);
+  return scope->names;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
