@@ -764,11 +764,28 @@ static uint32_t name_scope_capture_key(NameMapPool *maps, NameScope x, NameScope
   return memcmp(&x, &y, sizeof(x)) ? 0 : key;
 }
 
-static void name_scope_expand(TSParser *self, StackVersion version, Subtree token, Length start) {
+static void name_scope_expand(TSParser *, StackVersion, uint32_t);
+
+static void name_scope_expand_shift(TSParser *self, StackVersion version, uint32_t action, Subtree token) {
+  if (!(action & (TS_PARSE_ACTION_GUARDED_SHIFT | TS_PARSE_ACTION_ROLE_SNAPSHOT)) ||
+      (action & TS_PARSE_ACTION_FILE_ROLE_ONLY) || !token.ptr || ts_subtree_child_count(token)) return;
+  Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(token));
+  name_scope_expand(self, version, name_role_key(self, start, ts_subtree_size(token).bytes, false));
+}
+
+static void name_scope_expand_reduction(TSParser *self, StackVersion version, ReduceAction action) {
+  if (name_role_use_flags(self->language, action.symbol) & NameRoleUseFile) return;
+  Length start = {0};
+  Subtree token = wb_ts_stack_reduction_leaf(self->stack, version, &start);
+  if (!token.ptr) return;
+  TSSymbol alias = ts_language_alias_at(self->language, action.production_id, 0);
+  name_scope_expand(self, version, name_role_leaf_spelling(self, token, alias, start, false));
+}
+
+static void name_scope_expand(TSParser *self, StackVersion version, uint32_t key) {
+  if (!key) return;
   NameRolesWorkspace *workspace = self->name_roles;
   NameScope scope = name_scope_load(self, *wb_ts_stack_name_roles(self->stack, version));
-  if (!scope.names || !token.ptr || ts_subtree_child_count(token)) return;
-  uint32_t key = name_role_key(self, start, ts_subtree_size(token).bytes, false);
   NameMapPool *maps = &workspace->maps;
   uint32_t id = name_map_lookup(maps, scope.names, key).child[1];
   if (!id) return;

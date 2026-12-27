@@ -2122,6 +2122,13 @@ fn test_parameter_choices_across_scope_exits() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
+    let with_reference = |kind| {
+        format!(
+            "type T, U, V; fn(int T) {{ {kind} T; fn(int T) {{ {kind} T; fn(int T) {{ {kind} T;
+             fn(int T) {{ {kind} T; fn(int V) {{ {kind} V; fn(int T) {{ fn(int U) {{ T(j); U(!); }}
+             T(j); }} T(!); }} }} }} }} }}"
+        )
+    };
     for (source, parameter_kind, statement_kind) in [
         (
             "type T; fn(int T) { maybe value T; otherwise T(!); end T(j); }",
@@ -2165,13 +2172,8 @@ fn test_parameter_choices_across_scope_exits() {
             "abstract",
             "declaration",
         ),
-        (
-            "type T, U, V; fn(int T) { apply T; fn(int T) { apply T; fn(int T) { apply T;
-             fn(int T) { apply T; fn(int V) { apply V; fn(int T) { fn(int U) { T(j); U(!); }
-             T(j); } T(!); } } } } }",
-            "named",
-            "call",
-        ),
+        (with_reference("apply").as_str(), "named", "call"),
+        (with_reference("quote").as_str(), "named", "call"),
     ] {
         let tree = parser.parse(source).unwrap();
         let root = tree.root_node();

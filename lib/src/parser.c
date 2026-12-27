@@ -3363,11 +3363,8 @@ static bool ts_parser__advance(
             wb_ts_subtree_release(&self->tree_pool, lookahead.subtree);
             return false;
           }
-          if (rank_names && self->name_roles->alternatives.size &&
-              (packed & (TS_PARSE_ACTION_GUARDED_SHIFT | TS_PARSE_ACTION_ROLE_SNAPSHOT)) &&
-              !(packed & TS_PARSE_ACTION_FILE_ROLE_ONLY)) {
-            Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(lookahead.subtree));
-            name_scope_expand(self, version, lookahead.subtree, start);
+          if (rank_names && self->name_roles->alternatives.size) {
+            name_scope_expand_shift(self, version, packed, lookahead.subtree);
           }
           // A speculative repair may disappear at the next token. Keep its guard at reduction
           // so successive errors cannot accumulate early repairs for the same unfinished path.
@@ -3390,11 +3387,8 @@ static bool ts_parser__advance(
           NameRoleConflict conflict = {&table_entry, action.child_count};
           const NameRoleConflict *ranking =
             rank_names && !action.is_extra && name_role_reduction(self->language, table_entry, action) ? &conflict : NULL;
-          if (ranking && action.child_count == 1 && self->name_roles->alternatives.size &&
-              !(name_role_use_flags(self->language, action.symbol) & NameRoleUseFile)) {
-            Length start = {0};
-            Subtree token = wb_ts_stack_reduction_leaf(self->stack, version, &start);
-            name_scope_expand(self, version, token, start);
+          if (ranking && action.child_count == 1 && self->name_roles->alternatives.size) {
+            name_scope_expand_reduction(self, version, action);
           }
           bool guarded = ts_parser__guarded_use(self, action);
           if (!guarded && context == ReductionSingleAction && ts_parser__reduce_in_place(self, version, action, ranking)) {
