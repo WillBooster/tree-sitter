@@ -2046,6 +2046,19 @@ fn test_nested_parameter_bindings() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
+    let nested = "type T, U, V, X, Y, Z;
+        fn(int Z) { fn(int Y) { fn(int V) { fn(int X) { fn(int U) { fn(int T) {
+            fn(int V) { fn(int Z) { V(j); Z(j); } V(j); }
+            T(!); T(j); U(!); U(j);
+        } } } } } }";
+    let tree = parser.parse(nested).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error());
+    let last = nested.find("U(j);").unwrap();
+    let statement = root
+        .descendant_for_byte_range(last, last + "U(j);".len())
+        .unwrap();
+    assert_eq!(statement.kind(), "declaration");
     let names = ["T", "U", "V"];
     let cases = (0..names.len().pow(4)).map(|mut index| {
         let [a, b, c, d] = [(); 4].map(|()| {

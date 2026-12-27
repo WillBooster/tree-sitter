@@ -64,8 +64,8 @@ _Static_assert(
 );
 static const unsigned MAX_VERSION_COUNT = (TREE_SITTER_MAX_VERSION_COUNT) | 0;
 static const StackRoleBudget ROLE_BUDGET = {
-  .ranked = TREE_SITTER_MAX_VERSION_COUNT,
-  .overflow = MAX_VERSION_COUNT_OVERFLOW,
+  .ranked = (TREE_SITTER_MAX_VERSION_COUNT) + MAX_VERSION_COUNT_OVERFLOW,
+  .distinct = 4ull * (TREE_SITTER_MAX_VERSION_COUNT),
 };
 static const unsigned MAX_SUMMARY_DEPTH = 16;
 // Bounds how many reductions error recovery performs in a row on one stack version without reaching a shift, in case a

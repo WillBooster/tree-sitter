@@ -207,7 +207,7 @@ bool wb_ts_stack_merge_into_earlier_version(Stack *self, StackVersion version, S
 typedef Array(uint8_t) StackBudgetChoices;
 typedef struct {
   unsigned ranked;
-  unsigned overflow;
+  uint64_t distinct;
 } StackRoleBudget;
 bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion, StackRoleBudget, bool compare_recoveries, StackBudgetChoices *);
 StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current);

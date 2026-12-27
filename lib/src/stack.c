@@ -1948,8 +1948,7 @@ static bool stack__new_budget_environment(Stack *self, StackVersion version, Sta
   }
   stack__collect_budget_candidates(self, version, choices);
   uint32_t best = stack__seed_budget_environments(self, budget.ranked);
-  uint64_t limit = 4ull * budget.ranked;
-  for (uint64_t n = 0; n < limit && best != UINT32_MAX; n++) {
+  for (uint64_t n = 0; n < budget.distinct && best != UINT32_MAX; n++) {
     BudgetCandidate winner = *array_get(&self->budget_candidates, best);
     if (choices) *array_get(choices, winner.version) = BudgetKeep;
     else if (winner.version == version) return true;
@@ -1991,9 +1990,8 @@ bool wb_ts_stack_is_first_viable_version_in_state(
     if (other->node->error_cost < head->node->error_cost ||
         (i < version && other->node->error_cost == head->node->error_cost)) return false;
   }
-  if (!retain_role_histories) return earlier_in_lexical_context < budget.ranked + budget.overflow;
   return earlier_in_lexical_context < budget.ranked ||
-    stack__new_budget_environment(self, version, budget, choices);
+    (retain_role_histories && stack__new_budget_environment(self, version, budget, choices));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- a reduction can retire only one compatible existing head while its own slice indices remain live
