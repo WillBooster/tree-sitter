@@ -2259,6 +2259,22 @@ fn test_parameter_choices_across_scope_exits() {
 }
 
 #[test]
+fn test_scoped_name_roles_distinguish_colliding_identifiers() {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&get_test_fixture_language("scoped_name_roles"))
+        .unwrap();
+    // These names share the scanner table's 32-bit hash on little-endian targets.
+    let tree = parser
+        .parse("type A110183; value A110963; A110183(i); A110963(i);")
+        .unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error(), "{}", root.to_sexp());
+    assert_eq!(root.named_child(2).unwrap().kind(), "declaration");
+    assert_eq!(root.named_child(3).unwrap().kind(), "call");
+}
+
+#[test]
 fn test_scoped_name_roles_across_input_encodings() {
     let excluded = "value ΩOMEGA;";
     let source = format!(

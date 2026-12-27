@@ -97,7 +97,7 @@ Add `--profile <output.json>` before `native` or `wasm` to record frequencies fr
 
 The bundled compiler profile (`lib/binding_rust/native-pgo.proftext`) is separate from grammar-generation profiles. The
 native build and the release build of `@willbooster/web-tree-sitter` both use it.
-The current profile was trained with 1,035 inputs across 33 WillBooster grammar variants. The training parses each
+The current profile was trained with 1,116 inputs across 31 WillBooster grammar variants. The training parses each
 input as UTF-8 and UTF-16LE, valid and damaged, and walks its trees. Use a representative mix
 of production code and keep a separate evaluation set when refreshing the profile. Clang ignores the profile of every
 function whose control flow has changed since the training, so refresh the profile after runtime changes.

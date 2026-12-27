@@ -4,8 +4,8 @@ lib.c:_array__assign
 # Num Counters:
 2
 # Counter Values:
-10196
-10196
+6862
+6862
 
 lib.c:_array__delete
 # Func Hash:
@@ -13,8 +13,8 @@ lib.c:_array__delete
 # Num Counters:
 2
 # Counter Values:
-551167
-130520
+368974
+92877
 
 lib.c:_array__erase
 # Func Hash:
@@ -22,7 +22,7 @@ lib.c:_array__erase
 # Num Counters:
 1
 # Counter Values:
-4867442
+3112304
 
 lib.c:_array__grow
 # Func Hash:
@@ -30,10 +30,10 @@ lib.c:_array__grow
 # Num Counters:
 4
 # Counter Values:
-24271097
-24104643
-70395
-2026
+16409685
+16290910
+56890
+1564
 
 lib.c:_array__reserve
 # Func Hash:
@@ -41,9 +41,9 @@ lib.c:_array__reserve
 # Num Counters:
 3
 # Counter Values:
-428633
-183195
-96103
+296698
+132736
+61930
 
 lib.c:_array__splice
 # Func Hash:
@@ -51,10 +51,10 @@ lib.c:_array__splice
 # Num Counters:
 4
 # Counter Values:
-299498
-24612
-299034
-299034
+243946
+20604
+243424
+243424
 
 lib.c:_array__swap
 # Func Hash:
@@ -62,7 +62,7 @@ lib.c:_array__swap
 # Num Counters:
 1
 # Counter Values:
-23568
+24188
 
 lib.c:atomic_refcount_dec_is_last
 # Func Hash:
@@ -70,8 +70,8 @@ lib.c:atomic_refcount_dec_is_last
 # Num Counters:
 2
 # Counter Values:
-4140
-4140
+4464
+4464
 
 lib.c:atomic_refcount_inc
 # Func Hash:
@@ -87,7 +87,7 @@ lib.c:length_add
 # Num Counters:
 1
 # Counter Values:
-91777592
+61232218
 
 lib.c:length_backtrack
 # Func Hash:
@@ -106,9 +106,9 @@ lib.c:length_is_undefined
 # Num Counters:
 3
 # Counter Values:
-17117858
-6168115
-6163803
+11006253
+3985849
+3981353
 
 lib.c:length_sub
 # Func Hash:
@@ -116,8 +116,8 @@ lib.c:length_sub
 # Num Counters:
 2
 # Counter Values:
-10695942
-10695942
+6752592
+6752592
 
 lib.c:length_zero
 # Func Hash:
@@ -125,7 +125,7 @@ lib.c:length_zero
 # Num Counters:
 1
 # Counter Values:
-3518756
+2409932
 
 lib.c:name_inner_scope
 # Func Hash:
@@ -133,10 +133,10 @@ lib.c:name_inner_scope
 # Num Counters:
 6
 # Counter Values:
-10234
-21008
-640
-3441
+6952
+14202
+442
+1712
 0
 0
 
@@ -146,22 +146,41 @@ lib.c:name_map_added_key
 # Num Counters:
 16
 # Counter Values:
-988
-2328
-2420
-2328
-804
-722
-722
-722
-0
-710
-814
-814
-74
-6
-228
-6
+3188
+5866
+5866
+5866
+1596
+1290
+1290
+1290
+278
+2054
+1938
+1938
+952
+312
+1022
+312
+
+lib.c:name_map_bind
+# Func Hash:
+7143431647036731342
+# Num Counters:
+12
+# Counter Values:
+47014
+5876
+1876
+11002
+1876
+1854
+1854
+1854
+14630
+30136
+24632
+6710
 
 lib.c:name_map_contains
 # Func Hash:
@@ -169,7 +188,7 @@ lib.c:name_map_contains
 # Num Counters:
 1
 # Counter Values:
-622989
+342423
 
 lib.c:name_map_disjoint
 # Func Hash:
@@ -177,28 +196,30 @@ lib.c:name_map_disjoint
 # Num Counters:
 3
 # Counter Values:
-46650
-32116
-11038
+18024
+13802
+2158
 
 lib.c:name_map_equal
 # Func Hash:
-8170360207111538208
+13739733771334444323
 # Num Counters:
-12
+14
 # Counter Values:
-717378
-565322
-4906
-151086
-147150
-14296
-136798
-132854
-2704
-115418
-11428
-6560
+5249562
+4416312
+40760
+826372
+792490
+152064
+652658
+640426
+7934
+7934
+7934
+610510
+13334
+6530
 
 lib.c:name_map_fork
 # Func Hash:
@@ -206,24 +227,37 @@ lib.c:name_map_fork
 # Num Counters:
 4
 # Counter Values:
-35134
-114
-35098
-35020
+17088
+18
+17078
+17070
 
 lib.c:name_map_get
 # Func Hash:
-17369879658594495267
+24
 # Num Counters:
-7
+1
 # Counter Values:
-319852
-655860
-656796
-655860
-131119
-83382
-52031
+250244
+
+lib.c:name_map_join_binding
+# Func Hash:
+2544327055800125664
+# Num Counters:
+12
+# Counter Values:
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
 
 lib.c:name_map_leaf
 # Func Hash:
@@ -231,7 +265,21 @@ lib.c:name_map_leaf
 # Num Counters:
 1
 # Counter Values:
-36374
+2
+
+lib.c:name_map_lookup
+# Func Hash:
+4250506855599006664
+# Num Counters:
+7
+# Counter Values:
+331788
+394114
+394346
+394114
+86049
+65364
+28249
 
 lib.c:name_map_memo_reserve
 # Func Hash:
@@ -239,13 +287,13 @@ lib.c:name_map_memo_reserve
 # Num Counters:
 7
 # Counter Values:
-214836
-214516
-164
+678072
+677826
+106
 0
 0
-107008
-53504
+74240
+37120
 
 lib.c:name_map_memo_slot
 # Func Hash:
@@ -253,14 +301,14 @@ lib.c:name_map_memo_slot
 # Num Counters:
 8
 # Counter Values:
-268340
-423342
-268340
-274322
-120506
-119320
-120984
-120506
+715192
+1169510
+715192
+1068282
+614422
+613964
+614520
+614422
 
 lib.c:name_map_merge
 # Func Hash:
@@ -268,18 +316,18 @@ lib.c:name_map_merge
 # Num Counters:
 12
 # Counter Values:
-396190
-233522
-4
-116014
-159162
-46650
-4556
-84
-5166
-6988
-5166
-3902
+237000
+146600
+0
+72376
+84446
+18024
+1190
+20
+3308
+4266
+3308
+3454
 
 lib.c:name_map_merge_branches
 # Func Hash:
@@ -287,14 +335,14 @@ lib.c:name_map_merge_branches
 # Num Counters:
 8
 # Counter Values:
-33026
-12732
-14436
-17044
-14436
-1950
-3182
-1950
+10072
+3348
+4666
+5734
+4666
+770
+1344
+770
 
 lib.c:name_map_merge_contained
 # Func Hash:
@@ -302,38 +350,42 @@ lib.c:name_map_merge_contained
 # Num Counters:
 9
 # Counter Values:
-12732
-9728
-9728
-9728
-1958
-650
-1034
-650
-190
+3348
+1574
+1574
+1574
+1186
+462
+564
+462
+46
 
 lib.c:name_map_merge_leaf
 # Func Hash:
-1514923598326677577
+17029278472825061558
 # Num Counters:
-16
+20
 # Counter Values:
-5166
-362
-366
-362
-4
-26
-3890
-26
+3308
+156
+164
+164
+8
+0
+3152
+3152
+8
+6
+2596
+6
+2
 0
 0
 0
 0
 0
+3144
 0
-4766
-12
 
 lib.c:name_map_node
 # Func Hash:
@@ -341,26 +393,17 @@ lib.c:name_map_node
 # Num Counters:
 3
 # Counter Values:
-603518
-3596
-1998
+1708434
+328
+36
 
 lib.c:name_map_put
 # Func Hash:
-256882115319333080
+24
 # Num Counters:
-10
+1
 # Counter Values:
-115250
-9592
-4288
-21968
-4288
-4236
-26730
-83690
-74640
-18432
+22382
 
 lib.c:name_map_remove
 # Func Hash:
@@ -368,10 +411,10 @@ lib.c:name_map_remove
 # Num Counters:
 6
 # Counter Values:
-5198
-638
-4536
-4320
+3412
+458
+2954
+2876
 0
 0
 
@@ -381,9 +424,20 @@ lib.c:name_map_requires_agreement
 # Num Counters:
 3
 # Counter Values:
-157828
-151860
-151786
+84568
+80618
+80590
+
+lib.c:name_map_role
+# Func Hash:
+6345631
+# Num Counters:
+4
+# Counter Values:
+81010
+0
+0
+0
 
 lib.c:name_map_save
 # Func Hash:
@@ -391,7 +445,7 @@ lib.c:name_map_save
 # Num Counters:
 2
 # Counter Values:
-137726
+57222
 0
 
 lib.c:name_map_split
@@ -400,8 +454,20 @@ lib.c:name_map_split
 # Num Counters:
 2
 # Counter Values:
-31202
-6550
+15800
+2882
+
+lib.c:name_map_split_decisions
+# Func Hash:
+11879050191664961294
+# Num Counters:
+5
+# Counter Values:
+0
+0
+0
+0
+0
 
 lib.c:name_map_unmatched
 # Func Hash:
@@ -409,11 +475,29 @@ lib.c:name_map_unmatched
 # Num Counters:
 5
 # Counter Values:
-135736
-110
-1288
-1288
-1288
+76878
+176
+226
+226
+226
+
+lib.c:name_map_visible
+# Func Hash:
+13432461517129053068
+# Num Counters:
+11
+# Counter Values:
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
 
 lib.c:name_retire_consumed_captures
 # Func Hash:
@@ -421,17 +505,17 @@ lib.c:name_retire_consumed_captures
 # Num Counters:
 11
 # Counter Values:
-107388
-76908
+48782
+44828
 0
-54574
-24094
-15546
-15546
-15546
-15586
-14434
-1128
+10000
+6046
+6642
+6642
+6642
+6648
+5980
+668
 
 lib.c:name_role_apply_binding
 # Func Hash:
@@ -439,26 +523,26 @@ lib.c:name_role_apply_binding
 # Num Counters:
 2
 # Counter Values:
-44088
-366
+26912
+136
 
 lib.c:name_role_bind
 # Func Hash:
-9802458112787937556
+5195123569023703228
 # Num Counters:
 11
 # Counter Values:
-43722
-11786
-3942
-5506
-1564
-1564
+26776
+8160
+2946
+3712
+766
+766
 0
-3468
-120
-8122
-328
+2264
+16
+8844
+1788
 
 lib.c:name_role_bind_file
 # Func Hash:
@@ -466,12 +550,12 @@ lib.c:name_role_bind_file
 # Num Counters:
 6
 # Counter Values:
-366
+136
 0
-366
+136
 0
 0
-352
+114
 
 lib.c:name_role_can_shadow
 # Func Hash:
@@ -479,10 +563,10 @@ lib.c:name_role_can_shadow
 # Num Counters:
 14
 # Counter Values:
-6558
-10
-38
-60
+4932
+8
+0
+26
 0
 0
 0
@@ -491,8 +575,8 @@ lib.c:name_role_can_shadow
 0
 0
 0
-6406
-6392
+4878
+4876
 
 lib.c:name_role_contradicts_reduction
 # Func Hash:
@@ -500,14 +584,14 @@ lib.c:name_role_contradicts_reduction
 # Num Counters:
 8
 # Counter Values:
-243758
+167658
 0
-243758
+167658
 0
-90668
-160166
-153090
-35858
+66418
+106282
+101240
+22606
 
 lib.c:name_role_contradicts_use
 # Func Hash:
@@ -515,17 +599,17 @@ lib.c:name_role_contradicts_use
 # Num Counters:
 11
 # Counter Values:
-153090
+101240
 0
-7200
-136022
-48456
-9868
-48456
-48456
+2344
+92786
+33894
+6110
+33894
+33894
 0
-3310
-96
+1178
+22
 
 lib.c:name_role_file_rival
 # Func Hash:
@@ -544,8 +628,8 @@ lib.c:name_role_for_use
 # Num Counters:
 2
 # Counter Values:
-203186
-26080
+135266
+6778
 
 lib.c:name_role_has_rival
 # Func Hash:
@@ -553,18 +637,18 @@ lib.c:name_role_has_rival
 # Num Counters:
 12
 # Counter Values:
-9868
-15948
-200
-0
-12438
-5218
-15736
-5218
-5218
-1908
-3310
-70
+6110
+7714
+46
+22
+6468
+1246
+7646
+1246
+1246
+68
+1178
+78
 
 lib.c:name_role_has_unbound_alternative
 # Func Hash:
@@ -572,15 +656,15 @@ lib.c:name_role_has_unbound_alternative
 # Num Counters:
 9
 # Counter Values:
-6462
-43352
-170
-28618
-170
-35284
-28618
-37060
-35284
+4910
+44896
+368
+28812
+368
+35592
+28812
+40354
+35592
 
 lib.c:name_role_identifier
 # Func Hash:
@@ -588,15 +672,7 @@ lib.c:name_role_identifier
 # Num Counters:
 1
 # Counter Values:
-34268
-
-lib.c:name_role_intern
-# Func Hash:
-24
-# Num Counters:
-1
-# Counter Values:
-12841
+19980
 
 lib.c:name_role_is_identifier
 # Func Hash:
@@ -604,25 +680,23 @@ lib.c:name_role_is_identifier
 # Num Counters:
 3
 # Counter Values:
-225672
-225672
-212146
+137552
+137552
+127612
 
 lib.c:name_role_key
 # Func Hash:
-7166073572765630524
+4002082758382575258
 # Num Counters:
-9
+7
 # Counter Values:
-233456
+149626
 0
-101457
-101457
-101457
+79370
+79370
+79370
 0
-12841
-119158
-35041
+20392
 
 lib.c:name_role_leaf_spelling
 # Func Hash:
@@ -630,12 +704,12 @@ lib.c:name_role_leaf_spelling
 # Num Counters:
 7
 # Counter Values:
-34268
+19980
 0
-34268
-34268
+19980
+19980
 0
-170
+70
 0
 
 lib.c:name_role_matches_guard
@@ -644,13 +718,13 @@ lib.c:name_role_matches_guard
 # Num Counters:
 7
 # Counter Values:
-21478
+5214
 0
 0
-21478
-21478
-21478
-21478
+5214
+5214
+5214
+5214
 
 lib.c:name_role_next_op
 # Func Hash:
@@ -658,13 +732,13 @@ lib.c:name_role_next_op
 # Num Counters:
 7
 # Counter Values:
-102964
-52526
-50804
-50438
-5970
-12284
-25756
+56856
+29372
+27620
+27484
+3734
+7626
+13156
 
 lib.c:name_role_ops
 # Func Hash:
@@ -672,9 +746,9 @@ lib.c:name_role_ops
 # Num Counters:
 3
 # Counter Values:
-4254350
-684
-451000
+2828904
+14
+241638
 
 lib.c:name_role_rebinds
 # Func Hash:
@@ -682,7 +756,7 @@ lib.c:name_role_rebinds
 # Num Counters:
 9
 # Counter Values:
-40
+0
 0
 0
 0
@@ -698,8 +772,8 @@ lib.c:name_role_reduction
 # Num Counters:
 8
 # Counter Values:
-1413142
-1062176
+972852
+760410
 0
 0
 0
@@ -713,8 +787,8 @@ lib.c:name_role_reduction_filter
 # Num Counters:
 2
 # Counter Values:
-3703070
-3681946
+2308232
+2303026
 
 lib.c:name_role_selected_spelling
 # Func Hash:
@@ -722,9 +796,9 @@ lib.c:name_role_selected_spelling
 # Num Counters:
 3
 # Counter Values:
-44088
-43492
-596
+26912
+26706
+206
 
 lib.c:name_role_site
 # Func Hash:
@@ -760,10 +834,10 @@ lib.c:name_role_use_flags
 # Num Counters:
 4
 # Counter Values:
-1798214
-82346
-146074
-82346
+1208648
+21622
+58092
+21622
 
 lib.c:name_roles_at_leaf
 # Func Hash:
@@ -771,16 +845,16 @@ lib.c:name_roles_at_leaf
 # Num Counters:
 11
 # Counter Values:
-203186
-3998
-199244
-199188
-5070
-3942
+135266
+5620
+129656
+129646
+8104
+5610
 0
-94992
+48636
 0
-103900
+80470
 0
 
 lib.c:name_scope_agreement
@@ -789,25 +863,25 @@ lib.c:name_scope_agreement
 # Num Counters:
 19
 # Counter Values:
-10634
-1810
-8812
-8824
-3358
-3358
-36
-36
-280
-280
-8802
-8802
-22
-22
-486
-8778
-486
-5308
-942
+54292
+48424
+5866
+5868
+2000
+2000
+6
+6
+166
+166
+5824
+5824
+44
+44
+214
+5866
+214
+3564
+526
 
 lib.c:name_scope_attachment
 # Func Hash:
@@ -815,7 +889,7 @@ lib.c:name_scope_attachment
 # Num Counters:
 1
 # Counter Values:
-26090
+17478
 
 lib.c:name_scope_borrow
 # Func Hash:
@@ -823,8 +897,8 @@ lib.c:name_scope_borrow
 # Num Counters:
 2
 # Counter Values:
-2784392
-2778040
+5873334
+5857146
 
 lib.c:name_scope_branch
 # Func Hash:
@@ -832,8 +906,26 @@ lib.c:name_scope_branch
 # Num Counters:
 4
 # Counter Values:
-138
-0
+230
+56
+56
+56
+
+lib.c:name_scope_capture_key
+# Func Hash:
+2013856434171060343
+# Num Counters:
+11
+# Counter Values:
+2424
+1476
+948
+948
+948
+948
+414
+534
+534
 0
 0
 
@@ -843,17 +935,17 @@ lib.c:name_scope_close
 # Num Counters:
 11
 # Counter Values:
-88934
-994
-692
-692
-1224
-70
-14476
-14440
-14406
+56470
+448
+472
+472
+736
+22
+8104
+8082
+8082
 0
-59688
+38098
 
 lib.c:name_scope_destination
 # Func Hash:
@@ -861,9 +953,9 @@ lib.c:name_scope_destination
 # Num Counters:
 6
 # Counter Values:
-120902
-29482
-91420
+74864
+18196
+56668
 0
 0
 0
@@ -874,9 +966,9 @@ lib.c:name_scope_end_choice
 # Num Counters:
 3
 # Counter Values:
-2076
-402
-402
+1416
+504
+492
 
 lib.c:name_scope_entered_names
 # Func Hash:
@@ -884,7 +976,43 @@ lib.c:name_scope_entered_names
 # Num Counters:
 1
 # Counter Values:
-120902
+77824
+
+lib.c:name_scope_expand
+# Func Hash:
+9204140957562569699
+# Num Counters:
+4
+# Counter Values:
+0
+0
+0
+0
+
+lib.c:name_scope_expand_reduction
+# Func Hash:
+2895582300022289
+# Num Counters:
+3
+# Counter Values:
+0
+0
+0
+
+lib.c:name_scope_expand_shift
+# Func Hash:
+2881767806150161
+# Num Counters:
+8
+# Counter Values:
+0
+0
+0
+0
+0
+0
+0
+0
 
 lib.c:name_scope_has_owner
 # Func Hash:
@@ -892,9 +1020,20 @@ lib.c:name_scope_has_owner
 # Num Counters:
 3
 # Counter Values:
-122328
-296874
-2482
+75852
+183020
+1614
+
+lib.c:name_scope_inherit
+# Func Hash:
+306306520831275131
+# Num Counters:
+4
+# Counter Values:
+534
+534
+0
+0
 
 lib.c:name_scope_load
 # Func Hash:
@@ -902,7 +1041,23 @@ lib.c:name_scope_load
 # Num Counters:
 1
 # Counter Values:
-457644
+279740
+
+lib.c:name_scope_materialize
+# Func Hash:
+197445772253367843
+# Num Counters:
+9
+# Counter Values:
+5387082
+5387082
+1014616
+0
+0
+0
+0
+0
+0
 
 lib.c:name_scope_needs_local_path
 # Func Hash:
@@ -910,10 +1065,10 @@ lib.c:name_scope_needs_local_path
 # Num Counters:
 4
 # Counter Values:
-13874
-1030
-11882
-7708
+9502
+1890
+7082
+7082
 
 lib.c:name_scope_open
 # Func Hash:
@@ -921,28 +1076,40 @@ lib.c:name_scope_open
 # Num Counters:
 22
 # Counter Values:
-120932
-30
-1426
-30
-120
-120
-22512
-22418
-22392
-3034
-120
-95180
-29482
-29362
-91540
-29482
-29362
-800
-94
-800
-800
-706
+74910
+46
+988
+46
+16
+16
+11658
+11642
+11642
+2008
+16
+62524
+18196
+18180
+56684
+18196
+18180
+470
+16
+470
+470
+454
+
+lib.c:name_scope_pack_capture
+# Func Hash:
+994583429218642373
+# Num Counters:
+5
+# Counter Values:
+2424
+1890
+534
+0
+0
 
 lib.c:name_scope_pair_index
 # Func Hash:
@@ -950,32 +1117,48 @@ lib.c:name_scope_pair_index
 # Num Counters:
 5
 # Counter Values:
-42024
-30422
-30422
-10662
+427066
+408490
+408490
+54310
 0
 
 lib.c:name_scope_prefers_capture
 # Func Hash:
-1441664368514352745
+8759691142474832693
 # Num Counters:
-14
+13
 # Counter Values:
-3976
-402
-406
-402
-354
-354
-354
-122
-232
-232
-490
-490
-490
-490
+4942
+1204
+1206
+1204
+1036
+1036
+1036
+652
+0
+756
+756
+756
+756
+
+lib.c:name_scope_resolve_child
+# Func Hash:
+11387040210455847393
+# Num Counters:
+10
+# Counter Values:
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
 
 lib.c:name_scope_same_bindings
 # Func Hash:
@@ -983,69 +1166,78 @@ lib.c:name_scope_same_bindings
 # Num Counters:
 31
 # Counter Values:
-109320
-2280
-2280
-2280
-2280
-2326
-2280
-2326
-2326
-2326
-2326
-2326
-2326
-3494
-2326
-3494
-3494
-109320
-3494
-109320
-109320
-109320
-109320
-109320
-109320
-109320
-109320
-109320
-109320
-109320
-109320
+313100
+1598
+1598
+1598
+1598
+1702
+1598
+1702
+1702
+1702
+1702
+1702
+1702
+1702
+1702
+1702
+1702
+313100
+1702
+313100
+313100
+313100
+313100
+313100
+313100
+313100
+313100
+313100
+313100
+313100
+313100
 
 lib.c:name_scope_save
 # Func Hash:
-6308498517899381352
+562921953595878689
 # Num Counters:
-18
+20
 # Counter Values:
-401160
-2550
-2652
-2550
-2652
-2652
-3334
-2652
-7910
-3334
-16808
-7910
-19144
-16808
-189986
-395352
-208624
-64410
+249996
+4988
+4988
+4988
+5452
+4988
+5452
+5452
+7486
+5452
+15518
+7486
+20158
+15518
+24586
+20158
+131088
+242138
+113920
+40996
 
 lib.c:name_scope_shared_depth
 # Func Hash:
-16826939344606615580
+5449939230700780537
 # Num Counters:
-27
+31
 # Counter Values:
+146904
+15054
+131850
+0
+1480
+130370
+130370
 0
 0
 0
@@ -1054,6 +1246,14 @@ lib.c:name_scope_shared_depth
 0
 0
 0
+131850
+131850
+131850
+0
+0
+1480
+131850
+130370
 0
 0
 0
@@ -1062,14 +1262,13 @@ lib.c:name_scope_shared_depth
 0
 0
 0
-0
-0
-0
-0
-0
-0
-0
-0
+
+lib.c:name_scope_version_rank
+# Func Hash:
+45786906023704
+# Num Counters:
+3
+# Counter Values:
 0
 0
 0
@@ -1089,28 +1288,26 @@ lib.c:name_spine_spelling
 # Num Counters:
 12
 # Counter Values:
-43492
-154550
-33672
-7472
-6838
-26542
+26706
+89882
+19774
+4940
+4676
+10629
 0
 0
-9820
+6932
 0
-43492
-43492
+26706
+26706
 
 lib.c:name_subtree_index
 # Func Hash:
-185317267201426520
+24
 # Num Counters:
-3
+1
 # Counter Values:
-60626
-8502
-1443
+33421
 
 lib.c:name_subtree_store
 # Func Hash:
@@ -1118,7 +1315,7 @@ lib.c:name_subtree_store
 # Num Counters:
 3
 # Counter Values:
-8502
+5628
 0
 0
 
@@ -1128,13 +1325,13 @@ lib.c:name_transfer_scope
 # Num Counters:
 7
 # Counter Values:
-14704
-4470
-4470
-9594
-6172
-30
-554
+9858
+2906
+2906
+6510
+4216
+14
+420
 
 lib.c:point__new
 # Func Hash:
@@ -1142,7 +1339,7 @@ lib.c:point__new
 # Num Counters:
 1
 # Counter Values:
-102473534
+67984810
 
 lib.c:point_add
 # Func Hash:
@@ -1150,8 +1347,8 @@ lib.c:point_add
 # Num Counters:
 2
 # Counter Values:
-91777592
-14804552
+61232218
+11225354
 
 lib.c:point_eq
 # Func Hash:
@@ -1159,9 +1356,9 @@ lib.c:point_eq
 # Num Counters:
 3
 # Counter Values:
-2364978
-2364978
-2362416
+1186389
+1186389
+1183024
 
 lib.c:point_gt
 # Func Hash:
@@ -1191,9 +1388,9 @@ lib.c:point_sub
 # Num Counters:
 3
 # Counter Values:
-10695942
-662918
-10033024
+6752592
+481264
+6271328
 
 lib.c:pop_all_callback
 # Func Hash:
@@ -1201,8 +1398,8 @@ lib.c:pop_all_callback
 # Num Counters:
 2
 # Counter Values:
-36666
-5256
+36310
+5666
 
 lib.c:pop_count_callback
 # Func Hash:
@@ -1210,8 +1407,8 @@ lib.c:pop_count_callback
 # Num Counters:
 2
 # Counter Values:
-973122
-438270
+604956
+266710
 
 lib.c:pop_error_callback
 # Func Hash:
@@ -1219,11 +1416,11 @@ lib.c:pop_error_callback
 # Num Counters:
 5
 # Counter Values:
-33264
-16632
+27696
+13848
 0
-16632
-16632
+13848
+13848
 
 lib.c:scanner_state_aa_skew
 # Func Hash:
@@ -1231,10 +1428,10 @@ lib.c:scanner_state_aa_skew
 # Num Counters:
 4
 # Counter Values:
-178607
-80868
-88353
-80868
+158158
+72461
+78992
+72461
 
 lib.c:scanner_state_aa_split
 # Func Hash:
@@ -1242,22 +1439,11 @@ lib.c:scanner_state_aa_split
 # Num Counters:
 5
 # Counter Values:
-178607
-178607
-31039
-35583
-31039
-
-lib.c:scanner_state_bucket_find
-# Func Hash:
-38981149237032024
-# Num Counters:
-4
-# Counter Values:
-998118
-1032468
-645377
-134027
+158158
+158158
+27457
+31476
+27457
 
 lib.c:scanner_state_bucket_insert
 # Func Hash:
@@ -1265,12 +1451,12 @@ lib.c:scanner_state_bucket_insert
 # Num Counters:
 6
 # Counter Values:
-464086
-313974
-178607
-94188
-178607
-94188
+409464
+276221
+158158
+82610
+158158
+82610
 
 lib.c:scanner_state_compare_key
 # Func Hash:
@@ -1278,11 +1464,11 @@ lib.c:scanner_state_compare_key
 # Num Counters:
 5
 # Counter Values:
-1211075
-565574
-218446
-124
-0
+1189111
+505357
+181445
+6
+2
 
 lib.c:scanner_state_hash
 # Func Hash:
@@ -1290,9 +1476,17 @@ lib.c:scanner_state_hash
 # Num Counters:
 3
 # Counter Values:
-998118
-3247920
-887510
+940809
+2926381
+882222
+
+lib.c:scanner_state_table_delete
+# Func Hash:
+0
+# Num Counters:
+1
+# Counter Values:
+75
 
 lib.c:scanner_state_table_get
 # Func Hash:
@@ -1300,33 +1494,39 @@ lib.c:scanner_state_table_get
 # Num Counters:
 2
 # Counter Values:
-4465874
-1415294
+3428357
+1094677
 
 lib.c:scanner_state_table_grow
 # Func Hash:
-5325735413259770270
+17551606384058593464
 # Num Counters:
-7
+6
 # Counter Values:
-4646
+4076
 0
-1934
-1934
+1520
 0
 0
-253824
+225728
 
-lib.c:scanner_state_table_intern
+lib.c:scanner_state_table_lookup
 # Func Hash:
-6069980279276845208
+17191721430028704333
 # Num Counters:
-5
+12
 # Counter Values:
-828279
-0
-4646
-618017
+941751
+942
+941751
+91356
+942
+938253
+1030953
+683748
+105899
+73325
+4076
 0
 
 lib.c:scanner_state_table_reset
@@ -1335,13 +1535,13 @@ lib.c:scanner_state_table_reset
 # Num Counters:
 7
 # Counter Values:
-5332
-2620
-2620
-2620
-40
-2694
-2672
+5538
+2982
+2982
+2982
+36
+2546
+2520
 
 lib.c:stack__allocate_slice
 # Func Hash:
@@ -1349,13 +1549,13 @@ lib.c:stack__allocate_slice
 # Num Counters:
 7
 # Counter Values:
-3657906
-14
-3390134
-3559840
-3390134
-3559840
-3559840
+2340458
+18
+2120404
+2227172
+2120404
+2227172
+2227172
 
 lib.c:stack__best_completed_rank
 # Func Hash:
@@ -1363,24 +1563,24 @@ lib.c:stack__best_completed_rank
 # Num Counters:
 18
 # Counter Values:
-13460
-16820
-5840
-10980
-10980
-11456
-10980
-11456
-11456
-11456
-11456
-11456
-11456
-11456
-11456
-10724
-300
-256
+11788
+12612
+3792
+8820
+8820
+9998
+8820
+9998
+9998
+9998
+9998
+9998
+9998
+9998
+9998
+8730
+90
+90
 
 lib.c:stack__clear_pop_all
 # Func Hash:
@@ -1388,44 +1588,66 @@ lib.c:stack__clear_pop_all
 # Num Counters:
 3
 # Counter Values:
-12552
+13516
 0
-4164
+4474
 
-lib.c:stack__compare_completed_links
+lib.c:stack__completed_role_links
 # Func Hash:
-13406664496727994344
+1308846576929580940
 # Num Counters:
-28
+50
 # Counter Values:
-146060
-134890
-11170
-11170
-11170
-11170
-11170
-11170
-11170
-11170
+1452702
+2658
+1451820
+1450044
+1451820
+1451820
+1451820
+1451820
+1451820
+1451820
+47832
+1403524
+1402212
+1320350
+1320350
+1320350
+1329418
+1320350
+1402212
+1329418
+1402212
+1402212
+35774
+1310270
+1284576
+1310488
+1310270
+1320350
+1310488
+1211848
+154590
+154590
+154590
+154590
+154590
+154590
+154590
+154590
 0
-11170
-11170
-11170
-11170
-11170
-11170
-104
-11066
-11066
-11066
-11066
-1132
-1494
-8708
-8440
-804
-7636
+154590
+154590
+154590
+154590
+154590
+154590
+340
+154250
+154250
+154250
+154250
 
 lib.c:stack__invalidate_extra_chains
 # Func Hash:
@@ -1433,11 +1655,11 @@ lib.c:stack__invalidate_extra_chains
 # Num Counters:
 5
 # Counter Values:
-228520
-2191602
-1572
-2163180
-1572
+134580
+487426
+572
+485366
+572
 
 lib.c:stack__is_clean_budget_head
 # Func Hash:
@@ -1445,11 +1667,11 @@ lib.c:stack__is_clean_budget_head
 # Num Counters:
 5
 # Counter Values:
-197252
-22134
-22134
-174542
-22134
+189182
+132690
+132690
+171596
+132690
 
 lib.c:stack__is_viable_budget_head
 # Func Hash:
@@ -1457,11 +1679,11 @@ lib.c:stack__is_viable_budget_head
 # Num Counters:
 5
 # Counter Values:
-429792
-400520
-400066
-400656
-400520
+566446
+539134
+538734
+539200
+539134
 
 lib.c:stack__iter
 # Func Hash:
@@ -1469,77 +1691,75 @@ lib.c:stack__iter
 # Num Counters:
 94
 # Counter Values:
-261736
-143190
+173034
+81008
 0
-143190
-143190
-5156
-2660
-261736
-5156
+81008
+81008
+5576
+2778
+173034
+5576
 0
-198748
-203904
-198748
-203904
-203904
+123642
+129218
+123642
+129218
+129218
 0
-1392048
+912722
 0
-33418
+33332
 0
-33418
-33418
-800216
-1234856
-841634
-56070
-56314
-56070
-75120
-56314
-2279334
-32578
-527576
-542776
-527576
-1203704
-542776
-1770176
-1707028
-21452
-284958
-21452
-460158
-284958
-0
-0
-0
-21452
-21452
-212
-438918
-0
-438918
-0
-438918
-0
-539728
-100810
-2041208
-1707028
-1707028
+33332
+33332
+516706
+813802
+574162
+35210
+36452
+35210
+49818
+36452
+1482888
+14784
+341798
+350552
+341798
+799142
+350552
+1174670
+1121418
+5180
+164452
+5180
+286224
+164452
 0
 0
 0
+5180
+5180
+16
+281060
+0
+281060
+0
+281060
+0
+346686
+65626
+1330398
+1121418
+1121418
 0
 0
-334180
-1768292
-688830
 0
 0
+0
+208980
+1142900
+438350
 0
 0
 0
@@ -1549,11 +1769,13 @@ lib.c:stack__iter
 0
 0
 0
-1463224
 0
-2660
-17932
-2660
+0
+946272
+0
+2778
+17122
+2778
 118
 0
 0
@@ -1562,7 +1784,7 @@ lib.c:stack__iter
 0
 0
 0
-143190
+81008
 
 lib.c:stack__materialize_reduction
 # Func Hash:
@@ -1590,20 +1812,20 @@ lib.c:stack__merge_prepared
 # Num Counters:
 14
 # Counter Values:
-257608
-2620
-254988
-166802
+150366
+1876
+148490
+92568
 0
-2590
-152
-152
+1858
+42
+42
 0
 0
-140880
-254988
-71614
-1522
+80946
+148490
+46542
+1168
 
 lib.c:stack__most_distinct_environment
 # Func Hash:
@@ -1611,11 +1833,11 @@ lib.c:stack__most_distinct_environment
 # Num Counters:
 5
 # Counter Values:
-0
-0
-0
-0
-0
+15054
+273404
+126500
+15184
+14520
 
 lib.c:stack__needs_iterator
 # Func Hash:
@@ -1636,28 +1858,57 @@ lib.c:stack__new_budget_environment
 # Num Counters:
 23
 # Counter Values:
+5188
+4848
+492
 0
 0
+4312
+32276
+16858
+15418
+15418
+15418
+15418
+15418
+15418
 0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
-0
+10208
+6610
+6744
+6610
+4824
+316
+536
+534
+
+lib.c:stack__pack_capture
+# Func Hash:
+6268206354785300241
+# Num Counters:
+22
+# Counter Values:
+1628156
+1617230
+12928
+10926
+413872
+12928
+476864
+413872
+476884
+476864
+559976
+476884
+7786
+10266
+3140
+186
+716
+186
+186
+186
+2424
 0
 
 lib.c:stack__pop_count_on_single_path
@@ -1666,14 +1917,14 @@ lib.c:stack__pop_count_on_single_path
 # Num Counters:
 9
 # Counter Values:
-3818924
-6371852
-161018
+2445080
+4024130
+104622
 0
-6170266
-380372
-6134260
-40034
+3888570
+223854
+3863138
+30768
 0
 
 lib.c:stack__prefer_reduction
@@ -1693,76 +1944,55 @@ lib.c:stack__preferred_budget_path
 # Num Counters:
 34
 # Counter Values:
-13676
-620
-2308
-518
+9388
+16
+3124
+14
 0
-13056
-13056
-13056
-13056
-13056
-13056
-13056
-13056
-54820
+9372
+9372
+9372
+9372
+9372
+9372
+9372
+9372
+35172
 0
-54820
-54820
-46174
-51044
-46174
-51244
-51044
-1512
-46172
-44662
-150
-8646
-8496
-5840
-4964
-2656
-736
-6
-1874
+35172
+35172
+28184
+33844
+28184
+33874
+33844
+1420
+28184
+26764
+138
+6988
+6850
+3792
+4938
+3058
+498
+38
+1690
 
 lib.c:stack__preferred_completed_role_path
 # Func Hash:
-6319653835670093819
+3827850444341072968
 # Num Counters:
-29
+8
 # Counter Values:
-166030
-10444
-162838
-155586
-162838
-162838
-162838
-162838
-162838
-162838
-2784
-152802
-152802
-137196
-137196
-137196
-138698
-137196
-152794
-138698
-152794
-152794
-6742
-133674
-130454
-133896
-133674
-137196
-133896
+1038830
+897508
+10384
+86946
+96978
+43992
+9638
+34354
 
 lib.c:stack__prepare_merge
 # Func Hash:
@@ -1770,21 +2000,21 @@ lib.c:stack__prepare_merge
 # Num Counters:
 15
 # Counter Values:
-3726932
-3209380
-554
-376214
-554
-350968
-165964
-155578
-140086
-155578
-13676
-19826
-13676
-25716
-19826
+3549028
+2310426
+3630
+561526
+3630
+196142
+1038804
+1036172
+1025436
+1036172
+9388
+10614
+9388
+13262
+10614
 
 lib.c:stack__record_reduction
 # Func Hash:
@@ -1814,8 +2044,8 @@ lib.c:stack__recycle_popped_links
 # Num Counters:
 2
 # Counter Values:
-8456824
-7922232
+6014932
+5443824
 
 lib.c:stack__same_byte_lengths
 # Func Hash:
@@ -1823,9 +2053,9 @@ lib.c:stack__same_byte_lengths
 # Num Counters:
 3
 # Counter Values:
-314351
-312037
-302285
+176520
+171962
+171678
 
 lib.c:stack__same_lexical_context
 # Func Hash:
@@ -1833,11 +2063,11 @@ lib.c:stack__same_lexical_context
 # Num Counters:
 5
 # Counter Values:
-631120
-616798
-616798
-630888
-616798
+1914922
+1913450
+1913450
+1914732
+1913450
 
 lib.c:stack__same_list_boundary
 # Func Hash:
@@ -1845,15 +2075,15 @@ lib.c:stack__same_list_boundary
 # Num Counters:
 11
 # Counter Values:
-11456
-5350
-5350
-5350
-476
-5630
-5630
-6106
-5630
+9998
+3588
+3588
+3588
+1178
+5232
+5232
+6410
+5232
 0
 0
 
@@ -1863,17 +2093,17 @@ lib.c:stack__same_parse_state
 # Num Counters:
 11
 # Counter Values:
-3726932
-518248
-517552
-2371998
-518248
-2371998
-2371998
-3388620
-2371998
-3483716
-3388620
+4025892
+1652554
+1652474
+2825586
+1652554
+2825586
+2825586
+3640318
+2825586
+3750102
+3640318
 
 lib.c:stack__same_small_subtree
 # Func Hash:
@@ -1881,27 +2111,27 @@ lib.c:stack__same_small_subtree
 # Num Counters:
 23
 # Counter Values:
-51044
-319074
+33844
+181330
 0
-319074
-319074
-145508
-4870
-171718
-168696
-171758
-171718
-171758
-171758
-171758
-171758
-171894
-171758
+181330
+181330
+75598
+5660
+103064
+100072
+103068
+103064
+103068
+103068
+103068
+103068
+103992
+103068
 0
-168696
-168696
-273172
+100072
+100072
+155648
 0
 0
 
@@ -1911,8 +2141,8 @@ lib.c:stack__seed_budget_environments
 # Num Counters:
 3
 # Counter Values:
-0
-0
+876
+8760
 0
 
 lib.c:stack__select_distinct_continuations
@@ -1955,17 +2185,17 @@ lib.c:stack__shared_predecessor
 # Num Counters:
 11
 # Counter Values:
-170
+42
 0
-374
+110
 0
-374
-374
-38
+110
+110
 0
-204
-204
-204
+0
+68
+68
+68
 
 lib.c:stack__skip_extra_chains
 # Func Hash:
@@ -1973,24 +2203,24 @@ lib.c:stack__skip_extra_chains
 # Num Counters:
 19
 # Counter Values:
-1505150
-331200
-331200
-331200
-1577922
-331200
-1630298
-1577922
-6834304
-89860
-89860
-100576
-1494136
-1404574
-3008
-10716
-3008
-92868
+985604
+209240
+209240
+209240
+1008206
+209240
+1048934
+1008206
+1861306
+47210
+47210
+51978
+980682
+933626
+146
+4768
+146
+47356
 0
 
 lib.c:stack__skip_idle_steps
@@ -1999,11 +2229,11 @@ lib.c:stack__skip_idle_steps
 # Num Counters:
 5
 # Counter Values:
-1392048
-2335404
-1407962
-2894
-6400
+912722
+1518098
+917378
+2304
+4886
 
 lib.c:stack__subtree_is_equivalent
 # Func Hash:
@@ -2011,13 +2241,13 @@ lib.c:stack__subtree_is_equivalent
 # Num Counters:
 7
 # Counter Values:
-458836
-21012
-119305
-2288
-129899
-10616
-10594
+250606
+11680
+57868
+980
+60528
+2724
+2660
 
 lib.c:stack__subtree_matches
 # Func Hash:
@@ -2025,23 +2255,23 @@ lib.c:stack__subtree_matches
 # Num Counters:
 17
 # Counter Values:
-767926
-444953
+1674948
+1496846
 0
-322973
-322973
-9008
-10594
-10672
-10594
-291305
-291231
-291305
-291305
-291305
-291305
-291305
-291305
+178102
+178102
+7742
+2660
+2786
+2660
+162858
+162838
+162858
+162858
+162858
+162858
+162858
+162858
 
 lib.c:stack__subtree_node_count
 # Func Hash:
@@ -2049,11 +2279,11 @@ lib.c:stack__subtree_node_count
 # Num Counters:
 5
 # Counter Values:
-8761484
-3200689
-98244
-99478
-98244
+5890127
+2055750
+115148
+115522
+115148
 
 lib.c:stack__trailing_visible
 # Func Hash:
@@ -2061,14 +2291,14 @@ lib.c:stack__trailing_visible
 # Num Counters:
 8
 # Counter Values:
-6752
-6632
-140
-140
-140
+4992
+4964
+30
+30
+30
 0
-120
-22
+28
+2
 
 lib.c:stack_head_delete
 # Func Hash:
@@ -2076,10 +2306,10 @@ lib.c:stack_head_delete
 # Num Counters:
 4
 # Counter Values:
-4072021
-4072021
-238384
-55666
+2618531
+2618531
+109068
+42206
 
 lib.c:stack_head_is_recovery_peer
 # Func Hash:
@@ -2099,8 +2329,8 @@ lib.c:stack_link_node_count
 # Num Counters:
 2
 # Counter Values:
-275340
-203764
+162252
+115792
 
 lib.c:stack_link_rank
 # Func Hash:
@@ -2108,8 +2338,8 @@ lib.c:stack_link_rank
 # Num Counters:
 2
 # Counter Values:
-304856
-233280
+176260
+129800
 
 lib.c:stack_node__can_merge_predecessors
 # Func Hash:
@@ -2117,11 +2347,11 @@ lib.c:stack_node__can_merge_predecessors
 # Num Counters:
 5
 # Counter Values:
-574344
-224722
-223534
-228478
-224722
+1558504
+1340378
+1339516
+1340752
+1340378
 
 lib.c:stack_node__pair_slot
 # Func Hash:
@@ -2129,10 +2359,10 @@ lib.c:stack_node__pair_slot
 # Num Counters:
 6
 # Counter Values:
-1822
-1828
-1822
-44
+1482
+1500
+1482
+56
 38
 38
 
@@ -2142,11 +2372,11 @@ lib.c:stack_node__start_pair_merge
 # Num Counters:
 14
 # Counter Values:
-47422
-45600
-45662
-45600
-1564
+27262
+25780
+25814
+25780
+1214
 0
 0
 0
@@ -2163,24 +2393,24 @@ lib.c:stack_node__try_merge_link
 # Num Counters:
 18
 # Counter Values:
-458836
-23300
-347076
-394498
-48418
-34782
-996
-34782
-34782
-88458
-8092
-8092
-47384
-47422
-47384
+250606
+12660
+192788
+220050
+28176
+23826
+914
+23826
+23826
+45154
+2414
+2414
+27224
+27262
+27224
 0
-32984
-32946
+15520
+15482
 
 lib.c:stack_node__was_in_state_after_error
 # Func Hash:
@@ -2188,16 +2418,16 @@ lib.c:stack_node__was_in_state_after_error
 # Num Counters:
 12
 # Counter Values:
-14952
+11596
 0
 0
 0
-15130
-15130
-15130
-15088
-42
-42
+11626
+11626
+11626
+11616
+10
+10
 0
 0
 
@@ -2207,12 +2437,12 @@ lib.c:stack_node_add_link
 # Num Counters:
 6
 # Counter Values:
-254988
-304796
-97192
-49808
-254988
-414
+148490
+176260
+54994
+27770
+148490
+382
 
 lib.c:stack_node_add_one_link
 # Func Hash:
@@ -2220,17 +2450,17 @@ lib.c:stack_node_add_one_link
 # Num Counters:
 11
 # Counter Values:
-304796
+176260
 0
-458836
-88460
-4
-4
-4
-144758
+250606
+45158
 0
 0
-44274
+0
+84646
+0
+0
+32696
 
 lib.c:stack_node_add_subtree
 # Func Hash:
@@ -2238,14 +2468,14 @@ lib.c:stack_node_add_subtree
 # Num Counters:
 8
 # Counter Values:
-14662886
-3907366
-14633558
-393962
-29328
-654216
-393962
-6105166
+9643492
+2130896
+9625748
+156094
+17744
+313348
+156094
+3869157
 
 lib.c:stack_node_alloc
 # Func Hash:
@@ -2253,8 +2483,8 @@ lib.c:stack_node_alloc
 # Num Counters:
 2
 # Counter Values:
-14785229
-12909
+9729467
+7330
 
 lib.c:stack_node_append_link
 # Func Hash:
@@ -2262,13 +2492,13 @@ lib.c:stack_node_append_link
 # Num Counters:
 7
 # Counter Values:
-216332
-9412
-20200
-9412
-151366
-133769
-216332
+131102
+4672
+9448
+4672
+97408
+86671
+131102
 
 lib.c:stack_node_competing_link
 # Func Hash:
@@ -2276,12 +2506,12 @@ lib.c:stack_node_competing_link
 # Num Counters:
 7
 # Counter Values:
-216336
-214650
-17140
-17108
-32
-28
+131102
+130038
+10648
+10648
+0
+0
 0
 
 lib.c:stack_node_expand_extra_groups
@@ -2290,9 +2520,9 @@ lib.c:stack_node_expand_extra_groups
 # Num Counters:
 4
 # Counter Values:
-941736
-1252830
-4096
+560336
+709938
+1064
 0
 
 lib.c:stack_node_finish_merge
@@ -2301,9 +2531,9 @@ lib.c:stack_node_finish_merge
 # Num Counters:
 3
 # Counter Values:
-304792
-55514
-21824
+176260
+29676
+11604
 
 lib.c:stack_node_link_count
 # Func Hash:
@@ -2311,7 +2541,7 @@ lib.c:stack_node_link_count
 # Num Counters:
 2
 # Counter Values:
-14850823
+9230637
 0
 
 lib.c:stack_node_links
@@ -2320,8 +2550,8 @@ lib.c:stack_node_links
 # Num Counters:
 2
 # Counter Values:
-8327547
-426826
+5154405
+238540
 
 lib.c:stack_node_links_const
 # Func Hash:
@@ -2329,8 +2559,8 @@ lib.c:stack_node_links_const
 # Num Counters:
 2
 # Counter Values:
-4383748
-268906
+2634178
+182726
 
 lib.c:stack_node_new
 # Func Hash:
@@ -2338,9 +2568,9 @@ lib.c:stack_node_new
 # Num Counters:
 3
 # Counter Values:
-14785229
-33
-14662886
+9729467
+31
+9643492
 
 lib.c:stack_node_recycle
 # Func Hash:
@@ -2348,8 +2578,8 @@ lib.c:stack_node_recycle
 # Num Counters:
 2
 # Counter Values:
-14785229
-14777129
+9729467
+9726797
 
 lib.c:stack_node_recycle_links
 # Func Hash:
@@ -2357,10 +2587,10 @@ lib.c:stack_node_recycle_links
 # Num Counters:
 4
 # Counter Values:
-151366
-133832
-142540
-133832
+97408
+86716
+91054
+86716
 
 lib.c:stack_node_release
 # Func Hash:
@@ -2368,13 +2598,13 @@ lib.c:stack_node_release
 # Num Counters:
 7
 # Counter Values:
-4175934
-192355
-6862997
-7079296
-6885412
-2879418
-151366
+2671508
+128049
+4285643
+4416714
+4284314
+1742184
+97408
 
 lib.c:stack_node_retain
 # Func Hash:
@@ -2382,7 +2612,7 @@ lib.c:stack_node_retain
 # Num Counters:
 2
 # Counter Values:
-4392233
+2802579
 0
 
 lib.c:stack_node_same_continuation
@@ -2391,13 +2621,13 @@ lib.c:stack_node_same_continuation
 # Num Counters:
 7
 # Counter Values:
-591484
-228512
-228510
-229982
-228512
-229982
-229982
+1569152
+1340760
+1340752
+1341562
+1340760
+1341562
+1341562
 
 lib.c:stack_node_update_node_count
 # Func Hash:
@@ -2405,9 +2635,9 @@ lib.c:stack_node_update_node_count
 # Num Counters:
 3
 # Counter Values:
-55514
-59008
-56012
+29676
+31150
+30094
 
 lib.c:summarize_stack_callback
 # Func Hash:
@@ -2415,22 +2645,22 @@ lib.c:summarize_stack_callback
 # Num Counters:
 17
 # Counter Values:
-1203704
-21678
+799142
+12876
 0
 0
 0
-2024456
-919742
-204452
-695042
-204452
-997686
-57274
-63486
-57274
-875260
-63486
+1358944
+599990
+142460
+494280
+142460
+647584
+40582
+50380
+40582
+561610
+50380
 0
 
 lib.c:ts_calloc_default
@@ -2439,9 +2669,9 @@ lib.c:ts_calloc_default
 # Num Counters:
 4
 # Counter Values:
-371
+535
 0
-371
+535
 0
 
 lib.c:ts_decode_utf16
@@ -2450,12 +2680,12 @@ lib.c:ts_decode_utf16
 # Num Counters:
 6
 # Counter Values:
-1188
+977
 0
-14
-14
-14
-14
+20
+20
+20
+20
 
 lib.c:ts_decode_utf16_be
 # Func Hash:
@@ -2471,7 +2701,7 @@ lib.c:ts_decode_utf16_le
 # Num Counters:
 1
 # Counter Values:
-1188
+977
 
 lib.c:ts_decode_utf8
 # Func Hash:
@@ -2479,30 +2709,30 @@ lib.c:ts_decode_utf8
 # Num Counters:
 24
 # Counter Values:
-4189
+12113
 0
-4189
-4189
-4189
-4189
-4189
-4189
-4189
-4189
-692
-692
-692
-666
-666
-666
-26
-26
-26
-26
-26
-26
-3497
-3497
+12113
+12113
+12113
+12113
+12113
+12113
+12113
+12113
+9735
+9735
+9735
+9713
+9713
+9713
+22
+22
+22
+22
+22
+22
+2378
+2378
 
 lib.c:ts_dry_run_memo_clear
 # Func Hash:
@@ -2510,8 +2740,8 @@ lib.c:ts_dry_run_memo_clear
 # Num Counters:
 3
 # Counter Values:
-217548
-217548
+155626
+155626
 0
 
 lib.c:ts_format__write
@@ -2581,7 +2811,7 @@ lib.c:ts_language__count_ones64
 # Num Counters:
 1
 # Counter Values:
-2644864
+2013470
 
 lib.c:ts_language__small_offset
 # Func Hash:
@@ -2589,7 +2819,7 @@ lib.c:ts_language__small_offset
 # Num Counters:
 1
 # Counter Values:
-9626227
+8442969
 
 lib.c:ts_language__trailing_zeros
 # Func Hash:
@@ -2597,7 +2827,7 @@ lib.c:ts_language__trailing_zeros
 # Num Counters:
 1
 # Counter Values:
-4245176
+3765804
 
 lib.c:ts_language__trailing_zeros64
 # Func Hash:
@@ -2605,7 +2835,7 @@ lib.c:ts_language__trailing_zeros64
 # Num Counters:
 1
 # Counter Values:
-1819876
+555276
 
 lib.c:ts_language_abi_version_is_supported
 # Func Hash:
@@ -2613,9 +2843,9 @@ lib.c:ts_language_abi_version_is_supported
 # Num Counters:
 3
 # Counter Values:
-66
-66
-66
+62
+62
+62
 
 lib.c:ts_language_action_abi
 # Func Hash:
@@ -2623,10 +2853,10 @@ lib.c:ts_language_action_abi
 # Num Counters:
 5
 # Counter Values:
-476475
-454048
+382133
+382133
 0
-57843
+0
 0
 
 lib.c:ts_language_action_layout
@@ -2635,9 +2865,9 @@ lib.c:ts_language_action_layout
 # Num Counters:
 3
 # Counter Values:
-476475
-57843
-57843
+382133
+0
+0
 
 lib.c:ts_language_action_list
 # Func Hash:
@@ -2645,7 +2875,7 @@ lib.c:ts_language_action_list
 # Num Counters:
 1
 # Counter Values:
-27827740
+18847372
 
 lib.c:ts_language_actions
 # Func Hash:
@@ -2653,7 +2883,7 @@ lib.c:ts_language_actions
 # Num Counters:
 1
 # Counter Values:
-98180
+115056
 
 lib.c:ts_language_alias_at
 # Func Hash:
@@ -2661,8 +2891,8 @@ lib.c:ts_language_alias_at
 # Num Counters:
 2
 # Counter Values:
-14656074
-812588
+10405738
+469014
 
 lib.c:ts_language_alias_sequence
 # Func Hash:
@@ -2670,8 +2900,8 @@ lib.c:ts_language_alias_sequence
 # Num Counters:
 2
 # Counter Values:
-29460036
-1707642
+20646104
+953952
 
 lib.c:ts_language_alias_sequence_offset
 # Func Hash:
@@ -2679,8 +2909,8 @@ lib.c:ts_language_alias_sequence_offset
 # Num Counters:
 2
 # Counter Values:
-44116110
-44116110
+31051842
+31051842
 
 lib.c:ts_language_block_lookup
 # Func Hash:
@@ -2688,8 +2918,8 @@ lib.c:ts_language_block_lookup
 # Num Counters:
 3
 # Counter Values:
-111489
-450683
+0
+0
 0
 
 lib.c:ts_language_decode_entry
@@ -2698,7 +2928,7 @@ lib.c:ts_language_decode_entry
 # Num Counters:
 1
 # Counter Values:
-20937214
+14017174
 
 lib.c:ts_language_enabled_external_tokens
 # Func Hash:
@@ -2706,7 +2936,7 @@ lib.c:ts_language_enabled_external_tokens
 # Num Counters:
 2
 # Counter Values:
-4112500
+2559971
 0
 
 lib.c:ts_language_external_state_stride
@@ -2715,8 +2945,8 @@ lib.c:ts_language_external_state_stride
 # Num Counters:
 2
 # Counter Values:
-4112500
-0
+2559971
+1583326
 
 lib.c:ts_language_field_map
 # Func Hash:
@@ -2724,8 +2954,8 @@ lib.c:ts_language_field_map
 # Num Counters:
 2
 # Counter Values:
-9110220
-55812
+6298480
+375714
 
 lib.c:ts_language_has_name_roles
 # Func Hash:
@@ -2733,10 +2963,10 @@ lib.c:ts_language_has_name_roles
 # Num Counters:
 4
 # Counter Values:
-66
-64
-58
-2
+62
+62
+62
+4
 
 lib.c:ts_language_has_reduce_action
 # Func Hash:
@@ -2744,7 +2974,7 @@ lib.c:ts_language_has_reduce_action
 # Num Counters:
 1
 # Counter Values:
-3582
+632
 
 lib.c:ts_language_has_supported_abi
 # Func Hash:
@@ -2752,7 +2982,7 @@ lib.c:ts_language_has_supported_abi
 # Num Counters:
 1
 # Counter Values:
-66
+62
 
 lib.c:ts_language_lex_mode_id
 # Func Hash:
@@ -2760,8 +2990,8 @@ lib.c:ts_language_lex_mode_id
 # Num Counters:
 2
 # Counter Values:
-8857136
-6486902
+5461862
+3658142
 
 lib.c:ts_language_lookaheads
 # Func Hash:
@@ -2769,12 +2999,12 @@ lib.c:ts_language_lookaheads
 # Num Counters:
 6
 # Counter Values:
-375634
-370406
-4632
-370406
-4632
-5228
+270700
+270558
+0
+270558
+0
+142
 
 lib.c:ts_language_lookup
 # Func Hash:
@@ -2782,10 +3012,10 @@ lib.c:ts_language_lookup
 # Num Counters:
 4
 # Counter Values:
-1969349
+1178638
 0
-1872123
-106762
+1067868
+0
 
 lib.c:ts_language_lookup_bitmap
 # Func Hash:
@@ -2793,9 +3023,9 @@ lib.c:ts_language_lookup_bitmap
 # Num Counters:
 3
 # Counter Values:
-2458334
-27438
-179062
+1849929
+3378
+49596
 
 lib.c:ts_language_lookup_described
 # Func Hash:
@@ -2803,13 +3033,13 @@ lib.c:ts_language_lookup_described
 # Num Counters:
 7
 # Counter Values:
-3026960
-2441072
-2454898
-2441072
-2983137
-43823
-43823
+3080359
+2586852
+2604208
+2586852
+3018074
+62285
+62285
 
 lib.c:ts_language_lookup_goto
 # Func Hash:
@@ -2817,13 +3047,13 @@ lib.c:ts_language_lookup_goto
 # Num Counters:
 7
 # Counter Values:
-397856
-4727
-4
-99
-114
-114
-114
+216575
+0
+0
+60
+84
+84
+84
 
 lib.c:ts_language_lookup_grouped
 # Func Hash:
@@ -2831,16 +3061,16 @@ lib.c:ts_language_lookup_grouped
 # Num Counters:
 10
 # Counter Values:
-1162578
-3239642
-16254
-66588
-23785
-34343
-1404183
-140855
-4339178
-112745
+675782
+1525759
+27580
+115120
+42559
+60477
+843822
+90680
+1891720
+57232
 
 lib.c:ts_language_lookup_shared_set
 # Func Hash:
@@ -2848,11 +3078,11 @@ lib.c:ts_language_lookup_shared_set
 # Num Counters:
 5
 # Counter Values:
-1705286
-5193880
-916787
-2166092
-916787
+1694414
+5031340
+1041370
+2099858
+1041370
 
 lib.c:ts_language_lookup_small_row
 # Func Hash:
@@ -2860,10 +3090,10 @@ lib.c:ts_language_lookup_small_row
 # Num Counters:
 4
 # Counter Values:
-2158391
-12658
-5867
-304269
+1284383
+5935
+4677
+390791
 
 lib.c:ts_language_lookup_with_descriptor
 # Func Hash:
@@ -2871,8 +3101,8 @@ lib.c:ts_language_lookup_with_descriptor
 # Num Counters:
 2
 # Counter Values:
-304269
-63331
+390791
+67068
 
 lib.c:ts_language_reduce_action
 # Func Hash:
@@ -2880,7 +3110,7 @@ lib.c:ts_language_reduce_action
 # Num Counters:
 1
 # Counter Values:
-8265246
+5550408
 
 lib.c:ts_language_small_set_contains
 # Func Hash:
@@ -2888,9 +3118,9 @@ lib.c:ts_language_small_set_contains
 # Num Counters:
 3
 # Counter Values:
-316927
-308568
-246805
+396726
+394687
+328400
 
 lib.c:ts_language_uses_block_table
 # Func Hash:
@@ -2898,8 +3128,8 @@ lib.c:ts_language_uses_block_table
 # Num Counters:
 2
 # Counter Values:
-2662812
-2567839
+1555001
+1555001
 
 lib.c:ts_language_write_symbol_as_dot_string
 # Func Hash:
@@ -2922,9 +3152,9 @@ lib.c:ts_lex_action_is_skip
 # Num Counters:
 3
 # Counter Values:
-8582
+3438
 0
-8582
+3438
 
 lib.c:ts_lex_action_next_state
 # Func Hash:
@@ -2932,8 +3162,8 @@ lib.c:ts_lex_action_next_state
 # Num Counters:
 2
 # Counter Values:
-8582
-8582
+3438
+3438
 
 lib.c:ts_lex_apply_accept
 # Func Hash:
@@ -2941,12 +3171,12 @@ lib.c:ts_lex_apply_accept
 # Num Counters:
 6
 # Counter Values:
-2139637
-740651
-1398830
-1393320
+1174619
+412373
+761802
+756352
 0
-1393320
+756352
 
 lib.c:ts_lex_apply_ext_accept
 # Func Hash:
@@ -2954,19 +3184,19 @@ lib.c:ts_lex_apply_ext_accept
 # Num Counters:
 13
 # Counter Values:
-156
-50
-118
+444
+342
+396
 0
-38
+48
 0
 0
-38
-38
+48
+48
 0
-38
-38
-38
+48
+48
+48
 
 lib.c:ts_lex_apply_fallback_accept
 # Func Hash:
@@ -2974,14 +3204,14 @@ lib.c:ts_lex_apply_fallback_accept
 # Num Counters:
 8
 # Counter Values:
-50
-50
-50
-50
-50
+342
+342
+342
+342
+342
 0
 0
-50
+342
 
 lib.c:ts_lex_apply_transition
 # Func Hash:
@@ -2989,10 +3219,10 @@ lib.c:ts_lex_apply_transition
 # Num Counters:
 5
 # Counter Values:
-1811909
-1811781
-318613
-128
+1003645
+1003645
+163203
+0
 0
 
 lib.c:ts_lex_ascii_next
@@ -3001,12 +3231,12 @@ lib.c:ts_lex_ascii_next
 # Num Counters:
 6
 # Counter Values:
-6608801
-961138
-858
-5647010
-5646805
-3598844
+4423257
+658062
+1196
+3764520
+3763999
+2435276
 
 lib.c:ts_lex_ascii_self_loop
 # Func Hash:
@@ -3014,11 +3244,11 @@ lib.c:ts_lex_ascii_self_loop
 # Num Counters:
 5
 # Counter Values:
-1660923
-9209365
-231
-1660104
-5204261
+1191337
+7044157
+709
+1190001
+4054936
 
 lib.c:ts_lex_can_lookup_keyword
 # Func Hash:
@@ -3026,13 +3256,13 @@ lib.c:ts_lex_can_lookup_keyword
 # Num Counters:
 8
 # Counter Values:
-1593030
-1577374
-1593030
-1577374
+1093438
+1093438
+1093438
+1093438
 0
 0
-788687
+546719
 0
 
 lib.c:ts_lex_can_run_unicode_fast
@@ -3041,17 +3271,17 @@ lib.c:ts_lex_can_run_unicode_fast
 # Num Counters:
 12
 # Counter Values:
-4042304
-1903430
-1903430
-1919079
-1903430
-1919079
-1919079
-1919079
-1919079
-1919079
-1909297
+2477534
+1303919
+1303919
+1318951
+1303919
+1318951
+1318951
+1318951
+1318951
+1318951
+1310007
 0
 
 lib.c:ts_lex_can_run_utf8_ascii
@@ -3060,18 +3290,18 @@ lib.c:ts_lex_can_run_utf8_ascii
 # Num Counters:
 14
 # Counter Values:
-4449400
-2220252
-2220283
-2220252
-2220283
-2220283
-2221572
-2220283
-2221572
-2221572
-2224700
-2221572
+2938010
+1465585
+1465771
+1465585
+1465771
+1465771
+1466017
+1465771
+1466017
+1466017
+1469005
+1466017
 0
 0
 
@@ -3081,10 +3311,10 @@ lib.c:ts_lex_char_class
 # Num Counters:
 4
 # Counter Values:
-2148243
-12026
-2136089
-128
+1178217
+11962
+1166035
+220
 
 lib.c:ts_lex_check_accept_decode_error
 # Func Hash:
@@ -3092,8 +3322,8 @@ lib.c:ts_lex_check_accept_decode_error
 # Num Counters:
 3
 # Counter Values:
-1398918
-1398918
+762192
+762192
 0
 
 lib.c:ts_lex_check_dead_end_hit
@@ -3102,10 +3332,10 @@ lib.c:ts_lex_check_dead_end_hit
 # Num Counters:
 6
 # Counter Values:
-4101
+594
 0
-1207
-2890
+16
+576
 2
 0
 
@@ -3115,16 +3345,16 @@ lib.c:ts_lex_collect_dead_samples
 # Num Counters:
 11
 # Counter Values:
-8
-8590
+6
+3444
 0
 6
 6
-8
-8582
+6
+3438
 0
 0
-14
+2
 0
 
 lib.c:ts_lex_comment_stop
@@ -3133,9 +3363,9 @@ lib.c:ts_lex_comment_stop
 # Num Counters:
 10
 # Counter Values:
-2
 0
-2
+0
+0
 0
 0
 0
@@ -3150,14 +3380,14 @@ lib.c:ts_lex_commit_ascii_cursor
 # Num Counters:
 8
 # Counter Values:
-2220252
-13245
+1465585
+6201
 0
-179805
+126593
 0
-2206769
-2207007
-2206769
+1458738
+1459384
+1458738
 
 lib.c:ts_lex_commit_cursor
 # Func Hash:
@@ -3165,21 +3395,21 @@ lib.c:ts_lex_commit_cursor
 # Num Counters:
 15
 # Counter Values:
-1891991
+1297805
 0
-151868
+111409
 0
-1891991
-1558
-1558
-1558
-1888118
-1888136
-1888118
-1888153
-1888136
-1890433
-1888153
+1297805
+863
+865
+863
+1294695
+1294832
+1294695
+1294842
+1294832
+1296940
+1294842
 
 lib.c:ts_lex_dead_hash
 # Func Hash:
@@ -3187,7 +3417,7 @@ lib.c:ts_lex_dead_hash
 # Num Counters:
 1
 # Counter Values:
-3103
+663
 
 lib.c:ts_lex_decode_keyword_char
 # Func Hash:
@@ -3195,19 +3425,19 @@ lib.c:ts_lex_decode_keyword_char
 # Num Counters:
 14
 # Counter Values:
-16
+154
+0
+77
+0
 0
 8
 0
-0
-4
-0
+77
 8
-4
-8
-8
-8
-8
+77
+77
+77
+77
 0
 
 lib.c:ts_lex_decode_non_ascii
@@ -3216,14 +3446,14 @@ lib.c:ts_lex_decode_non_ascii
 # Num Counters:
 9
 # Counter Values:
-5448
-2612
+20553
+9815
+2
 0
+10736
 0
-2826
-0
-10
-10
+2
+2
 0
 
 lib.c:ts_lex_disarm_ext_guard
@@ -3232,8 +3462,8 @@ lib.c:ts_lex_disarm_ext_guard
 # Num Counters:
 2
 # Counter Values:
-2890
-46
+1662
+0
 
 lib.c:ts_lex_end_ascii_run
 # Func Hash:
@@ -3241,8 +3471,8 @@ lib.c:ts_lex_end_ascii_run
 # Num Counters:
 2
 # Counter Values:
-2220252
-320038
+1465585
+165752
 
 lib.c:ts_lex_ensure_dead_cache
 # Func Hash:
@@ -3250,11 +3480,11 @@ lib.c:ts_lex_ensure_dead_cache
 # Num Counters:
 5
 # Counter Values:
-8
+6
 0
 0
 0
-8
+6
 
 lib.c:ts_lex_error_attempt_hash
 # Func Hash:
@@ -3262,7 +3492,7 @@ lib.c:ts_lex_error_attempt_hash
 # Num Counters:
 1
 # Counter Values:
-2317
+12635
 
 lib.c:ts_lex_fast_limit
 # Func Hash:
@@ -3270,11 +3500,11 @@ lib.c:ts_lex_fast_limit
 # Num Counters:
 5
 # Counter Values:
-1903430
-2713
-2684
-2713
-2684
+1303919
+562
+550
+562
+550
 
 lib.c:ts_lex_fast_next
 # Func Hash:
@@ -3282,13 +3512,13 @@ lib.c:ts_lex_fast_next
 # Num Counters:
 7
 # Counter Values:
-5601720
-870520
-4446
-4133
-4355
-4133
-2461
+3897293
+613448
+2426
+1544
+2400
+1544
+1064
 
 lib.c:ts_lex_fast_self_loop
 # Func Hash:
@@ -3296,11 +3526,11 @@ lib.c:ts_lex_fast_self_loop
 # Num Counters:
 5
 # Counter Values:
-1321115
-1319476
-639
-1318921
-249
+1011901
+1011110
+570
+1010564
+860
 
 lib.c:ts_lex_finish_fast_step
 # Func Hash:
@@ -3308,8 +3538,8 @@ lib.c:ts_lex_finish_fast_step
 # Num Counters:
 2
 # Counter Values:
-8086839
-1681250
+5551046
+1176470
 
 lib.c:ts_lex_finish_keyword_state
 # Func Hash:
@@ -3317,8 +3547,8 @@ lib.c:ts_lex_finish_keyword_state
 # Num Counters:
 2
 # Counter Values:
-559498
-424632
+382138
+300002
 
 lib.c:ts_lex_free_dead_cache
 # Func Hash:
@@ -3326,8 +3556,8 @@ lib.c:ts_lex_free_dead_cache
 # Num Counters:
 2
 # Counter Values:
-8445
-8437
+9083
+9077
 
 lib.c:ts_lex_grow_dead_slots
 # Func Hash:
@@ -3346,10 +3576,10 @@ lib.c:ts_lex_grow_error_slots
 # Num Counters:
 4
 # Counter Values:
-222
-6
-512
-256
+398
+50
+7680
+3840
 
 lib.c:ts_lex_has_long_lookahead
 # Func Hash:
@@ -3357,14 +3587,14 @@ lib.c:ts_lex_has_long_lookahead
 # Num Counters:
 8
 # Counter Values:
-8
-2
-8
+6
+0
+6
 0
 0
 0
-8
-8
+6
+6
 
 lib.c:ts_lex_insert_dead_slot
 # Func Hash:
@@ -3372,11 +3602,11 @@ lib.c:ts_lex_insert_dead_slot
 # Num Counters:
 8
 # Counter Values:
-209
+85
 0
 0
-214
-209
+85
+85
 0
 0
 0
@@ -3387,8 +3617,8 @@ lib.c:ts_lex_insert_error_attempt
 # Num Counters:
 2
 # Counter Values:
-1105
-184
+7895
+2413
 
 lib.c:ts_lex_intern_dead_end
 # Func Hash:
@@ -3396,7 +3626,7 @@ lib.c:ts_lex_intern_dead_end
 # Num Counters:
 7
 # Counter Values:
-8
+6
 0
 0
 0
@@ -3410,13 +3640,13 @@ lib.c:ts_lex_is_ext_line_break
 # Num Counters:
 7
 # Counter Values:
-8
-8
-8
-8
-8
-8
-8
+0
+0
+0
+0
+0
+0
+0
 
 lib.c:ts_lex_is_ext_prefix_char
 # Func Hash:
@@ -3424,22 +3654,22 @@ lib.c:ts_lex_is_ext_prefix_char
 # Num Counters:
 37
 # Counter Values:
-2468
-2468
-717
-699
-717
-717
-727
-717
-727
-727
-727
-727
-840
-727
-1886
-840
+1226
+1226
+572
+572
+572
+572
+572
+572
+572
+572
+572
+572
+582
+572
+1226
+582
 0
 0
 0
@@ -3468,9 +3698,9 @@ lib.c:ts_lex_keyword_step
 # Num Counters:
 4
 # Counter Values:
-4043408
-4043408
-6
+2707940
+2707940
+4
 0
 
 lib.c:ts_lex_lookup_action
@@ -3479,11 +3709,11 @@ lib.c:ts_lex_lookup_action
 # Num Counters:
 5
 # Counter Values:
-2158732
-97356
-2061376
-2061376
-1291742
+1208722
+51284
+1157438
+1157438
+581973
 
 lib.c:ts_lex_lookup_keyword_ascii
 # Func Hash:
@@ -3491,16 +3721,16 @@ lib.c:ts_lex_lookup_keyword_ascii
 # Num Counters:
 10
 # Counter Values:
-1577374
-788687
-5061278
-16
-511168
-51708
-3667838
-966146
-6
-559498
+1093438
+546719
+3419236
+154
+316704
+36414
+2457938
+674728
+4
+382138
 
 lib.c:ts_lex_lookup_keyword_fast
 # Func Hash:
@@ -3508,10 +3738,10 @@ lib.c:ts_lex_lookup_keyword_fast
 # Num Counters:
 5
 # Counter Values:
-1577374
-788687
+1093438
+546719
 0
-788687
+546719
 0
 
 lib.c:ts_lex_lookup_keyword_from
@@ -3520,11 +3750,11 @@ lib.c:ts_lex_lookup_keyword_from
 # Num Counters:
 6
 # Counter Values:
-16
-16
+154
+154
 0
 0
-16
+154
 0
 
 lib.c:ts_lex_loop_exceptions
@@ -3533,16 +3763,16 @@ lib.c:ts_lex_loop_exceptions
 # Num Counters:
 10
 # Counter Values:
-249
-456
-233
-6067
-6073
-6067
-915
-921
-915
-10
+860
+2016
+830
+3285
+3294
+3285
+27
+36
+27
+21
 
 lib.c:ts_lex_maybe_record_dead_ends
 # Func Hash:
@@ -3550,16 +3780,16 @@ lib.c:ts_lex_maybe_record_dead_ends
 # Num Counters:
 10
 # Counter Values:
-4449396
-4413004
-4449388
-8
-8
-8
-8
-7786
-8
-8
+2938008
+2918692
+2938002
+6
+6
+6
+6
+10930
+6
+6
 
 lib.c:ts_lex_next_action
 # Func Hash:
@@ -3567,9 +3797,9 @@ lib.c:ts_lex_next_action
 # Num Counters:
 8
 # Counter Values:
-2139637
+1174619
 0
-2127617
+1162663
 0
 0
 0
@@ -3596,9 +3826,9 @@ lib.c:ts_lex_push_dead_sample
 # Num Counters:
 3
 # Counter Values:
-229
-9
-1
+89
+6
+0
 
 lib.c:ts_lex_read_keyword_unit
 # Func Hash:
@@ -3606,8 +3836,8 @@ lib.c:ts_lex_read_keyword_unit
 # Num Counters:
 3
 # Counter Values:
-5061278
-2530639
+3419236
+1709618
 0
 
 lib.c:ts_lex_read_u16le
@@ -3616,7 +3846,7 @@ lib.c:ts_lex_read_u16le
 # Num Counters:
 1
 # Counter Values:
-17510810
+13153547
 
 lib.c:ts_lex_read_u32
 # Func Hash:
@@ -3624,7 +3854,7 @@ lib.c:ts_lex_read_u32
 # Num Counters:
 1
 # Counter Values:
-3198
+2219
 
 lib.c:ts_lex_record_simple_accept
 # Func Hash:
@@ -3632,8 +3862,8 @@ lib.c:ts_lex_record_simple_accept
 # Num Counters:
 2
 # Counter Values:
-6054568
-6037752
+4078356
+4078356
 
 lib.c:ts_lex_replay_action
 # Func Hash:
@@ -3641,9 +3871,9 @@ lib.c:ts_lex_replay_action
 # Num Counters:
 5
 # Counter Values:
-8590
+3444
 0
-8584
+3438
 0
 0
 
@@ -3653,7 +3883,7 @@ lib.c:ts_lex_restore_ext_eof_state
 # Num Counters:
 1
 # Counter Values:
-653
+572
 
 lib.c:ts_lex_restore_fallback_accept
 # Func Hash:
@@ -3661,8 +3891,8 @@ lib.c:ts_lex_restore_fallback_accept
 # Num Counters:
 2
 # Counter Values:
-118
-68
+396
+54
 
 lib.c:ts_lex_run_fallback
 # Func Hash:
@@ -3670,12 +3900,12 @@ lib.c:ts_lex_run_fallback
 # Num Counters:
 7
 # Counter Values:
-2230128
+1473819
 0
-2230128
-702558
+1473819
+304761
 0
-2230128
+1473819
 0
 
 lib.c:ts_lex_run_loop
@@ -3684,18 +3914,18 @@ lib.c:ts_lex_run_loop
 # Num Counters:
 13
 # Counter Values:
-2230128
-4042308
-4
-4101
-4
-1902396
-271
-12020
-12020
-327728
-1811909
-5424
+1473819
+2477536
+2
+594
+2
+1302843
+72
+11964
+11956
+170974
+1003645
+5450
 0
 
 lib.c:ts_lex_sample_dead_block
@@ -3704,9 +3934,9 @@ lib.c:ts_lex_sample_dead_block
 # Num Counters:
 4
 # Counter Values:
-8590
-6
-8355
+3444
+2
+3353
 0
 
 lib.c:ts_lex_scan_comment_body
@@ -3715,11 +3945,11 @@ lib.c:ts_lex_scan_comment_body
 # Num Counters:
 6
 # Counter Values:
-2844
-478182
-2842
-14356
-2842
+1662
+242618
+1662
+7230
+1662
 0
 
 lib.c:ts_lex_scan_ext_eof_suffix
@@ -3728,18 +3958,18 @@ lib.c:ts_lex_scan_ext_eof_suffix
 # Num Counters:
 13
 # Counter Values:
-4
-7004
-7004
-7004
-0
-24
-0
-184
-6820
-6820
-6820
-6820
+2
+692
+692
+692
+2
+14
+2
+12
+678
+678
+678
+678
 0
 
 lib.c:ts_lex_seek_comment_boundary
@@ -3748,14 +3978,14 @@ lib.c:ts_lex_seek_comment_boundary
 # Num Counters:
 12
 # Counter Values:
-2
 0
 0
 0
 0
 0
 0
-2
+0
+0
 0
 0
 0
@@ -3767,14 +3997,14 @@ lib.c:ts_lex_seek_ext_block_comment
 # Num Counters:
 9
 # Counter Values:
-653
-1570
-1570
-1570
-917
+572
+1226
+1226
+1226
+654
 0
-649
-4
+570
+2
 0
 
 lib.c:ts_lex_select_view
@@ -3783,8 +4013,8 @@ lib.c:ts_lex_select_view
 # Num Counters:
 2
 # Counter Values:
-4449400
-4433705
+2938010
+2937965
 
 lib.c:ts_lex_skip_ext_line_comment
 # Func Hash:
@@ -3805,7 +4035,7 @@ lib.c:ts_lex_state_meta
 # Num Counters:
 1
 # Counter Values:
-7749963
+5075510
 
 lib.c:ts_lex_state_meta_as
 # Func Hash:
@@ -3813,8 +4043,8 @@ lib.c:ts_lex_state_meta_as
 # Num Counters:
 2
 # Counter Values:
-19979524
-19979524
+13299987
+13299987
 
 lib.c:ts_lex_step_ascii
 # Func Hash:
@@ -3822,8 +4052,8 @@ lib.c:ts_lex_step_ascii
 # Num Counters:
 2
 # Counter Values:
-22082374
-577326
+16653573
+450439
 
 lib.c:ts_lex_step_ext_guard_body
 # Func Hash:
@@ -3843,13 +4073,13 @@ lib.c:ts_lex_step_ext_guard_prefix
 # Num Counters:
 7
 # Counter Values:
-902
-4
-4
 0
 0
 0
-852
+0
+0
+0
+0
 
 lib.c:ts_lex_step_one
 # Func Hash:
@@ -3857,10 +4087,10 @@ lib.c:ts_lex_step_one
 # Num Counters:
 4
 # Counter Values:
-3698290
-3168
-2948
-3695116
+2593374
+1649
+867
+2591723
 
 lib.c:ts_lex_step_simple_meta
 # Func Hash:
@@ -3868,11 +4098,11 @@ lib.c:ts_lex_step_simple_meta
 # Num Counters:
 5
 # Counter Values:
-5601720
-1034
-2781071
-1902396
-1890933
+3897293
+1076
+1912133
+1302843
+1297624
 
 lib.c:ts_lex_step_unicode_chunk
 # Func Hash:
@@ -3880,12 +4110,12 @@ lib.c:ts_lex_step_unicode_chunk
 # Num Counters:
 6
 # Counter Values:
-4042304
-2138874
-1902396
-271
-271
-271
+2477534
+1173615
+1302843
+72
+72
+72
 
 lib.c:ts_lex_unicode_action
 # Func Hash:
@@ -3893,8 +4123,8 @@ lib.c:ts_lex_unicode_action
 # Num Counters:
 2
 # Counter Values:
-403
-186
+1482
+73
 
 lib.c:ts_lex_unicode_class
 # Func Hash:
@@ -3902,7 +4132,7 @@ lib.c:ts_lex_unicode_class
 # Num Counters:
 1
 # Counter Values:
-189
+279
 
 lib.c:ts_lex_unicode_fast
 # Func Hash:
@@ -3910,16 +4140,16 @@ lib.c:ts_lex_unicode_fast
 # Num Counters:
 10
 # Counter Values:
-1903430
-5601720
-1903430
-1321115
-1903286
-422
-144
-1891991
-1890433
-1887572
+1303919
+3897293
+1303919
+1011901
+1303673
+627
+246
+1297805
+1296940
+1294645
 
 lib.c:ts_lex_unicode_index
 # Func Hash:
@@ -3927,9 +4157,9 @@ lib.c:ts_lex_unicode_index
 # Num Counters:
 3
 # Counter Values:
-375
-2504
-1242
+352
+1443
+518
 
 lib.c:ts_lex_unicode_range
 # Func Hash:
@@ -3937,8 +4167,8 @@ lib.c:ts_lex_unicode_range
 # Num Counters:
 2
 # Counter Values:
-192
-170
+82
+68
 
 lib.c:ts_lex_unicode_self_loop
 # Func Hash:
@@ -3946,16 +4176,16 @@ lib.c:ts_lex_unicode_self_loop
 # Num Counters:
 10
 # Counter Values:
-249
-177
-8463
-5055
-3092
-247
-2
-5371
-104
-2
+860
+528
+45700
+24181
+25693
+787
+71
+20005
+82
+69
 
 lib.c:ts_lex_unpack_view
 # Func Hash:
@@ -3963,7 +4193,7 @@ lib.c:ts_lex_unpack_view
 # Num Counters:
 2
 # Counter Values:
-61
+59
 0
 
 lib.c:ts_lex_utf16_ascii_self_loop
@@ -3972,11 +4202,11 @@ lib.c:ts_lex_utf16_ascii_self_loop
 # Num Counters:
 5
 # Counter Values:
-1319476
-7762807
-177
-1318744
-4342938
+1011110
+6235522
+528
+1010036
+3686523
 
 lib.c:ts_lex_utf16le_next
 # Func Hash:
@@ -3984,10 +4214,10 @@ lib.c:ts_lex_utf16le_next
 # Num Counters:
 5
 # Counter Values:
-4726754
-695
-4725982
-3029249
+3281419
+604
+3280269
+2120751
 0
 
 lib.c:ts_lex_utf8_ascii_fast
@@ -3996,13 +4226,13 @@ lib.c:ts_lex_utf8_ascii_fast
 # Num Counters:
 7
 # Counter Values:
-2220252
-6608801
-980
-3273497
-2219272
-2205990
-1659284
+1465585
+4423257
+1394
+2166223
+1464191
+1459299
+1190546
 
 lib.c:ts_lex_utf8_unicode_next
 # Func Hash:
@@ -4010,9 +4240,9 @@ lib.c:ts_lex_utf8_unicode_next
 # Num Counters:
 3
 # Counter Values:
-313
-91
-222
+882
+28
+854
 
 lib.c:ts_lex_validate_accept
 # Func Hash:
@@ -4180,14 +4410,14 @@ lib.c:ts_lexer__advance_ascii_display_column
 # Num Counters:
 8
 # Counter Values:
-179273
-471603
+151167
+424403
 0
-471603
-471603
+424403
+424403
 0
 0
-471603
+424403
 
 lib.c:ts_lexer__advance_display_column
 # Func Hash:
@@ -4195,18 +4425,18 @@ lib.c:ts_lexer__advance_display_column
 # Num Counters:
 13
 # Counter Values:
-1816909
-78020
-1738889
-69976
+1947973
+32734
+1915239
+73645
 0
 0
 0
 0
-1668913
-1668913
-1668913
-674
+1841594
+1841594
+1841594
+926
 0
 
 lib.c:ts_lexer__advance_fast
@@ -4215,16 +4445,16 @@ lib.c:ts_lexer__advance_fast
 # Num Counters:
 10
 # Counter Values:
-20124741
-9147778
-28088
-20098685
-20096653
-682
-1722341
-848904
-6187230
-5504746
+12140584
+5563004
+26038
+12115714
+12114546
+382
+1900677
+539182
+3305643
+3026043
 
 lib.c:ts_lexer__advance_position
 # Func Hash:
@@ -4232,12 +4462,12 @@ lib.c:ts_lexer__advance_position
 # Num Counters:
 6
 # Counter Values:
-94568
+47296
 0
-20098
-264
-264
-74206
+18936
+272
+260
+28100
 
 lib.c:ts_lexer__advance_slow
 # Func Hash:
@@ -4245,8 +4475,8 @@ lib.c:ts_lexer__advance_slow
 # Num Counters:
 12
 # Counter Values:
-29034
-5506
+26676
+5536
 0
 0
 0
@@ -4264,15 +4494,15 @@ lib.c:ts_lexer__advance_units
 # Num Counters:
 10
 # Counter Values:
-75775
-364
-72006
-72006
-72006
+44358
+214
+43160
+43160
+43160
 0
 0
 0
-72006
+43160
 0
 
 lib.c:ts_lexer__advance_utf16_be
@@ -4289,7 +4519,7 @@ lib.c:ts_lexer__advance_utf16_le
 # Num Counters:
 1
 # Counter Values:
-10976963
+6577580
 
 lib.c:ts_lexer__advance_utf8
 # Func Hash:
@@ -4297,7 +4527,7 @@ lib.c:ts_lexer__advance_utf8
 # Num Counters:
 1
 # Counter Values:
-9147778
+5563004
 
 lib.c:ts_lexer__ascii_columns
 # Func Hash:
@@ -4305,13 +4535,13 @@ lib.c:ts_lexer__ascii_columns
 # Num Counters:
 7
 # Counter Values:
-637330
-1321
-539009
-458057
-179273
-179273
-71
+330441
+3428
+286752
+179274
+151167
+151167
+130
 
 lib.c:ts_lexer__at_position
 # Func Hash:
@@ -4319,9 +4549,9 @@ lib.c:ts_lexer__at_position
 # Num Counters:
 3
 # Counter Values:
-4317430
-2364978
-2362416
+2252158
+1186389
+1183024
 
 lib.c:ts_lexer__checkpoint_columns
 # Func Hash:
@@ -4329,9 +4559,9 @@ lib.c:ts_lexer__checkpoint_columns
 # Num Counters:
 3
 # Counter Values:
-28078
-24822
-15148
+30352
+14780
+18682
 
 lib.c:ts_lexer__checkpoint_query_columns
 # Func Hash:
@@ -4339,12 +4569,12 @@ lib.c:ts_lexer__checkpoint_query_columns
 # Num Counters:
 6
 # Counter Values:
-28048
-7118
-94090
-101278
-94090
-20860
+30352
+27046
+106851
+112681
+106851
+24522
 
 lib.c:ts_lexer__clear_chunk
 # Func Hash:
@@ -4352,7 +4582,7 @@ lib.c:ts_lexer__clear_chunk
 # Num Counters:
 1
 # Counter Values:
-4263
+4542
 
 lib.c:ts_lexer__clear_column_checkpoints
 # Func Hash:
@@ -4360,8 +4590,8 @@ lib.c:ts_lexer__clear_column_checkpoints
 # Num Counters:
 2
 # Counter Values:
-4173
-16692
+4495
+17980
 
 lib.c:ts_lexer__column_checkpoint
 # Func Hash:
@@ -4369,7 +4599,7 @@ lib.c:ts_lexer__column_checkpoint
 # Num Counters:
 1
 # Counter Values:
-4604990
+2352707
 
 lib.c:ts_lexer__decode_fn
 # Func Hash:
@@ -4377,9 +4607,9 @@ lib.c:ts_lexer__decode_fn
 # Num Counters:
 4
 # Counter Values:
-2527
-1347
-1180
+2269
+1369
+900
 0
 
 lib.c:ts_lexer__decode_next_ascii
@@ -4388,9 +4618,9 @@ lib.c:ts_lexer__decode_next_ascii
 # Num Counters:
 3
 # Counter Values:
-20096653
-9133734
-10962919
+12114546
+5549984
+6564562
 
 lib.c:ts_lexer__decode_split_lookahead
 # Func Hash:
@@ -4412,18 +4642,18 @@ lib.c:ts_lexer__do_advance
 # Num Counters:
 12
 # Counter Values:
-94568
+47296
 0
 0
-94568
-94568
+47296
+47296
 0
 0
-17846
-94568
-20550
-94568
-74018
+17114
+47296
+19334
+47296
+27962
 
 lib.c:ts_lexer__encoding_is_native
 # Func Hash:
@@ -4431,10 +4661,10 @@ lib.c:ts_lexer__encoding_is_native
 # Num Counters:
 4
 # Counter Values:
-611994
-305999
+362714
+181357
 0
-305999
+181357
 
 lib.c:ts_lexer__eof
 # Func Hash:
@@ -4442,7 +4672,7 @@ lib.c:ts_lexer__eof
 # Num Counters:
 1
 # Counter Values:
-4605633
+2806107
 
 lib.c:ts_lexer__first_included_range
 # Func Hash:
@@ -4450,8 +4680,8 @@ lib.c:ts_lexer__first_included_range
 # Num Counters:
 15
 # Counter Values:
-2770243
-2770243
+1684676
+1684676
 0
 0
 0
@@ -4472,7 +4702,7 @@ lib.c:ts_lexer__get_checkpoint
 # Num Counters:
 1
 # Counter Values:
-410657
+230399
 
 lib.c:ts_lexer__get_chunk
 # Func Hash:
@@ -4480,8 +4710,8 @@ lib.c:ts_lexer__get_chunk
 # Num Counters:
 2
 # Counter Values:
-41851
-20582
+39372
+19388
 
 lib.c:ts_lexer__get_column
 # Func Hash:
@@ -4489,8 +4719,8 @@ lib.c:ts_lexer__get_column
 # Num Counters:
 2
 # Counter Values:
-20930
-2948
+3306
+474
 
 lib.c:ts_lexer__get_display_column
 # Func Hash:
@@ -4498,11 +4728,11 @@ lib.c:ts_lexer__get_display_column
 # Num Counters:
 5
 # Counter Values:
-7118
+27046
 0
-3240
-3878
-3878
+1954
+25092
+25092
 
 lib.c:ts_lexer__get_mark_end
 # Func Hash:
@@ -4518,7 +4748,7 @@ lib.c:ts_lexer__get_mark_end_checkpoint
 # Num Counters:
 1
 # Counter Values:
-1970
+13094
 
 lib.c:ts_lexer__get_position
 # Func Hash:
@@ -4526,7 +4756,7 @@ lib.c:ts_lexer__get_position
 # Num Counters:
 1
 # Counter Values:
-635226
+488355
 
 lib.c:ts_lexer__includes_span
 # Func Hash:
@@ -4534,10 +4764,10 @@ lib.c:ts_lexer__includes_span
 # Num Counters:
 9
 # Counter Values:
-131999
+70256
 0
-131999
-131999
+70256
+70256
 0
 0
 0
@@ -4550,8 +4780,8 @@ lib.c:ts_lexer__increment_column_data
 # Num Counters:
 2
 # Counter Values:
-74206
-71806
+28100
+25986
 
 lib.c:ts_lexer__invalidate_column_data
 # Func Hash:
@@ -4559,7 +4789,7 @@ lib.c:ts_lexer__invalidate_column_data
 # Num Counters:
 1
 # Counter Values:
-693909
+328953
 
 lib.c:ts_lexer__is_at_included_range_start
 # Func Hash:
@@ -4567,9 +4797,9 @@ lib.c:ts_lexer__is_at_included_range_start
 # Num Counters:
 5
 # Counter Values:
-273938
-1742
-271784
+321100
+1046
+319586
 0
 0
 
@@ -4600,11 +4830,11 @@ lib.c:ts_lexer__mark_end
 # Num Counters:
 5
 # Counter Values:
-5968194
-2772490
-2772490
-2772490
-1206288
+3595123
+1427285
+1427285
+1427285
+606057
 
 lib.c:ts_lexer__mark_end_at
 # Func Hash:
@@ -4612,8 +4842,8 @@ lib.c:ts_lexer__mark_end_at
 # Num Counters:
 2
 # Counter Values:
-5102
-30
+17248
+0
 
 lib.c:ts_lexer__mark_start
 # Func Hash:
@@ -4621,7 +4851,7 @@ lib.c:ts_lexer__mark_start
 # Num Counters:
 1
 # Counter Values:
-1467404
+799832
 
 lib.c:ts_lexer__needs_more_character_bytes
 # Func Hash:
@@ -4643,14 +4873,14 @@ lib.c:ts_lexer__peek_units
 # Num Counters:
 8
 # Counter Values:
-617978
-5984
-611994
-611994
-611994
-611994
-611994
-611994
+369686
+6972
+362714
+362714
+362714
+362714
+362714
+362714
 
 lib.c:ts_lexer__previous_nonempty_range
 # Func Hash:
@@ -4658,7 +4888,7 @@ lib.c:ts_lexer__previous_nonempty_range
 # Num Counters:
 3
 # Counter Values:
-3008
+3472
 0
 0
 
@@ -4680,16 +4910,16 @@ lib.c:ts_lexer__replay_columns
 # Num Counters:
 10
 # Counter Values:
-6188
-3750
+2428
+1908
 0
 0
-6188
-71040
-71040
-71040
-71040
-71040
+2428
+26156
+26156
+26156
+26156
+26156
 
 lib.c:ts_lexer__restore_columns
 # Func Hash:
@@ -4697,11 +4927,11 @@ lib.c:ts_lexer__restore_columns
 # Num Counters:
 5
 # Counter Values:
-692534
-606868
-499664
-619160
-619160
+325484
+288004
+249151
+295770
+295770
 
 lib.c:ts_lexer__restore_query_checkpoint
 # Func Hash:
@@ -4709,26 +4939,26 @@ lib.c:ts_lexer__restore_query_checkpoint
 # Num Counters:
 22
 # Counter Values:
-6188
-3240
-24752
-12947
-12947
-12960
-11766
+2428
+1954
+9712
+7797
+7797
+7816
+1863
 0
 0
-2463
-18810
-2463
-22484
-22490
-22484
-24713
-22490
-3699
-3674
-3750
+520
+6209
+520
+6964
+7116
+6964
+9660
+7116
+755
+755
+1908
 0
 0
 
@@ -4738,13 +4968,13 @@ lib.c:ts_lexer__same_line_origin
 # Num Counters:
 7
 # Counter Values:
-18810
-2463
-2463
-2463
-2463
-2463
-2463
+6209
+520
+520
+520
+520
+520
+520
 
 lib.c:ts_lexer__seek_included_range
 # Func Hash:
@@ -4752,12 +4982,12 @@ lib.c:ts_lexer__seek_included_range
 # Num Counters:
 6
 # Counter Values:
-2638244
-2638244
-2638244
-2638244
-2638244
-10765
+1614420
+1614420
+1614420
+1614420
+1614420
+11229
 
 lib.c:ts_lexer__select_advance
 # Func Hash:
@@ -4765,10 +4995,10 @@ lib.c:ts_lexer__select_advance
 # Num Counters:
 5
 # Counter Values:
-4140
+4464
 0
-2070
-2070
+2232
+2232
 0
 
 lib.c:ts_lexer__set_column_data
@@ -4777,8 +5007,8 @@ lib.c:ts_lexer__set_column_data
 # Num Counters:
 2
 # Counter Values:
-945226
-669264
+603882
+456597
 
 lib.c:ts_lexer__set_range_start
 # Func Hash:
@@ -4796,16 +5026,16 @@ lib.c:ts_lexer__update_ascii_limit
 # Num Counters:
 16
 # Counter Values:
-2759599
+1668236
 0
-2759599
-2759599
-2759599
-2759599
-2759599
-2759599
-2759599
-2759599
+1668236
+1668236
+1668236
+1668236
+1668236
+1668236
+1668236
+1668236
 0
 0
 0
@@ -4819,11 +5049,11 @@ lib.c:ts_lexer_advance_ext_guarded
 # Num Counters:
 8
 # Counter Values:
-910
 0
 0
-902
-8
+0
+0
+0
 0
 0
 0
@@ -4834,8 +5064,8 @@ lib.c:ts_lexer_begin_external_scan
 # Num Counters:
 2
 # Counter Values:
-4112500
-1350
+2559971
+0
 
 lib.c:ts_lexer_code_unit_shift
 # Func Hash:
@@ -4843,9 +5073,9 @@ lib.c:ts_lexer_code_unit_shift
 # Num Counters:
 3
 # Counter Values:
-4140
-2070
-2070
+4464
+2232
+2232
 
 lib.c:ts_lexer_encoding
 # Func Hash:
@@ -4853,7 +5083,7 @@ lib.c:ts_lexer_encoding
 # Num Counters:
 1
 # Counter Values:
-20325175
+13441895
 
 lib.c:ts_lexer_end_external_scan
 # Func Hash:
@@ -4861,21 +5091,21 @@ lib.c:ts_lexer_end_external_scan
 # Num Counters:
 15
 # Counter Values:
-4112500
-1304
-661
-682
-15848
-682
-26896
-15848
-4108306
-26896
-4108352
-4108306
+2559971
+0
+623
 669
+14898
 669
-648
+20788
+14898
+2558309
+20788
+2558309
+2558309
+659
+659
+613
 
 lib.c:ts_lexer_finish_fast
 # Func Hash:
@@ -4883,12 +5113,12 @@ lib.c:ts_lexer_finish_fast
 # Num Counters:
 6
 # Counter Values:
-8546238
-200528
-8546238
-200528
-4462320
-2077662
+5497967
+123413
+5497967
+123413
+2956328
+1437170
 
 lib.c:ts_lexer_goto
 # Func Hash:
@@ -4896,16 +5126,16 @@ lib.c:ts_lexer_goto
 # Num Counters:
 10
 # Counter Values:
-2638244
-689736
-692534
-689736
-2638244
-70
-2612782
-2612730
-2612712
-692534
+1614420
+324458
+325484
+324458
+1614420
+78
+1589895
+1589859
+1589817
+325484
 
 lib.c:ts_lexer_jump_to_ext_eof
 # Func Hash:
@@ -4926,8 +5156,8 @@ lib.c:ts_lexer_reset_fast
 # Num Counters:
 2
 # Counter Values:
-8912788
-2566320
+5615910
+1574327
 
 lib.c:ts_lexer_start_fast
 # Func Hash:
@@ -4935,12 +5165,12 @@ lib.c:ts_lexer_start_fast
 # Num Counters:
 6
 # Counter Values:
-8546238
-4850258
-5940172
-4850258
-5940318
-5940172
+5497967
+3354002
+3892546
+3354002
+3893038
+3892546
 
 lib.c:ts_lexer_token_includes_recovered_comment
 # Func Hash:
@@ -4948,11 +5178,11 @@ lib.c:ts_lexer_token_includes_recovered_comment
 # Num Counters:
 5
 # Counter Values:
-942314
-2
-2
-2
-2
+450816
+0
+0
+0
+0
 
 lib.c:ts_lookahead_iterator__advance
 # Func Hash:
@@ -4960,23 +5190,23 @@ lib.c:ts_lookahead_iterator__advance
 # Num Counters:
 17
 # Counter Values:
-7163200
-2958474
-7059832
-4204726
-1406282
-1861560
-582970
-86258
-223870
-136694
-199676
-136694
-5228
-487184
-613142
-487184
-4086
+5030122
+2818290
+5030122
+2211832
+1047850
+567720
+462878
+75784
+130842
+86480
+118052
+86480
+142
+15730
+18180
+15730
+92
 
 lib.c:ts_lookahead_iterator__is_ordered
 # Func Hash:
@@ -4984,15 +5214,15 @@ lib.c:ts_lookahead_iterator__is_ordered
 # Num Counters:
 9
 # Counter Values:
-1353642
-276980
-113624
-739586
-276980
-1313010
-739586
-1333770
-1313010
+901908
+189248
+67886
+320538
+189248
+900840
+320538
+900840
+900840
 
 lib.c:ts_lookahead_iterator__next
 # Func Hash:
@@ -5000,9 +5230,9 @@ lib.c:ts_lookahead_iterator__next
 # Num Counters:
 3
 # Counter Values:
-7163200
+5030122
 0
-272674
+199924
 
 lib.c:ts_lookahead_iterator__next_bitmap
 # Func Hash:
@@ -5010,9 +5240,9 @@ lib.c:ts_lookahead_iterator__next_bitmap
 # Num Counters:
 3
 # Counter Values:
-1861560
-217522
-41684
+567720
+62926
+12444
 
 lib.c:ts_lookahead_iterator__next_bitset
 # Func Hash:
@@ -5020,10 +5250,10 @@ lib.c:ts_lookahead_iterator__next_bitset
 # Num Counters:
 4
 # Counter Values:
-2958474
-868114
-72640
-2786022
+2818290
+872458
+61654
+2756636
 
 lib.c:ts_lookahead_iterator__next_group
 # Func Hash:
@@ -5031,8 +5261,8 @@ lib.c:ts_lookahead_iterator__next_group
 # Num Counters:
 2
 # Counter Values:
-87176
-21066
+44362
+11268
 
 lib.c:ts_lookahead_iterator__next_set
 # Func Hash:
@@ -5040,10 +5270,10 @@ lib.c:ts_lookahead_iterator__next_set
 # Num Counters:
 4
 # Counter Values:
-1406282
-859984
-672048
-140996
+1047850
+662858
+507758
+116418
 
 lib.c:ts_lookahead_iterator__next_shift
 # Func Hash:
@@ -5051,14 +5281,14 @@ lib.c:ts_lookahead_iterator__next_shift
 # Num Counters:
 8
 # Counter Values:
-1389450
-2555036
-6588
-2548448
-2548448
-1291266
-1517104
-1291266
+938986
+1805866
+21918
+1783948
+1783948
+866374
+1017962
+866374
 
 lib.c:ts_lookahead_iterator__start_small_row
 # Func Hash:
@@ -5066,13 +5296,13 @@ lib.c:ts_lookahead_iterator__start_small_row
 # Num Counters:
 7
 # Counter Values:
-365774
-91228
-58262
-73142
-186648
-102778
-29636
+270558
+84148
+17860
+58404
+151530
+75424
+17020
 
 lib.c:ts_malloc_default
 # Func Hash:
@@ -5080,9 +5310,9 @@ lib.c:ts_malloc_default
 # Num Counters:
 4
 # Counter Values:
-314111
+225166
 0
-314111
+225166
 0
 
 lib.c:ts_mutable_subtree_from_ptr
@@ -5091,7 +5321,7 @@ lib.c:ts_mutable_subtree_from_ptr
 # Num Counters:
 1
 # Counter Values:
-8340033
+5685275
 
 lib.c:ts_mutable_subtree_is_inline
 # Func Hash:
@@ -5099,7 +5329,7 @@ lib.c:ts_mutable_subtree_is_inline
 # Num Counters:
 1
 # Counter Values:
-9458030
+6712428
 
 lib.c:ts_name_roles_after_contexts
 # Func Hash:
@@ -5112,7 +5342,7 @@ lib.c:ts_name_roles_after_contexts
 0
 39
 39
-13
+14
 0
 
 lib.c:ts_name_roles_bind_valid
@@ -5185,48 +5415,53 @@ lib.c:ts_name_roles_check_programs
 46
 0
 0
-2185
+2598
 0
-108
-108
-108
+107
+107
+107
 
 lib.c:ts_name_roles_join
 # Func Hash:
-14934502737093054065
+213153457893569714
 # Num Counters:
-30
+35
 # Counter Values:
-166030
-286
-155578
-286
-176378
-5884
-159866
-143856
-159866
-143856
-159866
-159866
-13328
-5420
-128470
-159866
-138436
-138436
-138436
-159866
-138436
-109320
-107040
-31362
-28
+1038830
+242
+1036172
+242
+1092880
+3232
+1086940
+849764
+1037242
+849764
+1086940
+1086940
+1086940
+1086940
+1086940
+526254
+49698
+164886
+113904
+662582
+1086940
+735860
+735860
+735860
+1086940
+735860
+313100
+311502
+372756
+18
 0
-10634
-139800
-13874
-5136
+54292
+1025194
+9502
+530
 
 lib.c:ts_name_roles_rank_reduction
 # Func Hash:
@@ -5234,8 +5469,8 @@ lib.c:ts_name_roles_rank_reduction
 # Num Counters:
 2
 # Counter Values:
-243758
-226996
+167658
+159598
 
 lib.c:ts_name_roles_reduce
 # Func Hash:
@@ -5243,26 +5478,26 @@ lib.c:ts_name_roles_reduce
 # Num Counters:
 20
 # Counter Values:
-1102606
-995218
-1019026
-995218
-87378
-170958
-87378
-10622
-11376
-10622
-11280
-84434
-76098
-14704
-71628
-61394
-44088
-17672
-17306
-41078
+712420
+663638
+664640
+663638
+50208
+97988
+50208
+7378
+7618
+7378
+3954
+49226
+46254
+9858
+43348
+36396
+26912
+9620
+9484
+25098
 
 lib.c:ts_name_roles_shift
 # Func Hash:
@@ -5270,14 +5505,14 @@ lib.c:ts_name_roles_shift
 # Num Counters:
 8
 # Counter Values:
-236578
-199394
-199394
-120932
-78312
-0
-150
-138
+148238
+124246
+124246
+74910
+49092
+72
+172
+230
 
 lib.c:ts_name_roles_shift_token
 # Func Hash:
@@ -5285,7 +5520,7 @@ lib.c:ts_name_roles_shift_token
 # Num Counters:
 13
 # Counter Values:
-915394
+590708
 0
 0
 0
@@ -5295,9 +5530,9 @@ lib.c:ts_name_roles_shift_token
 0
 0
 0
-236578
-716000
-678816
+148238
+466462
+442470
 
 lib.c:ts_node__alias
 # Func Hash:
@@ -5305,7 +5540,7 @@ lib.c:ts_node__alias
 # Num Counters:
 1
 # Counter Values:
-9135108
+6540356
 
 lib.c:ts_node__child
 # Func Hash:
@@ -5313,12 +5548,12 @@ lib.c:ts_node__child
 # Num Counters:
 6
 # Counter Values:
-5449058
-11193954
-19228034
-10131676
-5449058
-5744896
+3620154
+7973858
+13114390
+6590042
+3620154
+4353704
 
 lib.c:ts_node__child_with_descendant_checked
 # Func Hash:
@@ -5395,11 +5630,11 @@ lib.c:ts_node__direct_field_index
 # Num Counters:
 8
 # Counter Values:
-161670
-262686
-126602
-210414
-136084
+97536
+157326
+77448
+124542
+79878
 0
 0
 0
@@ -5524,10 +5759,10 @@ lib.c:ts_node__is_relevant
 # Num Counters:
 7
 # Counter Values:
-19228034
-19228034
-9135108
-9096358
+13114390
+13114390
+6540356
+6524348
 0
 0
 0
@@ -5569,7 +5804,7 @@ lib.c:ts_node__null
 # Num Counters:
 1
 # Counter Values:
-25586
+17658
 
 lib.c:ts_node__prev_sibling
 # Func Hash:
@@ -5600,12 +5835,12 @@ lib.c:ts_node__relevant_child_count
 # Num Counters:
 6
 # Counter Values:
-9096358
+6524348
 0
 0
 0
-8363428
-8363428
+6238524
+6238524
 
 lib.c:ts_node__starts_at
 # Func Hash:
@@ -5621,7 +5856,7 @@ lib.c:ts_node__subtree
 # Num Counters:
 1
 # Counter Values:
-45506398
+31584566
 
 lib.c:ts_node_child_iterator_done
 # Func Hash:
@@ -5629,7 +5864,7 @@ lib.c:ts_node_child_iterator_done
 # Num Counters:
 1
 # Counter Values:
-19400792
+13215608
 
 lib.c:ts_node_child_iterator_next
 # Func Hash:
@@ -5637,14 +5872,14 @@ lib.c:ts_node_child_iterator_next
 # Num Counters:
 8
 # Counter Values:
-19400792
+13215608
 0
-19400792
-19400792
+13215608
+13215608
 0
-18550018
-1249738
-8070754
+12651644
+588460
+5161872
 
 lib.c:ts_node_iterate_children
 # Func Hash:
@@ -5652,7 +5887,7 @@ lib.c:ts_node_iterate_children
 # Num Counters:
 2
 # Counter Values:
-11330038
+8053736
 0
 
 lib.c:ts_packed_parse_action_is_reduce
@@ -5661,9 +5896,9 @@ lib.c:ts_packed_parse_action_is_reduce
 # Num Counters:
 3
 # Counter Values:
-309836
-198766
-198164
+184086
+103322
+102726
 
 lib.c:ts_packed_reduce_offset
 # Func Hash:
@@ -5671,7 +5906,7 @@ lib.c:ts_packed_reduce_offset
 # Num Counters:
 1
 # Counter Values:
-8265246
+5550408
 
 lib.c:ts_packed_shift_state
 # Func Hash:
@@ -5679,7 +5914,7 @@ lib.c:ts_packed_shift_state
 # Num Counters:
 1
 # Counter Values:
-7274836
+4581130
 
 lib.c:ts_parser__accept
 # Func Hash:
@@ -5687,7 +5922,7 @@ lib.c:ts_parser__accept
 # Num Counters:
 1
 # Counter Values:
-5156
+5576
 
 lib.c:ts_parser__accept_empty_ext_token
 # Func Hash:
@@ -5695,20 +5930,20 @@ lib.c:ts_parser__accept_empty_ext_token
 # Num Counters:
 18
 # Counter Values:
-442214
-20
-6
-1588
-210912
-231302
-231302
-209324
-209324
-209418
-209324
+185052
+8
 0
-1588
-1588
+438
+62922
+122130
+122130
+62484
+62484
+62490
+62484
+0
+438
+438
 0
 0
 0
@@ -5720,127 +5955,135 @@ lib.c:ts_parser__accept_incomplete
 # Num Counters:
 1
 # Counter Values:
-348
+408
 
 lib.c:ts_parser__advance
 # Func Hash:
-7626768955397252402
+11401979569478623654
 # Num Counters:
-113
+121
 # Counter Values:
-6241732
-13674176
-5370256
+3952298
+9023138
+3376602
 0
-5370256
-5370256
-5339620
-1757828
-1604902
-3339100
-1757828
-3404458
-3339100
-443838
-438482
-3296236
-3734718
-3296236
+3376602
+3376602
+3370174
+1105716
+1019690
+2297010
+1105716
+2323482
+2297010
+185228
+183322
+2167162
+2350484
+2167162
 0
-30636
-30636
+6428
+6428
 0
-2294222
-2294222
-13698500
-3525404
-5873112
-0
-0
-0
-0
-0
-26
-26
-26
-52
-26
-5873086
-7723154
-30636
-393986
-0
-7753790
-7753790
-350966
-1413142
-350966
-1413142
-1413142
-4228412
-7358822
-4228412
-7733654
-7358822
-20136
-19924
-3477842
-4808
-0
-4808
-4808
-66790
-1218
-6538
-1218
-13386
-6538
-289988
-13386
-96
-0
-96
-96
-0
-82960
-0
-289892
-82960
+1552598
+1552598
+9000402
+2195330
+3707688
 0
 0
 0
 0
 0
 0
-3203936
-7156
-7156
+596988
+0
+34
+34
+34
+76
+34
+3707654
+5196338
+6424
+169154
+0
+5202762
+5202762
+212442
+972852
+212442
+972852
+972852
+0
+212442
+0
+212442
+212442
+3007466
+5032798
+3007466
+5197974
+5032798
+4788
+4772
+2179420
+5168
+0
+5168
+5168
+84784
+1686
+4954
+1686
+8736
+4954
+151880
+8736
+344
+0
+344
+344
+0
+50748
+0
+151536
+50748
 0
 0
-588
-0
-289304
-289304
-7432348
 0
 0
 0
 0
+2063030
+3156
+3156
 0
-1236
-1356
-1236
-1356
-1356
 0
+2854
+0
+148682
+148682
+5070496
 0
 0
 0
 0
 0
-30636
+1000
+1142
+1000
+1142
+1142
 0
-7401712
+0
+0
+0
+0
+0
+6428
+0
+5064068
 
 lib.c:ts_parser__advance_skipped_error
 # Func Hash:
@@ -5848,12 +6091,12 @@ lib.c:ts_parser__advance_skipped_error
 # Num Counters:
 8
 # Counter Values:
-1466
-1296
+5146
+4864
 0
-1296
-1296
-1020
+4864
+4864
+4380
 0
 0
 
@@ -5863,15 +6106,15 @@ lib.c:ts_parser__apply_reduced_name_roles
 # Num Counters:
 9
 # Counter Values:
-1479652
-182
-182
+1014616
+348
+348
 0
-1102606
-1102606
-1102606
-1396072
-377046
+712420
+712420
+712420
+966836
+302196
 
 lib.c:ts_parser__balance_subtree
 # Func Hash:
@@ -5879,16 +6122,16 @@ lib.c:ts_parser__balance_subtree
 # Num Counters:
 11
 # Counter Values:
-4140
-4140
-3656
+4464
+4464
+3644
 0
-258528
+199316
 0
 0
-626514
+452696
 0
-254872
+195672
 0
 
 lib.c:ts_parser__better_version_exists
@@ -5897,24 +6140,24 @@ lib.c:ts_parser__better_version_exists
 # Num Counters:
 18
 # Counter Values:
-565026
-150
-1428
-150
-2318304
-1166458
-1412314
-1151846
-1755316
-1412314
-1124638
-1139772
-27208
-24814
-2394
-5302
+395526
+160
+652
+160
+1520750
+823350
+897594
+697400
+1127044
+897594
+673204
+683196
+24196
+22078
+2118
+3172
 0
-19512
+18906
 
 lib.c:ts_parser__build_slice_parent
 # Func Hash:
@@ -5922,15 +6165,15 @@ lib.c:ts_parser__build_slice_parent
 # Num Counters:
 11
 # Counter Values:
-3813376
-3390134
-3390134
-3390134
-3390134
-243758
-141414
-131218
-2944
+2379616
+2120404
+2120404
+2120404
+2120404
+167658
+83436
+76574
+1884
 0
 0
 
@@ -5957,11 +6200,11 @@ lib.c:ts_parser__can_accept_internal_token
 # Num Counters:
 5
 # Counter Values:
-4433936
-36882
-4392568
-4310036
-4486
+2939236
+20668
+2913764
+2829108
+4804
 
 lib.c:ts_parser__can_cache_ext_scan
 # Func Hash:
@@ -5969,13 +6212,13 @@ lib.c:ts_parser__can_cache_ext_scan
 # Num Counters:
 7
 # Counter Values:
-11605204
-9335818
-9335818
-11605204
-9335818
-11605204
-11605204
+7282145
+6213857
+6213857
+7282145
+6213857
+7282145
+7282145
 
 lib.c:ts_parser__can_reuse_cached_token
 # Func Hash:
@@ -5983,31 +6226,31 @@ lib.c:ts_parser__can_reuse_cached_token
 # Num Counters:
 25
 # Counter Values:
-1787274
-52140
+1061614
+35996
 0
-43490
+26130
 0
-57490
-548732
-57490
-909892
-673410
-361160
-3630
+28724
+225480
+28724
+441466
+312540
+215986
+28
 0
-874908
-943628
-1488196
-943628
-243902
-214470
-175182
-3938
-4608
-3938
-45532
-27204
+574220
+617592
+935864
+617592
+177162
+152814
+133790
+1792
+2282
+1792
+20862
+7904
 
 lib.c:ts_parser__can_reuse_extra_cached_token
 # Func Hash:
@@ -6025,7 +6268,7 @@ lib.c:ts_parser__check_accept_progress
 # Num Counters:
 1
 # Counter Values:
-38674
+38998
 
 lib.c:ts_parser__check_lexer_progress
 # Func Hash:
@@ -6033,7 +6276,7 @@ lib.c:ts_parser__check_lexer_progress
 # Num Counters:
 4
 # Counter Values:
-14607557
+9700788
 0
 0
 0
@@ -6044,12 +6287,12 @@ lib.c:ts_parser__check_progress
 # Num Counters:
 14
 # Counter Values:
-14035696
+9317650
 0
 0
 0
 0
-14035696
+9317650
 0
 0
 0
@@ -6065,20 +6308,20 @@ lib.c:ts_parser__clear_cached_token
 # Num Counters:
 2
 # Counter Values:
-8346
-4140
+8990
+4464
 
 lib.c:ts_parser__clear_name_subtrees
 # Func Hash:
-3553708574378055208
+14492497802580660286
 # Num Counters:
 5
 # Counter Values:
-8346
-8186
-642
-160
-8502
+8990
+8412
+0
+436
+5628
 
 lib.c:ts_parser__collect_recovery_actions
 # Func Hash:
@@ -6086,18 +6329,18 @@ lib.c:ts_parser__collect_recovery_actions
 # Num Counters:
 12
 # Counter Values:
-241328
-66838
-4335464
-8032
-4327432
-4327432
-2849746
-1022250
-20562
-16436
-28878
-16436
+163608
+36296
+3024298
+26368
+2997930
+2997930
+2020244
+676256
+6952
+6516
+9440
+6516
 
 lib.c:ts_parser__compact_binding_versions
 # Func Hash:
@@ -6105,12 +6348,12 @@ lib.c:ts_parser__compact_binding_versions
 # Num Counters:
 6
 # Counter Values:
-1088090
-1076010
-25400
-12080
-27310
-8184
+698288
+685912
+17928
+12376
+20454
+10204
 
 lib.c:ts_parser__compare_ranked_versions
 # Func Hash:
@@ -6118,13 +6361,13 @@ lib.c:ts_parser__compare_ranked_versions
 # Num Counters:
 41
 # Counter Values:
-3561864
-3389416
-3212348
-244166
-186308
-2660742
-2389072
+2378260
+2276779
+2168988
+132570
+96900
+1508768
+1405436
 0
 0
 0
@@ -6138,27 +6381,27 @@ lib.c:ts_parser__compare_ranked_versions
 0
 0
 0
-1998731
-2014385
-2057187
-2014385
-2175809
-2057187
-145182
-15654
-222926
-245570
-349516
-127876
-103946
-345608
-127876
-24250
-126698
-24250
-24050
-1606
-3550
+1169544
+1180578
+1196384
+1180578
+1242718
+1196384
+73015
+11034
+114632
+140694
+209272
+78040
+68578
+203112
+78040
+27006
+80284
+27006
+26704
+944
+5082
 
 lib.c:ts_parser__compare_versions
 # Func Hash:
@@ -6166,21 +6409,21 @@ lib.c:ts_parser__compare_versions
 # Num Counters:
 15
 # Counter Values:
-3589072
-305238
-3310552
-305238
-281870
-115664
-278520
-115664
-82614
-2141628
-1897745
-176932
-96848
-240384
-64616
+2402456
+136266
+2229778
+136266
+116950
+79236
+172678
+79236
+57230
+1283766
+1131432
+94992
+52679
+431566
+40334
 
 lib.c:ts_parser__complete_paused_version
 # Func Hash:
@@ -6188,13 +6431,13 @@ lib.c:ts_parser__complete_paused_version
 # Num Counters:
 7
 # Counter Values:
-4884
-13964
-304
-162
-48
-186
-13690
+4466
+12646
+556
+148
+24
+100
+12258
 
 lib.c:ts_parser__completed_source_size
 # Func Hash:
@@ -6222,13 +6465,13 @@ lib.c:ts_parser__compress_subtree
 # Num Counters:
 8
 # Counter Values:
-258528
-186358
+199316
+139572
 0
 0
-36364
-63082
-1660
+29822
+55198
+2044
 0
 
 lib.c:ts_parser__condense_stack
@@ -6237,82 +6480,82 @@ lib.c:ts_parser__condense_stack
 # Num Counters:
 77
 # Counter Values:
-1088564
-474
-254436
-474
-267478
-254436
+698288
 0
-2955938
-32388
-2904424
-3004
-1846552
-3004
-1071948
-2567716
-1071948
-81102
-3561864
-3561864
-177078
-2490800
-548020
-290346
-55620
-10698
-1084086
-2558856
-2469424
-1078442
-75016
-75016
+217340
 0
+233170
+217340
 0
+1819324
+20728
+1788346
+1580
+1181086
+1580
+675476
+1591448
+675476
+48284
+2378260
+2378260
+73174
+1759592
+341304
+163566
+40624
+4838
+693934
+1613290
+1548044
+687872
+48656
+48656
 0
 0
 0
 0
 0
-89432
-51810
-6946
-832
-38464
-50978
-75016
-38454
+0
+0
+65246
+40156
+5686
+508
+25608
+39648
+48656
+25598
 10
 0
 0
 0
 0
 0
-50968
+39638
 0
 0
-18152
-48
-4884
-48
-14406
-4884
+20322
+24
+4466
+24
+16580
+4466
 0
-50920
-50920
+39614
+39614
 0
 0
 0
-148
-62
-210
-62
-62
-281966
+144
+80
+224
+80
+80
+151286
 0
-281966
-281966
+151286
+151286
 0
 
 lib.c:ts_parser__configure_name_roles
@@ -6321,9 +6564,9 @@ lib.c:ts_parser__configure_name_roles
 # Num Counters:
 5
 # Counter Values:
-33
+31
 2
-33
+31
 2
 2
 
@@ -6333,10 +6576,10 @@ lib.c:ts_parser__confirm_incorporated_recovery
 # Num Counters:
 4
 # Counter Values:
-8121368
-5219542
-8102496
-5219542
+5446954
+3595062
+5432472
+3595062
 
 lib.c:ts_parser__confirm_recovered_children
 # Func Hash:
@@ -6344,14 +6587,14 @@ lib.c:ts_parser__confirm_recovered_children
 # Num Counters:
 8
 # Counter Values:
-2901826
-4912626
-13670
-15228
-26118
-15228
-4727834
-26118
+1851892
+3139696
+10006
+17074
+31550
+17074
+3013198
+31550
 
 lib.c:ts_parser__defer_failed_internal
 # Func Hash:
@@ -6359,7 +6602,7 @@ lib.c:ts_parser__defer_failed_internal
 # Num Counters:
 1
 # Counter Values:
-2810
+2566
 
 lib.c:ts_parser__delete_name_roles
 # Func Hash:
@@ -6367,7 +6610,7 @@ lib.c:ts_parser__delete_name_roles
 # Num Counters:
 2
 # Counter Values:
-33
+31
 2
 
 lib.c:ts_parser__do_all_potential_reductions
@@ -6376,24 +6619,24 @@ lib.c:ts_parser__do_all_potential_reductions
 # Num Counters:
 18
 # Counter Values:
-67448
-308776
-67448
+51896
+215504
+51896
 0
-174490
+127312
 0
-156690
+92626
 0
 0
-177666
-125720
-174384
-137606
-100268
-101146
-100268
-1514
-67448
+112902
+88422
+111524
+97570
+64568
+64568
+64568
+490
+51896
 
 lib.c:ts_parser__dry_run_actions
 # Func Hash:
@@ -6401,27 +6644,27 @@ lib.c:ts_parser__dry_run_actions
 # Num Counters:
 21
 # Counter Values:
-110526
-101660
-85584
-85488
-0
-40
-0
-85488
-0
-15798
-96
-15794
-15702
+74442
+64450
+52552
+52468
 0
 0
+0
+52468
+0
+11568
+84
+11568
+11484
 0
 0
 0
 0
 0
-374
+0
+0
+414
 
 lib.c:ts_parser__dry_run_consumes_lookahead
 # Func Hash:
@@ -6429,17 +6672,17 @@ lib.c:ts_parser__dry_run_consumes_lookahead
 # Num Counters:
 11
 # Counter Values:
-113468
-26
-18
-133694
-231058
-133694
-2
-84262
-49722
+81706
 0
-16078
+4
+85802
+155610
+85802
+0
+52306
+33626
+0
+11898
 
 lib.c:ts_parser__dry_run_state
 # Func Hash:
@@ -6447,15 +6690,15 @@ lib.c:ts_parser__dry_run_state
 # Num Counters:
 9
 # Counter Values:
-197686
-30
+134008
+28
 0
-87571
-87178
-87178
-87178
-87401
-87178
+59835
+59570
+59570
+59570
+59679
+59570
 
 lib.c:ts_parser__empty_token_at_end
 # Func Hash:
@@ -6463,20 +6706,20 @@ lib.c:ts_parser__empty_token_at_end
 # Num Counters:
 14
 # Counter Values:
-14446
-26402
-298
-26104
-26104
-2328
+10262
+18866
+322
+18544
+18544
+2472
 0
-20554
-1030
-3174
-1030
-2144
-2144
-2144
+14522
+150
+1370
+150
+1300
+1300
+1300
 
 lib.c:ts_parser__enter_lex_error_mode
 # Func Hash:
@@ -6484,16 +6727,16 @@ lib.c:ts_parser__enter_lex_error_mode
 # Num Counters:
 10
 # Counter Values:
-32912
-306
-306
-32112
-31964
-15736
-31964
-17176
-641764
-1360
+13124
+168
+168
+11812
+11726
+1398
+11726
+11726
+461366
+346
 
 lib.c:ts_parser__eof_token_is_usable
 # Func Hash:
@@ -6501,16 +6744,16 @@ lib.c:ts_parser__eof_token_is_usable
 # Num Counters:
 10
 # Counter Values:
-20
+8
 0
-132
+44
 0
 0
-6
+4
 0
-6
-6
-14
+4
+4
+8
 
 lib.c:ts_parser__error_skip
 # Func Hash:
@@ -6518,7 +6761,7 @@ lib.c:ts_parser__error_skip
 # Num Counters:
 1
 # Counter Values:
-2314
+9188
 
 lib.c:ts_parser__ext_scan_cache_matches
 # Func Hash:
@@ -6526,15 +6769,15 @@ lib.c:ts_parser__ext_scan_cache_matches
 # Num Counters:
 12
 # Counter Values:
-6427392
-6000524
-448530
-426868
-1286728
-448530
-6415890
-1286728
-426868
+4224213
+4071424
+165851
+152789
+682597
+165851
+4213873
+682597
+152789
 0
 0
 0
@@ -6545,8 +6788,8 @@ lib.c:ts_parser__extend_empty_token_budget
 # Num Counters:
 3
 # Counter Values:
-3832800
-888
+2580708
+944
 0
 
 lib.c:ts_parser__extend_work_budget
@@ -6555,12 +6798,12 @@ lib.c:ts_parser__extend_work_budget
 # Num Counters:
 6
 # Counter Values:
-159749
-159749
+115549
+115549
 0
 0
-159749
-159749
+115549
+115549
 
 lib.c:ts_parser__external_scanner_create
 # Func Hash:
@@ -6568,13 +6811,13 @@ lib.c:ts_parser__external_scanner_create
 # Num Counters:
 7
 # Counter Values:
-4140
-3972
-4140
-3972
+4464
+3600
+4464
+3600
 0
 0
-3972
+3600
 
 lib.c:ts_parser__external_scanner_deserialize
 # Func Hash:
@@ -6582,7 +6825,7 @@ lib.c:ts_parser__external_scanner_deserialize
 # Num Counters:
 3
 # Counter Values:
-4112500
+2559971
 0
 0
 
@@ -6592,14 +6835,14 @@ lib.c:ts_parser__external_scanner_destroy
 # Num Counters:
 8
 # Counter Values:
-4206
-3156
-3156
-3156
-3156
-3156
-4173
-3156
+4526
+2880
+2880
+2880
+2880
+2880
+4495
+2880
 
 lib.c:ts_parser__external_scanner_scan
 # Func Hash:
@@ -6607,7 +6850,7 @@ lib.c:ts_parser__external_scanner_scan
 # Num Counters:
 3
 # Counter Values:
-4112500
+2559971
 0
 0
 
@@ -6617,7 +6860,7 @@ lib.c:ts_parser__external_scanner_serialize
 # Num Counters:
 5
 # Counter Values:
-906004
+437486
 0
 0
 0
@@ -6661,7 +6904,7 @@ lib.c:ts_parser__extra_return_entry
 # Num Counters:
 7
 # Counter Values:
-30636
+6428
 0
 0
 0
@@ -6675,13 +6918,13 @@ lib.c:ts_parser__finish_accept
 # Num Counters:
 8
 # Counter Values:
-5156
+5576
 0
-5156
+5576
 0
-5256
-4396
-256
+5666
+4808
+344
 0
 
 lib.c:ts_parser__finish_lexed_token
@@ -6690,35 +6933,35 @@ lib.c:ts_parser__finish_lexed_token
 # Num Counters:
 29
 # Counter Values:
-5339620
-1296
+3370174
+4864
 0
-1296
-1296
+4864
+4864
 0
 0
-4396010
+2914494
 0
-162922
-942314
-2
+74444
+450816
 0
-1593030
 0
-1593400
-1593030
-4396010
-1593400
+1093448
 0
-942314
-2
-2
-2
-942314
-452496
+1093882
+1093448
+2914494
+1093882
 0
-5338324
-5338324
+450816
+0
+0
+0
+450816
+213802
+0
+3365310
+3365310
 
 lib.c:ts_parser__finish_skipped_error
 # Func Hash:
@@ -6726,8 +6969,8 @@ lib.c:ts_parser__finish_skipped_error
 # Num Counters:
 3
 # Counter Values:
-1296
-848
+4864
+4042
 0
 
 lib.c:ts_parser__finished_cost_is_bound
@@ -6736,8 +6979,8 @@ lib.c:ts_parser__finished_cost_is_bound
 # Num Counters:
 4
 # Counter Values:
-1653590
-7130
+1093814
+5342
 0
 0
 
@@ -6747,16 +6990,16 @@ lib.c:ts_parser__get_cached_token
 # Num Counters:
 10
 # Counter Values:
-6241732
-1787274
-1787274
-1787274
-1896118
-1787274
-1901146
-1896118
-1787274
-902112
+3952298
+1061614
+1061614
+1061614
+1108122
+1061614
+1113606
+1108122
+1061614
+582124
 
 lib.c:ts_parser__get_extra_cached_token
 # Func Hash:
@@ -6781,22 +7024,22 @@ lib.c:ts_parser__guard_allows_shift
 # Num Counters:
 16
 # Counter Values:
-26
+34
 0
-26
-26
-26
-26
-26
-26
-26
-26
-26
+34
+34
+34
+34
+34
+34
+34
+34
+34
 0
-26
+34
 0
-26
-26
+34
+34
 
 lib.c:ts_parser__guarded_use
 # Func Hash:
@@ -6804,13 +7047,13 @@ lib.c:ts_parser__guarded_use
 # Num Counters:
 7
 # Counter Values:
-11456860
-1525052
-41260
-1525052
-1525052
-2388588
-1525052
+7510994
+1055910
+9994
+1055910
+1055910
+1667620
+1055910
 
 lib.c:ts_parser__handle_error
 # Func Hash:
@@ -6818,21 +7061,21 @@ lib.c:ts_parser__handle_error
 # Num Counters:
 16
 # Counter Values:
-50920
-188
-38
-50882
-36058
-50882
-1104
-122
-14824
-1104
-122930
-620
-50920
-160
-71550
+39614
+204
+54
+39560
+28052
+39560
+1042
+66
+11508
+1042
+86264
+320
+39614
+120
+46450
 0
 
 lib.c:ts_parser__has_better_version_ahead
@@ -6841,16 +7084,16 @@ lib.c:ts_parser__has_better_version_ahead
 # Num Counters:
 10
 # Counter Values:
-56
 0
-84
-14
-76
-70
 0
-56
-56
-56
+0
+0
+0
+0
+0
+0
+0
+0
 
 lib.c:ts_parser__has_guard_repair_peer
 # Func Hash:
@@ -6870,7 +7113,7 @@ lib.c:ts_parser__init_lex_loop
 # Num Counters:
 1
 # Counter Values:
-5365724
+3388718
 
 lib.c:ts_parser__insert_missing_token
 # Func Hash:
@@ -6878,27 +7121,27 @@ lib.c:ts_parser__insert_missing_token
 # Num Counters:
 21
 # Counter Values:
-200986
-1235014
-1353642
-175108
-14446
-12302
-466
-1134786
-309822
-113804
+143310
+818618
+901908
+119990
+10262
+8962
+414
+750960
+184078
+82016
 74
-208
+204
 74
-97364
-113450
-97364
-14910
+69808
+81702
+69808
+11586
 0
-14910
-14910
-1118
+11586
+11586
+182
 
 lib.c:ts_parser__insert_missing_token_completing_input
 # Func Hash:
@@ -6906,11 +7149,11 @@ lib.c:ts_parser__insert_missing_token_completing_input
 # Num Counters:
 5
 # Counter Values:
-350
-630
-1048
-86
-564
+352
+642
+1304
+78
+578
 
 lib.c:ts_parser__is_at_end
 # Func Hash:
@@ -6918,17 +7161,17 @@ lib.c:ts_parser__is_at_end
 # Num Counters:
 11
 # Counter Values:
-64580
-348
-62246
-3154
-1986
+51704
+346
+51120
+2066
+238
 0
-11098
-13082
-4278
-4278
-2294
+1152
+1384
+360
+360
+128
 
 lib.c:ts_parser__is_dispensable_over_budget
 # Func Hash:
@@ -6936,8 +7179,8 @@ lib.c:ts_parser__is_dispensable_over_budget
 # Num Counters:
 8
 # Counter Values:
-7432348
-7432348
+5070496
+5070496
 0
 0
 0
@@ -6951,13 +7194,13 @@ lib.c:ts_parser__is_empty_internal_token_in_error_state
 # Num Counters:
 7
 # Counter Values:
-1674014
+996866
 0
 0
-36
+12
 0
-28660
-36
+22672
+12
 
 lib.c:ts_parser__is_within_version_limit
 # Func Hash:
@@ -6965,9 +7208,9 @@ lib.c:ts_parser__is_within_version_limit
 # Num Counters:
 3
 # Counter Values:
-3727890
-76430
-70496
+2334480
+64218
+62870
 
 lib.c:ts_parser__lex
 # Func Hash:
@@ -6975,34 +7218,34 @@ lib.c:ts_parser__lex
 # Num Counters:
 29
 # Counter Values:
-5370256
-30636
+3376602
+6428
 0
-30636
-30636
-5376656
+6428
+6428
+3390308
 0
-37036
+20134
 0
-4515592
-4546196
-4515592
+2696688
+2708068
+2696688
 0
-942424
+450952
 0
-3513700
+2205340
 0
 0
 0
-296
-27794
-296
-30604
-27794
-4396748
-32912
-2810
-448
+120
+8814
+120
+11380
+8814
+2918400
+13124
+2566
+822
 0
 
 lib.c:ts_parser__lex_internal_attempt
@@ -7011,12 +7254,12 @@ lib.c:ts_parser__lex_internal_attempt
 # Num Counters:
 6
 # Counter Values:
-4434232
-494
+2939356
+1360
 0
-4433738
-4433738
-4433738
+2937996
+2937996
+2937996
 
 lib.c:ts_parser__lex_mode_for_extra_context
 # Func Hash:
@@ -7024,8 +7267,8 @@ lib.c:ts_parser__lex_mode_for_extra_context
 # Num Counters:
 2
 # Counter Values:
-8753924
-381740
+5395630
+234206
 
 lib.c:ts_parser__live_frontier
 # Func Hash:
@@ -7033,13 +7276,13 @@ lib.c:ts_parser__live_frontier
 # Num Counters:
 7
 # Counter Values:
-1088564
-1088814
-1781522
-1088814
-882
-1086214
-188
+698288
+696520
+1108602
+696520
+632
+694952
+230
 
 lib.c:ts_parser__log
 # Func Hash:
@@ -7118,10 +7361,10 @@ lib.c:ts_parser__log_tree_rank
 # Num Counters:
 16
 # Counter Values:
-6370
-6370
-6370
-6370
+4822
+4822
+4822
+4822
 0
 0
 0
@@ -7141,11 +7384,11 @@ lib.c:ts_parser__log_version_limit
 # Num Counters:
 5
 # Counter Values:
-3822222
-3756512
+2371296
+2341020
 0
-65710
-65710
+30276
+30276
 
 lib.c:ts_parser__lookup_keyword
 # Func Hash:
@@ -7153,21 +7396,21 @@ lib.c:ts_parser__lookup_keyword
 # Num Counters:
 15
 # Counter Values:
-1593030
-0
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-1593030
-15662
+1093448
+10
+1093438
+1093438
+1093438
+1093438
+1093438
+1093438
+1093438
+1093438
+1093448
+1093438
+1093448
+1093448
+4
 
 lib.c:ts_parser__make_reduction_room
 # Func Hash:
@@ -7175,8 +7418,8 @@ lib.c:ts_parser__make_reduction_room
 # Num Counters:
 2
 # Counter Values:
-13206
-13050
+3978
+3882
 
 lib.c:ts_parser__missing_token_completes_recovery
 # Func Hash:
@@ -7184,12 +7427,12 @@ lib.c:ts_parser__missing_token_completes_recovery
 # Num Counters:
 6
 # Counter Values:
-1104
-110
-1000
-122
-1000
-122
+1042
+236
+806
+66
+806
+66
 
 lib.c:ts_parser__needs_balancing
 # Func Hash:
@@ -7197,11 +7440,11 @@ lib.c:ts_parser__needs_balancing
 # Num Counters:
 5
 # Counter Values:
-630654
-258528
-258528
-442670
-258528
+457160
+199316
+199316
+330236
+199316
 
 lib.c:ts_parser__new_decode_error_token
 # Func Hash:
@@ -7217,12 +7460,12 @@ lib.c:ts_parser__next_missing_token
 # Num Counters:
 6
 # Counter Values:
-1353642
-1240018
-4273928
-90802
-185118
-90802
+901908
+834022
+3135098
+51744
+101038
+51744
 
 lib.c:ts_parser__only_starts_construct
 # Func Hash:
@@ -7230,11 +7473,11 @@ lib.c:ts_parser__only_starts_construct
 # Num Counters:
 5
 # Counter Values:
-208
-116
-92
-58
-18
+204
+102
+102
+62
+28
 
 lib.c:ts_parser__prepare_competing_recovery
 # Func Hash:
@@ -7242,8 +7485,8 @@ lib.c:ts_parser__prepare_competing_recovery
 # Num Counters:
 14
 # Counter Values:
-289304
-289304
+148682
+148682
 0
 0
 0
@@ -7263,10 +7506,10 @@ lib.c:ts_parser__prepend_popped_error
 # Num Counters:
 6
 # Counter Values:
-79580
-62948
-16632
-40774
+59872
+46024
+13848
+34124
 0
 0
 
@@ -7276,16 +7519,16 @@ lib.c:ts_parser__process_candidate_recovery_actions
 # Num Counters:
 11
 # Counter Values:
-1544524
-1587572
-1587572
-1212006
+1013982
+1031272
+1031272
+808562
 0
-1038230
-375192
-304
-375496
-70
+687862
+222296
+352
+222648
+62
 0
 
 lib.c:ts_parser__prune_versions
@@ -7294,15 +7537,15 @@ lib.c:ts_parser__prune_versions
 # Num Counters:
 12
 # Counter Values:
-1088090
-1506538
+698288
+932330
 0
 0
-1474906
-1506538
-48350
-31632
-31632
+919480
+932330
+44004
+12850
+12850
 0
 0
 0
@@ -7313,10 +7556,10 @@ lib.c:ts_parser__push_reduced_node
 # Num Counters:
 4
 # Counter Values:
-8041788
-31142
-1479652
-539358
+5387082
+6782
+1014616
+351946
 
 lib.c:ts_parser__recover
 # Func Hash:
@@ -7324,92 +7567,92 @@ lib.c:ts_parser__recover
 # Num Counters:
 86
 # Counter Values:
-118138
-117184
-118138
-117184
-7120
-9862
-7120
-119124
-124304
-119124
-117184
-845482
-871302
-845482
+127132
+122844
+127132
+122844
+8084
+11554
+8084
+126426
+130928
+126426
+122844
+679614
+728026
+679614
 0
 0
 0
-33730
-31400
-119124
-124210
-293392
-2117730
-11496
-41196
-11496
-11496
-11496
+57628
+55786
+126426
+84584
+283346
+1421686
+9770
+32362
+9770
+9770
+9770
 0
 0
-2058
-78928
-83734
-5518
-5518
-712
-39902
-501010
-39902
-78928
-78928
-78928
-78216
-77376
-73598
+1948
+59538
+63076
+4774
+4774
+1236
+41960
+383134
+41960
+59538
+59538
+59538
+58302
+57554
+52868
 0
-78928
-78928
+59538
+59538
 0
-136298
-56718
+99284
+39412
 0
-56718
-56718
+39412
+39412
 0
-348
+408
 0
-348
-348
-16750
-78756
-16750
-2374
-62006
-59778
-146
-146
-362
-146
-13216
-362
-486
-1344
-40242
-1344
+408
+408
+10412
+59250
+10412
+926
+48838
+48014
+102
+102
+288
+102
+8010
+288
+330
+1070
+26084
+1070
 0
-98180
-98180
+115056
+115056
 0
-58014
-0
-0
+82498
 0
 0
-149658
-81938
+0
+0
+177240
+64188
 
 lib.c:ts_parser__recover_extra_names
 # Func Hash:
@@ -7448,18 +7691,18 @@ lib.c:ts_parser__recover_to_entry
 # Num Counters:
 13
 # Counter Values:
-78928
-78892
-222
-36
-36
-36
-36
-36
-36
-36
-36
-2
+59538
+59520
+90
+18
+18
+18
+18
+18
+18
+18
+18
+0
 0
 
 lib.c:ts_parser__recover_to_state
@@ -7468,13 +7711,13 @@ lib.c:ts_parser__recover_to_state
 # Num Counters:
 7
 # Counter Values:
-78964
-193350
-47094
-66676
-79580
+59556
+133028
+28676
+44480
+59872
 0
-4928
+2700
 
 lib.c:ts_parser__recovery_accepts_keyword
 # Func Hash:
@@ -7482,13 +7725,13 @@ lib.c:ts_parser__recovery_accepts_keyword
 # Num Counters:
 7
 # Counter Values:
-7016
-7016
+4296
+4296
 0
-37714
-5630
-37714
-5630
+27532
+2742
+27532
+2742
 
 lib.c:ts_parser__reduce_after_missing_token
 # Func Hash:
@@ -7496,10 +7739,10 @@ lib.c:ts_parser__reduce_after_missing_token
 # Num Counters:
 4
 # Counter Values:
-16366
-1456
-14910
-14910
+12134
+548
+11586
+11586
 
 lib.c:ts_parser__reduce_before_recovery
 # Func Hash:
@@ -7507,7 +7750,7 @@ lib.c:ts_parser__reduce_before_recovery
 # Num Counters:
 1
 # Counter Values:
-51082
+39762
 
 lib.c:ts_parser__reduce_in_place
 # Func Hash:
@@ -7515,12 +7758,12 @@ lib.c:ts_parser__reduce_in_place
 # Num Counters:
 6
 # Counter Values:
-7358822
-3130410
+5032798
+2025332
 0
-98948
-98948
-98948
+46292
+46292
+46292
 
 lib.c:ts_parser__reduce_slices
 # Func Hash:
@@ -7528,17 +7771,17 @@ lib.c:ts_parser__reduce_slices
 # Num Counters:
 11
 # Counter Values:
-3703044
+2308198
 0
-3813376
+2379616
 0
 0
-85486
-3714684
-70496
-13206
-156
-3652226
+45136
+2330502
+62870
+3978
+96
+2290944
 
 lib.c:ts_parser__repeated_reduction_limit
 # Func Hash:
@@ -7546,9 +7789,9 @@ lib.c:ts_parser__repeated_reduction_limit
 # Num Counters:
 3
 # Counter Values:
-67448
-1998
-2
+51896
+1948
+0
 
 lib.c:ts_parser__reset_name_roles
 # Func Hash:
@@ -7556,8 +7799,8 @@ lib.c:ts_parser__reset_name_roles
 # Num Counters:
 2
 # Counter Values:
-4206
-322
+4526
+290
 
 lib.c:ts_parser__resolve_empty_recovery_token
 # Func Hash:
@@ -7565,14 +7808,14 @@ lib.c:ts_parser__resolve_empty_recovery_token
 # Num Counters:
 14
 # Counter Values:
-4433936
-4433936
-56
+2939236
+2939236
+54
 0
-57148
-56
-4397054
-57148
+78420
+54
+2918568
+78420
 0
 0
 0
@@ -7586,25 +7829,25 @@ lib.c:ts_parser__resolve_keyword
 # Num Counters:
 19
 # Counter Values:
-1593030
-15662
+1093448
+14
 0
-15656
-15656
-15656
+4
+4
+4
 0
-49954
+31538
 0
-440288
-440288
-390334
-1152742
-60222
-55400
-55400
-48384
+300006
+300006
+268468
+793442
+49754
+46848
+46848
+42552
 0
-1386
+1554
 
 lib.c:ts_parser__reuse_error_skip
 # Func Hash:
@@ -7612,12 +7855,12 @@ lib.c:ts_parser__reuse_error_skip
 # Num Counters:
 7
 # Counter Values:
-1466
+5146
 0
-1018
-849
-170
-169
+4324
+4055
+282
+269
 0
 
 lib.c:ts_parser__reuse_ext_scan_cache
@@ -7626,16 +7869,16 @@ lib.c:ts_parser__reuse_ext_scan_cache
 # Num Counters:
 10
 # Counter Values:
-4515592
-1133462
-1133462
-1133462
-6427392
+2696688
+533177
+533177
+533177
+4224213
 0
 0
 0
-6000524
-386668
+4071424
+137485
 
 lib.c:ts_parser__root_from_stack
 # Func Hash:
@@ -7643,11 +7886,11 @@ lib.c:ts_parser__root_from_stack
 # Num Counters:
 5
 # Counter Values:
-5256
-11648
-5256
+5666
+12328
+5666
 0
-9000
+7408
 
 lib.c:ts_parser__run_ext_scan
 # Func Hash:
@@ -7655,24 +7898,24 @@ lib.c:ts_parser__run_ext_scan
 # Num Counters:
 19
 # Counter Values:
-4112500
+2559971
 0
-4112500
-4112500
+2559971
+2559971
 0
-4112500
-4112500
-906004
-0
-0
+2559971
+2559971
+437486
 0
 0
 0
-2976576
-4112500
-2977112
-2976576
-405982
+0
+0
+2024860
+2559971
+2025486
+2024860
+224510
 0
 
 lib.c:ts_parser__save_scanner_state
@@ -7681,13 +7924,13 @@ lib.c:ts_parser__save_scanner_state
 # Num Counters:
 7
 # Counter Values:
-906004
-160882
-906004
-745122
-301262
-438536
-301262
+437486
+127710
+437486
+309776
+105100
+161490
+105100
 
 lib.c:ts_parser__select_children
 # Func Hash:
@@ -7695,7 +7938,7 @@ lib.c:ts_parser__select_children
 # Num Counters:
 3
 # Counter Values:
-10196
+6862
 0
 0
 
@@ -7705,8 +7948,8 @@ lib.c:ts_parser__select_finished_tree
 # Num Counters:
 8
 # Counter Values:
-5256
-4140
+5666
+4464
 0
 0
 0
@@ -7720,30 +7963,30 @@ lib.c:ts_parser__select_tree
 # Num Counters:
 28
 # Counter Values:
-11312
+8064
 0
 0
-176
+280
 0
-176
-176
-800
+280
+280
+824
 0
-800
-800
-6370
-1404
-1404
-1244
+824
+824
+4822
+1300
+1300
+580
 0
-2346
+1490
 0
-2346
-2346
-376
+1490
+1490
+68
 0
-376
-376
+68
+68
 0
 0
 0
@@ -7755,10 +7998,10 @@ lib.c:ts_parser__set_cached_token
 # Num Counters:
 4
 # Counter Values:
-3296236
-2363177
-2363177
-2359037
+2167162
+1626017
+1626017
+1621553
 
 lib.c:ts_parser__shift
 # Func Hash:
@@ -7766,25 +8009,25 @@ lib.c:ts_parser__shift
 # Num Counters:
 20
 # Counter Values:
-5873086
-208984
+3707654
+126714
 0
-208984
-208984
+126714
+126714
 0
-5664102
-5664102
-0
-0
+3580940
+3580940
 0
 0
 0
 0
 0
-208984
-915394
-927082
-915394
+0
+0
+126714
+590708
+596954
+590708
 0
 
 lib.c:ts_parser__should_prune_recovery
@@ -7793,10 +8036,10 @@ lib.c:ts_parser__should_prune_recovery
 # Num Counters:
 4
 # Counter Values:
-689318
-124292
-687890
-124292
+574220
+178694
+573568
+178694
 
 lib.c:ts_parser__sole_missing_token
 # Func Hash:
@@ -7804,11 +8047,11 @@ lib.c:ts_parser__sole_missing_token
 # Num Counters:
 5
 # Counter Values:
-82358
-18984
-80880
-63374
-50044
+60020
+15744
+59320
+44276
+30252
 
 lib.c:ts_parser__state_finishes_root
 # Func Hash:
@@ -7816,13 +8059,13 @@ lib.c:ts_parser__state_finishes_root
 # Num Counters:
 7
 # Counter Values:
-112106
-39244
-4580
+115988
+65930
+1142
 0
-2388
-32272
-30720
+2756
+62026
+59396
 
 lib.c:ts_parser__token_in_single_included_range
 # Func Hash:
@@ -7830,10 +8073,10 @@ lib.c:ts_parser__token_in_single_included_range
 # Num Counters:
 8
 # Counter Values:
-1593030
-1593030
-1593030
-1593030
+1093438
+1093438
+1093438
+1093438
 0
 0
 0
@@ -7845,9 +8088,9 @@ lib.c:ts_parser__token_shift_reduces_on
 # Num Counters:
 3
 # Counter Values:
-132
-3582
-14
+44
+632
+8
 
 lib.c:ts_parser__try_insert_missing_token
 # Func Hash:
@@ -7855,16 +8098,16 @@ lib.c:ts_parser__try_insert_missing_token
 # Num Counters:
 10
 # Counter Values:
-50882
+39560
 150
-116
+112
 150
-116
-89414
-104
-199938
-14824
-81580
+112
+69990
+88
+142006
+11508
+63390
 
 lib.c:ts_parser__try_lex_external
 # Func Hash:
@@ -7872,13 +8115,13 @@ lib.c:ts_parser__try_lex_external
 # Num Counters:
 7
 # Counter Values:
-4515592
-4088724
+2696688
+2543899
 0
-439040
-942982
-439040
-942424
+183682
+451240
+183682
+450952
 
 lib.c:ts_parser__unwinds_in_vain
 # Func Hash:
@@ -7886,40 +8129,43 @@ lib.c:ts_parser__unwinds_in_vain
 # Num Counters:
 23
 # Counter Values:
-1236
-538
-1236
-698
-1236
-1236
-702
-716
-702
-18
-18
-18
-18
-18
-18
-18
-18
-680
-18
-18
+1000
+402
+1000
+598
+1000
+1000
+600
+602
+600
+4
+4
+4
+4
+4
+4
+4
+4
+594
+4
+4
 0
 0
-8
+4
 
 lib.c:ts_parser__version_status
 # Func Hash:
-11043963871
+185286003999998943
 # Num Counters:
-4
+7
 # Counter Values:
-8065084
-661284
-7403800
-7165188
+5210498
+357900
+0
+1562530
+0
+4852598
+4559490
 
 lib.c:ts_parser_has_outstanding_parse
 # Func Hash:
@@ -7927,15 +8173,15 @@ lib.c:ts_parser_has_outstanding_parse
 # Num Counters:
 9
 # Counter Values:
-4140
-4140
-4140
-4140
-4140
-4140
-4140
-4140
-4140
+4464
+4464
+4464
+4464
+4464
+4464
+4464
+4464
+4464
 
 lib.c:ts_rank_add
 # Func Hash:
@@ -7943,12 +8189,12 @@ lib.c:ts_rank_add
 # Num Counters:
 6
 # Counter Values:
-26355158
-25762260
-2151415
-592898
-4754187
-2151415
+18058934
+17675790
+1437465
+383144
+3224421
+1437465
 
 lib.c:ts_rank_better
 # Func Hash:
@@ -7956,13 +8202,13 @@ lib.c:ts_rank_better
 # Num Counters:
 7
 # Counter Values:
-1879318
-1636324
-1004720
-857010
-761726
-171860
-126718
+1494596
+955560
+1120440
+749014
+581404
+397450
+358860
 
 lib.c:ts_rank_is_indirect
 # Func Hash:
@@ -7970,7 +8216,7 @@ lib.c:ts_rank_is_indirect
 # Num Counters:
 1
 # Counter Values:
-3922736
+4055918
 
 lib.c:ts_rank_tuple
 # Func Hash:
@@ -7978,8 +8224,8 @@ lib.c:ts_rank_tuple
 # Num Counters:
 2
 # Counter Values:
-1582230
-353374
+1870156
+868386
 
 lib.c:ts_realloc_default
 # Func Hash:
@@ -7987,9 +8233,9 @@ lib.c:ts_realloc_default
 # Num Counters:
 4
 # Counter Values:
-105574
+66650
 0
-105574
+66650
 0
 
 lib.c:ts_reduce_action_precedes
@@ -7998,9 +8244,9 @@ lib.c:ts_reduce_action_precedes
 # Num Counters:
 5
 # Counter Values:
-226708
-28876
-2
+119186
+9440
+0
 0
 0
 
@@ -8010,13 +8256,13 @@ lib.c:ts_reduce_action_set_add
 # Num Counters:
 9
 # Counter Values:
-375496
-281862
-197830
-197830
-197830
-197842
-197830
+222648
+138012
+109746
+109746
+109746
+109746
+109746
 0
 0
 
@@ -8026,9 +8272,9 @@ lib.c:ts_stack__add_slice
 # Num Counters:
 4
 # Counter Values:
-438918
-384868
-67348
+281060
+227286
+40696
 0
 
 lib.c:ts_stack__add_version
@@ -8037,7 +8283,7 @@ lib.c:ts_stack__add_version
 # Num Counters:
 2
 # Counter Values:
-4029476
+2580822
 0
 
 lib.c:ts_string_input_read
@@ -8046,8 +8292,8 @@ lib.c:ts_string_input_read
 # Num Counters:
 2
 # Counter Values:
-41904
-20582
+39372
+19388
 
 lib.c:ts_subtree__advance_repetition_comparison
 # Func Hash:
@@ -8055,14 +8301,14 @@ lib.c:ts_subtree__advance_repetition_comparison
 # Num Counters:
 12
 # Counter Values:
-858
-1856
-1856
-1856
-42
-956
-822
-746
+140
+294
+294
+294
+14
+140
+138
+136
 0
 0
 0
@@ -8074,16 +8320,16 @@ lib.c:ts_subtree__can_rotate_last_edge
 # Num Counters:
 10
 # Counter Values:
-215850
-204762
-204762
-204762
+213232
+205932
+205932
+205932
 0
 0
-11088
-11088
-17700
-11088
+7300
+7300
+12466
+7300
 
 lib.c:ts_subtree__compare_pair
 # Func Hash:
@@ -8091,18 +8337,18 @@ lib.c:ts_subtree__compare_pair
 # Num Counters:
 12
 # Counter Values:
-5294
-858
-858
-858
+3128
+140
+140
+140
 0
-1614
-1448
-1118
-1118
-1118
-24
-22
+1414
+1348
+140
+140
+140
+6
+6
 
 lib.c:ts_subtree__compatible_repeat_edges
 # Func Hash:
@@ -8110,24 +8356,24 @@ lib.c:ts_subtree__compatible_repeat_edges
 # Num Counters:
 18
 # Counter Values:
-226996
-204820
-204820
-204820
+220622
+206022
+206022
+206022
 0
-22176
-22176
-51436
-22176
-29260
-29260
-22176
-22176
+14600
+14600
+31812
+14600
+17212
+17212
+14600
+14600
 0
-29260
-29260
-29260
-29260
+17212
+17212
+17212
+17212
 
 lib.c:ts_subtree__error_extent_cost
 # Func Hash:
@@ -8135,7 +8381,7 @@ lib.c:ts_subtree__error_extent_cost
 # Num Counters:
 1
 # Counter Values:
-507270
+733416
 
 lib.c:ts_subtree__expand_larger_repetition_node
 # Func Hash:
@@ -8143,17 +8389,17 @@ lib.c:ts_subtree__expand_larger_repetition_node
 # Num Counters:
 11
 # Counter Values:
-1814
-956
-956
-882
+280
+140
+140
+140
 0
-882
-882
-882
+140
+140
+140
 0
-858
-858
+140
+140
 
 lib.c:ts_subtree__expand_repetition_node
 # Func Hash:
@@ -8161,12 +8407,12 @@ lib.c:ts_subtree__expand_repetition_node
 # Num Counters:
 7
 # Counter Values:
-1838
-3832
+280
+588
 0
-3624
-208
-208
+560
+28
+28
 0
 
 lib.c:ts_subtree__is_repetition_node
@@ -8175,9 +8421,9 @@ lib.c:ts_subtree__is_repetition_node
 # Num Counters:
 3
 # Counter Values:
-15332870
-1685460
-1685460
+10568152
+1497294
+1497294
 
 lib.c:ts_subtree__next_child_field
 # Func Hash:
@@ -8185,10 +8431,10 @@ lib.c:ts_subtree__next_child_field
 # Num Counters:
 4
 # Counter Values:
-102872
-58520
-117040
-58520
+63624
+34424
+68848
+34424
 
 lib.c:ts_subtree__print_dot_graph
 # Func Hash:
@@ -8214,9 +8460,9 @@ lib.c:ts_subtree__push_pairs
 # Num Counters:
 5
 # Counter Values:
-1680
-3446
-1714
+1428
+1550
+116
 0
 0
 
@@ -8226,8 +8472,8 @@ lib.c:ts_subtree__reset_child_summary_fields
 # Num Counters:
 2
 # Counter Values:
-494736
-494736
+481604
+481604
 
 lib.c:ts_subtree__shared_tail_index
 # Func Hash:
@@ -8235,14 +8481,14 @@ lib.c:ts_subtree__shared_tail_index
 # Num Counters:
 8
 # Counter Values:
-242018
+121192
 0
-240600
+120492
 0
-66490
-240600
-175528
-0
+31680
+120492
+89512
+2588
 
 lib.c:ts_subtree__start_repetition_comparison
 # Func Hash:
@@ -8250,10 +8496,10 @@ lib.c:ts_subtree__start_repetition_comparison
 # Num Counters:
 9
 # Counter Values:
-1118
-262
-130
-4
+140
+0
+0
+2
 0
 0
 0
@@ -8266,18 +8512,18 @@ lib.c:ts_subtree__summarize_children
 # Num Counters:
 12
 # Counter Values:
-8815776
-8735400
-199010
-190908
+6157610
+6096832
+289874
+287044
 0
-15329034
-1683622
-13221008
-5881849
-14886038
-271284
-8815412
+10567564
+1497014
+8815486
+3851062
+10301142
+347822
+6157178
 
 lib.c:ts_subtree__summarize_ends
 # Func Hash:
@@ -8285,19 +8531,19 @@ lib.c:ts_subtree__summarize_ends
 # Num Counters:
 13
 # Counter Values:
-8815412
-969104
-1482414
-969104
-1881978
-1482414
-4059404
-1881978
-4067506
-4059404
-621116
+6157178
+872390
+1240148
+872390
+1541390
+1240148
+2934672
+1541390
+2937502
+2934672
+574108
 0
-508344
+483174
 
 lib.c:ts_subtree__summarize_error_cost
 # Func Hash:
@@ -8305,18 +8551,18 @@ lib.c:ts_subtree__summarize_error_cost
 # Num Counters:
 12
 # Counter Values:
-9447185
-235986
-246444
-235986
-84036
-84990
-108557
-84990
-954
-954
-30409
-51172
+6716502
+385594
+389254
+385594
+60317
+64603
+77475
+64603
+4286
+4286
+28069
+31448
 
 lib.c:ts_subtree__summarize_extent
 # Func Hash:
@@ -8324,8 +8570,8 @@ lib.c:ts_subtree__summarize_extent
 # Num Counters:
 2
 # Counter Values:
-15329034
-8815412
+10567564
+6157178
 
 lib.c:ts_subtree__summarize_heap_child
 # Func Hash:
@@ -8333,18 +8579,18 @@ lib.c:ts_subtree__summarize_heap_child
 # Num Counters:
 12
 # Counter Values:
-9447185
-9434032
-6097172
-6256518
-6097172
-3111135
-858266
-9438499
-8686
-8686
-10066
-8686
+6716502
+6713197
+4582170
+4662944
+4582170
+1722576
+758782
+6711906
+4596
+4596
+4800
+4596
 
 lib.c:ts_subtree__summarize_inline_child
 # Func Hash:
@@ -8352,21 +8598,21 @@ lib.c:ts_subtree__summarize_inline_child
 # Num Counters:
 15
 # Counter Values:
-5881849
-16054
-145543
-156642
-145543
-163443
-156642
-949603
-5862151
-21472
-19698
-455148
-21472
-3609464
-455148
+3851062
+10988
+149631
+153127
+149631
+158211
+153127
+468656
+3840074
+12910
+10988
+209208
+12910
+2220902
+209208
 
 lib.c:ts_subtree__summarize_visibility
 # Func Hash:
@@ -8374,15 +8620,15 @@ lib.c:ts_subtree__summarize_visibility
 # Num Counters:
 9
 # Counter Values:
-15329034
-999786
-14886038
-999786
-14886038
-14886038
-504996
-7134922
-5152866
+10567564
+517018
+10301142
+517018
+10301142
+10301142
+293662
+5121990
+3386840
 
 lib.c:ts_subtree__unshared_children
 # Func Hash:
@@ -8390,9 +8636,9 @@ lib.c:ts_subtree__unshared_children
 # Num Counters:
 5
 # Counter Values:
-3408
+2868
 0
-3408
+2868
 0
 0
 
@@ -8507,7 +8753,7 @@ lib.c:ts_subtree_alloc_size
 # Num Counters:
 1
 # Counter Values:
-29189
+16131
 
 lib.c:ts_subtree_array_recycle
 # Func Hash:
@@ -8515,10 +8761,10 @@ lib.c:ts_subtree_array_recycle
 # Num Counters:
 4
 # Counter Values:
-926942
-777652
-816980
-777652
+700644
+593865
+616582
+593865
 
 lib.c:ts_subtree_can_inline
 # Func Hash:
@@ -8526,20 +8772,20 @@ lib.c:ts_subtree_can_inline
 # Num Counters:
 14
 # Counter Values:
-5354688
-5219221
-5219221
-5294488
-5219221
-5294550
-5294488
-5354688
-5294550
-5354688
-5354688
-759704
-759704
-699566
+3377444
+3289912
+3289912
+3344011
+3289912
+3344092
+3344011
+3377444
+3344092
+3377444
+3377444
+313132
+313132
+279780
 
 lib.c:ts_subtree_child_count
 # Func Hash:
@@ -8547,8 +8793,8 @@ lib.c:ts_subtree_child_count
 # Num Counters:
 2
 # Counter Values:
-142148924
-17856305
+102057328
+13840100
 
 lib.c:ts_subtree_clone
 # Func Hash:
@@ -8556,7 +8802,7 @@ lib.c:ts_subtree_clone
 # Num Counters:
 4
 # Counter Values:
-18993
+9269
 0
 0
 0
@@ -8567,7 +8813,7 @@ lib.c:ts_subtree_dec_is_last
 # Num Counters:
 2
 # Counter Values:
-7355432
+4739035
 0
 
 lib.c:ts_subtree_dynamic_precedence
@@ -8576,10 +8822,10 @@ lib.c:ts_subtree_dynamic_precedence
 # Num Counters:
 4
 # Counter Values:
-18868732
-746058
-18128730
-18122674
+13288656
+455040
+12835556
+12833616
 
 lib.c:ts_subtree_error_cost
 # Func Hash:
@@ -8587,9 +8833,9 @@ lib.c:ts_subtree_error_cost
 # Num Counters:
 3
 # Counter Values:
-31224749
-16502
-6345979
+21921432
+12220
+4017725
 
 lib.c:ts_subtree_extra
 # Func Hash:
@@ -8597,8 +8843,8 @@ lib.c:ts_subtree_extra
 # Num Counters:
 2
 # Counter Values:
-151468320
-60408860
+102540962
+38800885
 
 lib.c:ts_subtree_from_mut
 # Func Hash:
@@ -8606,7 +8852,7 @@ lib.c:ts_subtree_from_mut
 # Num Counters:
 1
 # Counter Values:
-18155148
+12643512
 
 lib.c:ts_subtree_from_ptr
 # Func Hash:
@@ -8614,7 +8860,7 @@ lib.c:ts_subtree_from_ptr
 # Num Counters:
 1
 # Counter Values:
-136765
+92396
 
 lib.c:ts_subtree_has_completed_prefix
 # Func Hash:
@@ -8622,11 +8868,11 @@ lib.c:ts_subtree_has_completed_prefix
 # Num Counters:
 5
 # Counter Values:
-8878898
-3262834
-462822
-372122
-177758
+6207558
+2068820
+443080
+391198
+140760
 
 lib.c:ts_subtree_has_external_tokens
 # Func Hash:
@@ -8634,8 +8880,8 @@ lib.c:ts_subtree_has_external_tokens
 # Num Counters:
 2
 # Counter Values:
-21052805
-12494464
+13731140
+7954456
 
 lib.c:ts_subtree_has_trailing_empty_descendant
 # Func Hash:
@@ -8658,7 +8904,7 @@ lib.c:ts_subtree_heap_flag
 # Num Counters:
 1
 # Counter Values:
-322313037
+226157660
 
 lib.c:ts_subtree_heap_padding
 # Func Hash:
@@ -8666,8 +8912,8 @@ lib.c:ts_subtree_heap_padding
 # Num Counters:
 2
 # Counter Values:
-28059884
-224346
+19321800
+128518
 
 lib.c:ts_subtree_heap_ref_count
 # Func Hash:
@@ -8675,7 +8921,7 @@ lib.c:ts_subtree_heap_ref_count
 # Num Counters:
 1
 # Counter Values:
-959222
+866898
 
 lib.c:ts_subtree_heap_set_flag
 # Func Hash:
@@ -8683,8 +8929,8 @@ lib.c:ts_subtree_heap_set_flag
 # Num Counters:
 2
 # Counter Values:
-29707436
-11316066
+20236978
+7593716
 
 lib.c:ts_subtree_heap_size
 # Func Hash:
@@ -8692,8 +8938,8 @@ lib.c:ts_subtree_heap_size
 # Num Counters:
 2
 # Counter Values:
-38291342
-296648
+27023877
+176481
 
 lib.c:ts_subtree_identifier_roles
 # Func Hash:
@@ -8701,12 +8947,12 @@ lib.c:ts_subtree_identifier_roles
 # Num Counters:
 6
 # Counter Values:
-582610
-2462
-582610
-2462
-582610
-582610
+325716
+5220
+325716
+5220
+325716
+325716
 
 lib.c:ts_subtree_implicit_column
 # Func Hash:
@@ -8714,9 +8960,9 @@ lib.c:ts_subtree_implicit_column
 # Num Counters:
 3
 # Counter Values:
-759704
-759704
-699566
+313132
+313132
+279780
 
 lib.c:ts_subtree_inline_raw
 # Func Hash:
@@ -8724,7 +8970,7 @@ lib.c:ts_subtree_inline_raw
 # Num Counters:
 1
 # Counter Values:
-212877296
+136489770
 
 lib.c:ts_subtree_is_eof
 # Func Hash:
@@ -8732,7 +8978,7 @@ lib.c:ts_subtree_is_eof
 # Num Counters:
 1
 # Counter Values:
-123294
+132708
 
 lib.c:ts_subtree_is_error
 # Func Hash:
@@ -8740,7 +8986,7 @@ lib.c:ts_subtree_is_error
 # Num Counters:
 1
 # Counter Values:
-294130
+260660
 
 lib.c:ts_subtree_is_inline
 # Func Hash:
@@ -8748,7 +8994,7 @@ lib.c:ts_subtree_is_inline
 # Num Counters:
 1
 # Counter Values:
-800659540
+545979907
 
 lib.c:ts_subtree_is_repetition
 # Func Hash:
@@ -8756,12 +9002,12 @@ lib.c:ts_subtree_is_repetition
 # Num Counters:
 6
 # Counter Values:
-3940
+1714
 0
-2236
-2236
-2236
-2236
+280
+280
+280
+280
 
 lib.c:ts_subtree_long_lengths
 # Func Hash:
@@ -8769,7 +9015,7 @@ lib.c:ts_subtree_long_lengths
 # Num Counters:
 1
 # Counter Values:
-610770
+356836
 
 lib.c:ts_subtree_missing
 # Func Hash:
@@ -8777,9 +9023,9 @@ lib.c:ts_subtree_missing
 # Num Counters:
 4
 # Counter Values:
-42019224
-14157027
-541483
+28912190
+9076844
+338842
 0
 
 lib.c:ts_subtree_named
@@ -8788,8 +9034,8 @@ lib.c:ts_subtree_named
 # Num Counters:
 2
 # Counter Values:
-5881969
-5881947
+3851090
+3851088
 
 lib.c:ts_subtree_pack_inline
 # Func Hash:
@@ -8797,11 +9043,11 @@ lib.c:ts_subtree_pack_inline
 # Num Counters:
 5
 # Counter Values:
-5219317
-4372428
-2354053
-689873
-689873
+3290256
+2881816
+1364856
+275450
+275450
 
 lib.c:ts_subtree_pack_length
 # Func Hash:
@@ -8809,7 +9055,7 @@ lib.c:ts_subtree_pack_length
 # Num Counters:
 1
 # Counter Values:
-17706552
+12384340
 
 lib.c:ts_subtree_pack_lengths
 # Func Hash:
@@ -8817,10 +9063,10 @@ lib.c:ts_subtree_pack_lengths
 # Num Counters:
 4
 # Counter Values:
-8952541
-8853276
-8952541
-8853276
+6250006
+6192170
+6250006
+6192170
 
 lib.c:ts_subtree_padding
 # Func Hash:
@@ -8828,9 +9074,9 @@ lib.c:ts_subtree_padding
 # Num Counters:
 3
 # Counter Values:
-43177205
-24564506
-3691992
+28335854
+15730556
+1553376
 
 lib.c:ts_subtree_padding_bytes
 # Func Hash:
@@ -8838,7 +9084,7 @@ lib.c:ts_subtree_padding_bytes
 # Num Counters:
 1
 # Counter Values:
-6136834
+3786704
 
 lib.c:ts_subtree_pool_exceeds_work_budget
 # Func Hash:
@@ -8846,7 +9092,7 @@ lib.c:ts_subtree_pool_exceeds_work_budget
 # Num Counters:
 1
 # Counter Values:
-9105688
+6095394
 
 lib.c:ts_subtree_pool_free_node
 # Func Hash:
@@ -8854,12 +9100,12 @@ lib.c:ts_subtree_pool_free_node
 # Num Counters:
 6
 # Counter Values:
-2826000
+1805814
 0
 0
 0
 0
-2821314
+1803836
 
 lib.c:ts_subtree_production_id
 # Func Hash:
@@ -8867,10 +9113,10 @@ lib.c:ts_subtree_production_id
 # Num Counters:
 4
 # Counter Values:
-53218206
-53179966
-53207148
-53179966
+37329682
+37301992
+37321544
+37301992
 
 lib.c:ts_subtree_repeat_depth
 # Func Hash:
@@ -8878,10 +9124,10 @@ lib.c:ts_subtree_repeat_depth
 # Num Counters:
 4
 # Counter Values:
-2357882
-36696
-2321544
-2321186
+2077170
+88673
+1988617
+1988497
 
 lib.c:ts_subtree_scanner_state_id
 # Func Hash:
@@ -8889,12 +9135,12 @@ lib.c:ts_subtree_scanner_state_id
 # Num Counters:
 6
 # Counter Values:
-8550810
-2178513
-414732
-5817791
-6372297
-5817791
+4648188
+1082315
+306648
+3254549
+3565873
+3254549
 
 lib.c:ts_subtree_set_extra
 # Func Hash:
@@ -8902,9 +9148,9 @@ lib.c:ts_subtree_set_extra
 # Num Counters:
 3
 # Counter Values:
-210328
-157372
-157372
+127784
+100214
+100214
 
 lib.c:ts_subtree_short_length
 # Func Hash:
@@ -8912,8 +9158,8 @@ lib.c:ts_subtree_short_length
 # Num Counters:
 2
 # Counter Values:
-65830232
-14679657
+46040678
+11672147
 
 lib.c:ts_subtree_short_length_fits
 # Func Hash:
@@ -8921,12 +9167,12 @@ lib.c:ts_subtree_short_length_fits
 # Num Counters:
 6
 # Counter Values:
-17905082
-17815263
-17805817
-17875869
-17815263
-3979479
+12500012
+12451637
+12442176
+12493470
+12451637
+3224287
 
 lib.c:ts_subtree_size
 # Func Hash:
@@ -8934,8 +9180,8 @@ lib.c:ts_subtree_size
 # Num Counters:
 2
 # Counter Values:
-60936903
-32092746
+40742772
+20435397
 
 lib.c:ts_subtree_size_bytes
 # Func Hash:
@@ -8943,7 +9189,7 @@ lib.c:ts_subtree_size_bytes
 # Num Counters:
 1
 # Counter Values:
-7082174
+4291078
 
 lib.c:ts_subtree_stack_link_count
 # Func Hash:
@@ -8951,12 +9197,12 @@ lib.c:ts_subtree_stack_link_count
 # Num Counters:
 6
 # Counter Values:
-3314338
-22258
-1501364
-22258
-2593590
-1501364
+2047060
+8964
+922773
+8964
+1588524
+922773
 
 lib.c:ts_subtree_store_lengths
 # Func Hash:
@@ -8964,8 +9210,8 @@ lib.c:ts_subtree_store_lengths
 # Num Counters:
 2
 # Counter Values:
-99265
-55799
+57836
+32435
 
 lib.c:ts_subtree_symbol
 # Func Hash:
@@ -8973,8 +9219,8 @@ lib.c:ts_subtree_symbol
 # Num Counters:
 2
 # Counter Values:
-50873177
-29900333
+34546325
+19596390
 
 lib.c:ts_subtree_to_mut_unsafe
 # Func Hash:
@@ -8982,7 +9228,7 @@ lib.c:ts_subtree_to_mut_unsafe
 # Num Counters:
 1
 # Counter Values:
-3923737
+2764255
 
 lib.c:ts_subtree_total_bytes
 # Func Hash:
@@ -8990,7 +9236,7 @@ lib.c:ts_subtree_total_bytes
 # Num Counters:
 1
 # Counter Values:
-5508132
+3433664
 
 lib.c:ts_subtree_total_size
 # Func Hash:
@@ -8998,7 +9244,7 @@ lib.c:ts_subtree_total_size
 # Num Counters:
 1
 # Counter Values:
-14761552
+9758878
 
 lib.c:ts_subtree_trailing_extra
 # Func Hash:
@@ -9006,12 +9252,12 @@ lib.c:ts_subtree_trailing_extra
 # Num Counters:
 6
 # Counter Values:
-24654667
-23557690
-17769522
-15276
-18003325
-17769522
+16663370
+15989293
+12321892
+6728
+12478933
+12321892
 
 lib.c:ts_subtree_visible
 # Func Hash:
@@ -9019,8 +9265,8 @@ lib.c:ts_subtree_visible
 # Num Counters:
 2
 # Counter Values:
-70915791
-25632011
+47923854
+16446543
 
 lib.c:ts_subtree_visible_child_count
 # Func Hash:
@@ -9028,8 +9274,8 @@ lib.c:ts_subtree_visible_child_count
 # Num Counters:
 2
 # Counter Values:
-4180450
-3467794
+2888990
+2544336
 
 lib.c:ts_subtree_visible_descendant_count
 # Func Hash:
@@ -9037,10 +9283,10 @@ lib.c:ts_subtree_visible_descendant_count
 # Num Counters:
 4
 # Counter Values:
-31708611
-6595977
-25744604
-25112634
+21764195
+4248693
+17914797
+17515502
 
 lib.c:ts_table_cache_entry
 # Func Hash:
@@ -9048,8 +9294,8 @@ lib.c:ts_table_cache_entry
 # Num Counters:
 2
 # Counter Values:
-20849262
-12856
+13947298
+41526
 
 lib.c:ts_table_cache_has_actions
 # Func Hash:
@@ -9057,9 +9303,9 @@ lib.c:ts_table_cache_has_actions
 # Num Counters:
 3
 # Counter Values:
-1132026
-1132026
-521994
+840862
+840862
+363258
 
 lib.c:ts_table_cache_invalidate
 # Func Hash:
@@ -9067,7 +9313,7 @@ lib.c:ts_table_cache_invalidate
 # Num Counters:
 2
 # Counter Values:
-33
+31
 0
 
 lib.c:ts_table_cache_lookup
@@ -9076,12 +9322,12 @@ lib.c:ts_table_cache_lookup
 # Num Counters:
 6
 # Counter Values:
-30392490
-725878
-21968432
-725878
+20424292
+153038
+14746634
+153038
 0
-27500027
+18987443
 
 lib.c:ts_table_cache_next_state
 # Func Hash:
@@ -9089,11 +9335,11 @@ lib.c:ts_table_cache_next_state
 # Num Counters:
 5
 # Counter Values:
-13142524
+8999252
 0
-13142524
-13142524
-8424058
+8999252
+8999252
+5677658
 
 lib.c:ts_table_entry_has_reduce_action
 # Func Hash:
@@ -9101,9 +9347,9 @@ lib.c:ts_table_entry_has_reduce_action
 # Num Counters:
 3
 # Counter Values:
-313404
-309836
-111672
+184710
+184086
+81360
 
 lib.c:ts_table_entry_is_reusable
 # Func Hash:
@@ -9111,10 +9357,10 @@ lib.c:ts_table_entry_is_reusable
 # Num Counters:
 4
 # Counter Values:
-718942
-170062
-170054
-116476
+333402
+0
+0
+0
 
 lib.c:ts_table_lookup_uncached
 # Func Hash:
@@ -9122,8 +9368,8 @@ lib.c:ts_table_lookup_uncached
 # Num Counters:
 2
 # Counter Values:
-2166585
-397856
+1283811
+216575
 
 lib.c:ts_terminal_next_state
 # Func Hash:
@@ -9131,10 +9377,10 @@ lib.c:ts_terminal_next_state
 # Num Counters:
 4
 # Counter Values:
-7266914
-3949990
-1314724
-391492
+5105542
+2870286
+989838
+245262
 
 lib.c:ts_tree_arena_push_slab
 # Func Hash:
@@ -9142,9 +9388,9 @@ lib.c:ts_tree_arena_push_slab
 # Num Counters:
 3
 # Counter Values:
-93139
-88999
-88999
+67425
+62961
+62961
 
 lib.c:ts_tree_arena_take
 # Func Hash:
@@ -9152,10 +9398,10 @@ lib.c:ts_tree_arena_take
 # Num Counters:
 4
 # Counter Values:
-5987025
-93139
-5982885
-5893886
+4307417
+67425
+4302953
+4239992
 
 lib.c:ts_tree_cursor_child_field_id
 # Func Hash:
@@ -9163,12 +9409,12 @@ lib.c:ts_tree_cursor_child_field_id
 # Num Counters:
 6
 # Counter Values:
-8976588
-72390
-4888538
-1699154
-3681850
-1699154
+6226206
+54462
+3426802
+1145250
+2463588
+1145250
 
 lib.c:ts_tree_cursor_child_is_visible
 # Func Hash:
@@ -9176,12 +9422,12 @@ lib.c:ts_tree_cursor_child_is_visible
 # Num Counters:
 6
 # Counter Values:
-13499942
-5717246
-295030
-35174
-5584528
-295030
+9157566
+3999618
+135150
+15012
+3927256
+135150
 
 lib.c:ts_tree_cursor_child_iterator_next
 # Func Hash:
@@ -9189,14 +9435,14 @@ lib.c:ts_tree_cursor_child_iterator_next
 # Num Counters:
 9
 # Counter Values:
-17310174
-3810232
-13837576
-13499942
+11741732
+2584166
+9366118
+9157566
 0
-13227998
-7817870
-7991812
+8979070
+5172960
+5302510
 0
 
 lib.c:ts_tree_cursor_child_iterator_previous
@@ -9240,11 +9486,11 @@ lib.c:ts_tree_cursor_is_entry_visible
 # Num Counters:
 5
 # Counter Values:
-17458238
-8550554
-17432424
-8907684
-8899872
+12060944
+5490310
+12036530
+6570634
+6566792
 
 lib.c:ts_tree_cursor_iterate_children
 # Func Hash:
@@ -9252,9 +9498,9 @@ lib.c:ts_tree_cursor_iterate_children
 # Num Counters:
 3
 # Counter Values:
-12786820
-3472598
-4842780
+8810372
+2375614
+3113280
 
 lib.c:ts_tree_cursor_push
 # Func Hash:
@@ -9262,8 +9508,8 @@ lib.c:ts_tree_cursor_push
 # Num Counters:
 3
 # Counter Values:
-8976588
-3463188
+6226206
+2537332
 0
 
 wb_ts_dup
@@ -9308,9 +9554,9 @@ wb_ts_language_copy
 # Num Counters:
 4
 # Counter Values:
-4173
+4495
 0
-4173
+4495
 0
 
 wb_ts_language_copy_without_callbacks
@@ -9327,9 +9573,9 @@ wb_ts_language_delete
 # Num Counters:
 4
 # Counter Values:
-4206
+4526
 0
-4173
+4495
 0
 
 wb_ts_language_field_count
@@ -9368,13 +9614,13 @@ wb_ts_language_is_parseable
 # Num Counters:
 7
 # Counter Values:
-33
-33
-33
-33
-33
-33
-33
+31
+31
+31
+31
+31
+31
+31
 
 wb_ts_language_is_reserved_word
 # Func Hash:
@@ -9382,11 +9628,11 @@ wb_ts_language_is_reserved_word
 # Num Counters:
 6
 # Counter Values:
-72278
-36308
-36022
-439710
-14948
+59482
+23370
+23370
+436398
+9712
 0
 
 wb_ts_language_is_wasm
@@ -9395,7 +9641,7 @@ wb_ts_language_is_wasm
 # Num Counters:
 1
 # Counter Values:
-10056655
+6014879
 
 wb_ts_language_lex_mode_for_state
 # Func Hash:
@@ -9403,8 +9649,8 @@ wb_ts_language_lex_mode_for_state
 # Num Counters:
 2
 # Counter Values:
-8857136
-8857136
+5461862
+5461862
 
 wb_ts_language_lookup_small_compact
 # Func Hash:
@@ -9412,13 +9658,13 @@ wb_ts_language_lookup_small_compact
 # Num Counters:
 7
 # Counter Values:
-7309496
-1705286
-2458334
-1983298
-3634947
-1536606
-1760845
+6554868
+1694414
+1849929
+2334743
+4030760
+1757011
+1975153
 
 wb_ts_language_metadata
 # Func Hash:
@@ -9444,8 +9690,8 @@ wb_ts_language_name_roles_valid
 # Num Counters:
 14
 # Counter Values:
-33
 31
+29
 0
 2
 2
@@ -9455,7 +9701,7 @@ wb_ts_language_name_roles_valid
 2
 2
 0
-236
+169
 0
 0
 
@@ -9465,7 +9711,7 @@ wb_ts_language_public_symbol
 # Num Counters:
 2
 # Counter Values:
-225672
+137552
 0
 
 wb_ts_language_state_count
@@ -9533,9 +9779,9 @@ wb_ts_language_symbol_metadata
 # Num Counters:
 3
 # Counter Values:
-16267860
-81824
-172826
+10591678
+66218
+211402
 
 wb_ts_language_symbol_name
 # Func Hash:
@@ -9567,8 +9813,8 @@ wb_ts_language_table_entry
 # Num Counters:
 2
 # Counter Values:
-101762
-954
+115688
+4286
 
 wb_ts_lex_lookup_dead_end
 # Func Hash:
@@ -9576,17 +9822,17 @@ wb_ts_lex_lookup_dead_end
 # Num Counters:
 11
 # Counter Values:
-3123
-229
-2894
-2894
-2894
-2894
-3088
-2890
-4
-4
-4
+667
+89
+578
+578
+578
+578
+595
+576
+2
+2
+2
 
 wb_ts_lex_record_dead_ends
 # Func Hash:
@@ -9594,16 +9840,16 @@ wb_ts_lex_record_dead_ends
 # Num Counters:
 10
 # Counter Values:
-8
-2
-2
-2
-8
-8
-8
-8
-209
-8
+6
+0
+0
+0
+6
+6
+6
+6
+85
+6
 
 wb_ts_lex_select_view_cold
 # Func Hash:
@@ -9611,10 +9857,10 @@ wb_ts_lex_select_view_cold
 # Num Counters:
 4
 # Counter Values:
-15722
-15661
-33
-61
+73
+14
+31
+59
 
 wb_ts_lexer_advance_ascii_columns
 # Func Hash:
@@ -9622,10 +9868,10 @@ wb_ts_lexer_advance_ascii_columns
 # Num Counters:
 7
 # Counter Values:
-320038
-317292
-317292
-317292
+165752
+164689
+164689
+164689
 0
 0
 0
@@ -9636,15 +9882,15 @@ wb_ts_lexer_arm_ext_eof_guard
 # Num Counters:
 9
 # Counter Values:
-1350
 0
-1350
-1350
-1350
-1350
-1350
-1350
-1350
+0
+0
+0
+0
+0
+0
+0
+0
 
 wb_ts_lexer_clear_cache
 # Func Hash:
@@ -9652,7 +9898,7 @@ wb_ts_lexer_clear_cache
 # Num Counters:
 1
 # Counter Values:
-66
+62
 
 wb_ts_lexer_clear_dead_ends
 # Func Hash:
@@ -9660,7 +9906,7 @@ wb_ts_lexer_clear_dead_ends
 # Num Counters:
 1
 # Counter Values:
-8445
+9083
 
 wb_ts_lexer_current_end
 # Func Hash:
@@ -9668,10 +9914,10 @@ wb_ts_lexer_current_end
 # Num Counters:
 11
 # Counter Values:
-5972504
-5944102
-2596
-1536
+3601931
+3576565
+3004
+1496
 0
 0
 0
@@ -9686,7 +9932,7 @@ wb_ts_lexer_delete
 # Num Counters:
 2
 # Counter Values:
-33
+31
 0
 
 wb_ts_lexer_find_error_skip
@@ -9695,15 +9941,15 @@ wb_ts_lexer_find_error_skip
 # Num Counters:
 9
 # Counter Values:
-1466
-254
-676
-214
-448
-448
-448
-448
-448
+5146
+406
+2931
+2061
+822
+822
+822
+822
+822
 
 wb_ts_lexer_flush_operations
 # Func Hash:
@@ -9711,10 +9957,10 @@ wb_ts_lexer_flush_operations
 # Num Counters:
 5
 # Counter Values:
-630909
-96084
-534825
-534825
+413175
+50171
+363004
+363004
 0
 
 wb_ts_lexer_get_lookahead
@@ -9723,18 +9969,18 @@ wb_ts_lexer_get_lookahead
 # Num Counters:
 18
 # Counter Values:
-2780181
-20582
-1377624
-1378971
-1377624
-1379448
-1379977
-1379448
-1380628
-1379977
-1380628
-1380628
+1687624
+19388
+832024
+833393
+832024
+833943
+834631
+833943
+834843
+834631
+834843
+834843
 0
 0
 0
@@ -9748,10 +9994,10 @@ wb_ts_lexer_goto_dead_end
 # Num Counters:
 4
 # Counter Values:
-2661
-2653
-665
-2425
+824
+812
+580
+706
 
 wb_ts_lexer_identifier_bytes
 # Func Hash:
@@ -9759,24 +10005,24 @@ wb_ts_lexer_identifier_bytes
 # Num Counters:
 18
 # Counter Values:
-131999
+70256
 0
-131999
-131999
-131946
-131946
-131946
-131946
-131946
-131946
-53
+70256
+70256
+70256
+70256
+70256
+70256
+70256
+70256
 0
-53
-53
 0
-53
-53
-53
+0
+0
+0
+0
+0
+0
 
 wb_ts_lexer_included_ranges
 # Func Hash:
@@ -9792,7 +10038,7 @@ wb_ts_lexer_init
 # Num Counters:
 1
 # Counter Values:
-33
+31
 
 wb_ts_lexer_lex_table
 # Func Hash:
@@ -9800,12 +10046,12 @@ wb_ts_lexer_lex_table
 # Num Counters:
 6
 # Counter Values:
-4449400
+2938010
 0
 0
-2220252
-2220252
-2219272
+1465585
+1465585
+1464191
 
 wb_ts_lexer_lookup_keyword
 # Func Hash:
@@ -9813,14 +10059,14 @@ wb_ts_lexer_lookup_keyword
 # Num Counters:
 8
 # Counter Values:
-1593030
-15656
-1577347
-1577358
-22
-16
-1017876
-22
+1093438
+0
+1093410
+1093284
+158
+154
+711300
+158
 
 wb_ts_lexer_mark_end
 # Func Hash:
@@ -9828,7 +10074,7 @@ wb_ts_lexer_mark_end
 # Num Counters:
 1
 # Counter Values:
-2094028
+1449304
 
 wb_ts_lexer_maybe_record_ext_eof_guard
 # Func Hash:
@@ -9836,25 +10082,25 @@ wb_ts_lexer_maybe_record_ext_eof_guard
 # Num Counters:
 19
 # Counter Values:
-661
-8
-653
-653
-653
-653
-661
-653
-661
-661
+623
+51
+572
+572
+572
+572
+623
+572
+623
+623
 0
-4
-4
-4
-4
-4
-4
-4
-653
+2
+0
+0
+0
+0
+0
+0
+572
 
 wb_ts_lexer_record_error_attempts
 # Func Hash:
@@ -9862,9 +10108,9 @@ wb_ts_lexer_record_error_attempts
 # Num Counters:
 3
 # Counter Values:
-1296
-222
-849
+4864
+398
+4055
 
 wb_ts_lexer_reset
 # Func Hash:
@@ -9872,8 +10118,8 @@ wb_ts_lexer_reset
 # Num Counters:
 2
 # Counter Values:
-2665503
-2627883
+1625067
+1607497
 
 wb_ts_lexer_scan_block_comment
 # Func Hash:
@@ -9881,15 +10127,15 @@ wb_ts_lexer_scan_block_comment
 # Num Counters:
 9
 # Counter Values:
-2844
-2844
+1662
+1662
 0
 0
-2842
-2
-2
+1662
 0
-2
+0
+0
+0
 
 wb_ts_lexer_set_included_ranges
 # Func Hash:
@@ -9897,16 +10143,16 @@ wb_ts_lexer_set_included_ranges
 # Num Counters:
 11
 # Counter Values:
-33
-33
+31
+31
 0
 0
 0
-33
-33
+31
+31
 0
 0
-33
+31
 0
 
 wb_ts_lexer_set_input
@@ -9915,9 +10161,9 @@ wb_ts_lexer_set_input
 # Num Counters:
 5
 # Counter Values:
-4140
-2070
-2070
+4464
+2232
+2232
 0
 0
 
@@ -9935,7 +10181,7 @@ wb_ts_lexer_set_progress_callback
 # Num Counters:
 1
 # Counter Values:
-33
+31
 
 wb_ts_lexer_start
 # Func Hash:
@@ -9943,14 +10189,14 @@ wb_ts_lexer_start
 # Num Counters:
 8
 # Counter Values:
-3712136
-3699200
-20636
-2599036
-6176
-264
-468
-1776374
+2145339
+2137419
+19458
+1590157
+6264
+256
+696
+864718
 
 wb_ts_lexer_validate_table
 # Func Hash:
@@ -9969,7 +10215,7 @@ wb_ts_node_child
 # Num Counters:
 1
 # Counter Values:
-5449058
+3620154
 
 wb_ts_node_child_by_field_id
 # Func Hash:
@@ -10021,8 +10267,8 @@ wb_ts_node_child_count
 # Num Counters:
 2
 # Counter Values:
-5517540
-2044942
+3693338
+1317724
 
 wb_ts_node_child_with_descendant
 # Func Hash:
@@ -10175,7 +10421,7 @@ wb_ts_node_is_extra
 # Num Counters:
 1
 # Counter Values:
-172758
+101218
 
 wb_ts_node_is_missing
 # Func Hash:
@@ -10249,7 +10495,7 @@ wb_ts_node_new
 # Num Counters:
 1
 # Counter Values:
-25070992
+16986492
 
 wb_ts_node_next_named_sibling
 # Func Hash:
@@ -10303,7 +10549,7 @@ wb_ts_node_start_byte
 # Num Counters:
 1
 # Counter Values:
-11459552
+8115555
 
 wb_ts_node_start_point
 # Func Hash:
@@ -10311,7 +10557,7 @@ wb_ts_node_start_point
 # Num Counters:
 1
 # Counter Values:
-11398926
+8082134
 
 wb_ts_node_string
 # Func Hash:
@@ -10353,12 +10599,12 @@ wb_ts_node_unique_direct_field
 # Num Counters:
 6
 # Counter Values:
-161670
-25586
-172758
-36674
-172758
-136084
+97536
+17658
+101218
+21340
+101218
+79878
 
 wb_ts_parser_abandon_after_alloc_failure
 # Func Hash:
@@ -10375,7 +10621,7 @@ wb_ts_parser_delete
 # Num Counters:
 2
 # Counter Values:
-33
+31
 0
 
 wb_ts_parser_included_ranges
@@ -10417,7 +10663,7 @@ wb_ts_parser_new
 # Num Counters:
 1
 # Counter Values:
-33
+31
 
 wb_ts_parser_parse
 # Func Hash:
@@ -10425,12 +10671,10 @@ wb_ts_parser_parse
 # Num Counters:
 80
 # Counter Values:
-4140
+4464
 0
-4140
-4140
-0
-0
+4464
+4464
 0
 0
 0
@@ -10438,8 +10682,10 @@ wb_ts_parser_parse
 0
 0
 0
-4140
-4140
+0
+0
+4464
+4464
 0
 0
 0
@@ -10447,64 +10693,64 @@ wb_ts_parser_parse
 0
 0
 0
-1084424
-1088562
-2957056
-14306
-386074
-14306
-386074
-386074
-56
-56
-56
-371768
-371720
-371712
-6241732
-0
-0
-6241732
-6241732
+693824
+698288
+1819620
+3830
+196040
+3830
+196040
+196040
 0
 0
 0
+192210
+192210
+192210
+3952298
 0
 0
-5008
-0
-0
-0
-3832800
-159749
-5421732
-2407134
-1996578
-1587134
-2770062
-3023936
-2770062
-3026698
-3023936
-1426
-244
-344
-574
-344
-148
-0
-0
-4140
-5702
-4140
-4140
+3952298
+3952298
 0
 0
 0
-4140
-4140
 0
-4140
+0
+5432
+0
+0
+0
+2580708
+115549
+3571192
+1371144
+1170030
+990038
+1902708
+2120044
+1902708
+2122346
+2120044
+1924
+50
+246
+1818
+246
+144
+0
+0
+4464
+4690
+4464
+4464
+0
+0
+0
+4464
+4464
+0
+4464
 
 wb_ts_parser_parse_string
 # Func Hash:
@@ -10520,7 +10766,7 @@ wb_ts_parser_parse_string_encoding
 # Num Counters:
 1
 # Counter Values:
-4140
+4464
 
 wb_ts_parser_parse_with_options
 # Func Hash:
@@ -10546,10 +10792,10 @@ wb_ts_parser_reserve_table_cache
 # Num Counters:
 4
 # Counter Values:
-4140
-4107
-33
-33
+4464
+4433
+31
+31
 
 wb_ts_parser_reset
 # Func Hash:
@@ -10557,7 +10803,7 @@ wb_ts_parser_reset
 # Num Counters:
 3
 # Counter Values:
-4206
+4526
 0
 0
 
@@ -10575,19 +10821,19 @@ wb_ts_parser_set_language
 # Num Counters:
 13
 # Counter Values:
-33
-33
-33
+31
+31
+31
 0
 0
-33
-33
+31
+31
 0
 0
 0
 0
-33
-33
+31
+31
 
 wb_ts_parser_set_logger
 # Func Hash:
@@ -10642,16 +10888,16 @@ wb_ts_rank_add_tuple
 # Num Counters:
 10
 # Counter Values:
-592898
+383144
 0
 0
 0
 0
-478776
-478776
-478776
-484128
-478776
+316308
+316308
+316308
+338428
+316308
 
 wb_ts_rank_better_tuple
 # Func Hash:
@@ -10659,9 +10905,9 @@ wb_ts_rank_better_tuple
 # Num Counters:
 3
 # Counter Values:
-171860
-99894
-42406
+397450
+42128
+277814
 
 wb_ts_rank_load
 # Func Hash:
@@ -10669,7 +10915,7 @@ wb_ts_rank_load
 # Num Counters:
 1
 # Counter Values:
-353374
+868386
 
 wb_ts_rank_save
 # Func Hash:
@@ -10677,7 +10923,7 @@ wb_ts_rank_save
 # Num Counters:
 1
 # Counter Values:
-131066
+75244
 
 wb_ts_set_allocator
 # Func Hash:
@@ -10697,7 +10943,7 @@ wb_ts_stack_after_extra
 # Num Counters:
 1
 # Counter Values:
-10922434
+6930624
 
 wb_ts_stack_can_merge
 # Func Hash:
@@ -10705,7 +10951,7 @@ wb_ts_stack_can_merge
 # Num Counters:
 1
 # Counter Values:
-5302
+3172
 
 wb_ts_stack_clear
 # Func Hash:
@@ -10713,9 +10959,9 @@ wb_ts_stack_clear
 # Num Counters:
 4
 # Counter Values:
-12519
-6136
-8554
+13485
+4050
+9176
 0
 
 wb_ts_stack_confirm_recovery
@@ -10724,7 +10970,7 @@ wb_ts_stack_confirm_recovery
 # Num Counters:
 1
 # Counter Values:
-18232
+18654
 
 wb_ts_stack_copy_version
 # Func Hash:
@@ -10732,7 +10978,7 @@ wb_ts_stack_copy_version
 # Num Counters:
 2
 # Counter Values:
-30026
+24224
 0
 
 wb_ts_stack_count_reduction
@@ -10751,7 +10997,7 @@ wb_ts_stack_current_summary
 # Num Counters:
 1
 # Counter Values:
-57832
+43816
 
 wb_ts_stack_delete
 # Func Hash:
@@ -10759,11 +11005,11 @@ wb_ts_stack_delete
 # Num Counters:
 5
 # Counter Values:
-33
+31
 0
-33
-63
-4809
+31
+45
+4660
 
 wb_ts_stack_dynamic_precedence
 # Func Hash:
@@ -10771,7 +11017,7 @@ wb_ts_stack_dynamic_precedence
 # Num Counters:
 1
 # Counter Values:
-8629960
+5605864
 
 wb_ts_stack_error_cost
 # Func Hash:
@@ -10779,12 +11025,12 @@ wb_ts_stack_error_cost
 # Num Counters:
 6
 # Counter Values:
-10772378
-763280
-10060126
-373362
-373362
-322334
+6977810
+437908
+6580272
+441046
+441046
+400676
 
 wb_ts_stack_external_scanner_state_id
 # Func Hash:
@@ -10792,7 +11038,7 @@ wb_ts_stack_external_scanner_state_id
 # Num Counters:
 1
 # Counter Values:
-11607456
+7341016
 
 wb_ts_stack_extra_context
 # Func Hash:
@@ -10800,7 +11046,7 @@ wb_ts_stack_extra_context
 # Num Counters:
 1
 # Counter Values:
-4396444
+2907508
 
 wb_ts_stack_get_summary
 # Func Hash:
@@ -10808,7 +11054,7 @@ wb_ts_stack_get_summary
 # Num Counters:
 1
 # Counter Values:
-125174
+131436
 
 wb_ts_stack_guard_recovery_limit
 # Func Hash:
@@ -10816,8 +11062,8 @@ wb_ts_stack_guard_recovery_limit
 # Num Counters:
 8
 # Counter Values:
-175016
-175016
+166660
+166660
 0
 0
 0
@@ -10831,11 +11077,11 @@ wb_ts_stack_guard_recovery_waits
 # Num Counters:
 10
 # Counter Values:
-6241732
-6241732
+3952298
+3952298
 0
 0
-67378
+87638
 0
 0
 0
@@ -10848,7 +11094,7 @@ wb_ts_stack_halt
 # Num Counters:
 1
 # Counter Values:
-99374
+65296
 
 wb_ts_stack_halted_version_count
 # Func Hash:
@@ -10856,9 +11102,9 @@ wb_ts_stack_halted_version_count
 # Num Counters:
 3
 # Counter Values:
-76430
-1268374
-23980
+64218
+1436600
+7210
 
 wb_ts_stack_has_advanced_since_error
 # Func Hash:
@@ -10866,15 +11112,15 @@ wb_ts_stack_has_advanced_since_error
 # Num Counters:
 9
 # Counter Values:
-209418
-104504
-124964
-124964
-124964
-104820
-20050
-20066
-20050
+62490
+38486
+29794
+29794
+29794
+23998
+5790
+5796
+5790
 
 wb_ts_stack_has_guard_repair
 # Func Hash:
@@ -10892,8 +11138,8 @@ wb_ts_stack_has_guarded_history
 # Num Counters:
 3
 # Counter Values:
-409584
-253814
+257018
+162546
 0
 
 wb_ts_stack_has_unconfirmed_missing_token
@@ -10902,7 +11148,7 @@ wb_ts_stack_has_unconfirmed_missing_token
 # Num Counters:
 1
 # Counter Values:
-16186452
+10657452
 
 wb_ts_stack_head_node
 # Func Hash:
@@ -10910,7 +11156,7 @@ wb_ts_stack_head_node
 # Num Counters:
 1
 # Counter Values:
-115612
+83006
 
 wb_ts_stack_is_active
 # Func Hash:
@@ -10918,7 +11164,7 @@ wb_ts_stack_is_active
 # Num Counters:
 1
 # Counter Values:
-9819922
+6298660
 
 wb_ts_stack_is_first_viable_version_in_state
 # Func Hash:
@@ -10926,35 +11172,35 @@ wb_ts_stack_is_first_viable_version_in_state
 # Num Counters:
 29
 # Counter Values:
-118846
-6194
-93246
-1343426
-1230554
-113694
-112872
+106874
+2104
+26046
+1719544
+1472594
+254972
+246950
 0
-57184
+235464
 0
-13626
-44210
-44468
-44210
-0
-0
+1392
+234028
+234076
+234028
 0
 0
 0
-5566
-5722
-5566
-38644
-56454
-1676
-1418
 0
 0
-0
+219352
+219464
+219352
+14676
+11642
+160
+112
+5188
+5188
+5140
 
 wb_ts_stack_is_halted
 # Func Hash:
@@ -10962,7 +11208,7 @@ wb_ts_stack_is_halted
 # Num Counters:
 1
 # Counter Values:
-2957448
+1821248
 
 wb_ts_stack_is_paused
 # Func Hash:
@@ -10970,22 +11216,24 @@ wb_ts_stack_is_paused
 # Num Counters:
 1
 # Counter Values:
-10638036
+6836514
 
 wb_ts_stack_merge
 # Func Hash:
-12085144216997799393
+6960918035238572257
 # Num Counters:
-8
+10
 # Counter Values:
-2370400
-2116904
-3976
-3976
-3976
-420
-420
-490
+1775496
+1628156
+1628156
+1628156
+4942
+4942
+4942
+580
+580
+756
 
 wb_ts_stack_merge_binding_alternatives
 # Func Hash:
@@ -10993,15 +11241,15 @@ wb_ts_stack_merge_binding_alternatives
 # Num Counters:
 9
 # Counter Values:
-27310
+20454
 0
-238154
-1348828
-1225568
-2590
-17392
-8184
-15014
+204324
+1718626
+1656526
+1858
+8620
+10204
+7224
 
 wb_ts_stack_merge_into_earlier_version
 # Func Hash:
@@ -11009,15 +11257,15 @@ wb_ts_stack_merge_into_earlier_version
 # Num Counters:
 9
 # Counter Values:
-6718374
-289304
-18932438
-16806814
-2127502
-2125624
-2152724
-2127502
-166932
+4169780
+148682
+13018714
+11390686
+1628386
+1628028
+1640260
+1628386
+93666
 
 wb_ts_stack_name_roles
 # Func Hash:
@@ -11025,7 +11273,7 @@ wb_ts_stack_name_roles
 # Num Counters:
 1
 # Counter Values:
-2227390
+1443318
 
 wb_ts_stack_new
 # Func Hash:
@@ -11033,7 +11281,7 @@ wb_ts_stack_new
 # Num Counters:
 1
 # Counter Values:
-33
+31
 
 wb_ts_stack_node_count_since_error
 # Func Hash:
@@ -11041,8 +11289,8 @@ wb_ts_stack_node_count_since_error
 # Num Counters:
 2
 # Counter Values:
-9108990
-4848
+5938038
+3870
 
 wb_ts_stack_node_count_since_recovery
 # Func Hash:
@@ -11050,8 +11298,8 @@ wb_ts_stack_node_count_since_recovery
 # Num Counters:
 2
 # Counter Values:
-1846552
-1833100
+1181086
+1176446
 
 wb_ts_stack_node_predecessor
 # Func Hash:
@@ -11059,10 +11307,10 @@ wb_ts_stack_node_predecessor
 # Num Counters:
 4
 # Counter Values:
-99152
-49430
-49722
-9842
+67122
+33496
+33626
+6550
 
 wb_ts_stack_node_state
 # Func Hash:
@@ -11070,7 +11318,7 @@ wb_ts_stack_node_state
 # Num Counters:
 1
 # Counter Values:
-84280
+52310
 
 wb_ts_stack_overflow_alternative
 # Func Hash:
@@ -11078,18 +11326,18 @@ wb_ts_stack_overflow_alternative
 # Num Counters:
 12
 # Counter Values:
-13206
-7916
-86824
-86498
-81654
-326
-2946
-2790
-2402
-156
-22
-156
+3978
+2452
+17360
+15128
+15890
+2232
+68522
+68426
+51734
+96
+0
+96
 
 wb_ts_stack_pause
 # Func Hash:
@@ -11097,8 +11345,8 @@ wb_ts_stack_pause
 # Num Counters:
 2
 # Counter Values:
-289304
-289304
+148682
+148682
 
 wb_ts_stack_pop_all
 # Func Hash:
@@ -11106,7 +11354,7 @@ wb_ts_stack_pop_all
 # Num Counters:
 5
 # Counter Values:
-5156
+5576
 0
 0
 0
@@ -11118,8 +11366,8 @@ wb_ts_stack_pop_count
 # Num Counters:
 2
 # Counter Values:
-136978
-98052
+142054
+113268
 
 wb_ts_stack_pop_count_for_reduce
 # Func Hash:
@@ -11127,10 +11375,10 @@ wb_ts_stack_pop_count_for_reduce
 # Num Counters:
 4
 # Counter Values:
-3703044
-3559854
-3681946
-3559854
+2308198
+2227190
+2303026
+2227190
 
 wb_ts_stack_pop_count_in_place
 # Func Hash:
@@ -11138,18 +11386,18 @@ wb_ts_stack_pop_count_in_place
 # Num Counters:
 12
 # Counter Values:
-7358822
-3081320
-4277502
-4277502
-7997390
-49090
-7951216
-7948300
+5032798
+2001194
+3031604
+3031604
+5483670
+24138
+5461578
+5459532
 0
-4555542
-310412
-235318
+3234584
+217284
+157182
 
 wb_ts_stack_pop_error
 # Func Hash:
@@ -11157,12 +11405,12 @@ wb_ts_stack_pop_error
 # Num Counters:
 6
 # Counter Values:
-79580
-79780
-16632
-79780
-16632
-16632
+59872
+59808
+13848
+59808
+13848
+13848
 
 wb_ts_stack_position
 # Func Hash:
@@ -11170,7 +11418,7 @@ wb_ts_stack_position
 # Num Counters:
 1
 # Counter Values:
-22096318
+14083150
 
 wb_ts_stack_predecessor
 # Func Hash:
@@ -11178,11 +11426,11 @@ wb_ts_stack_predecessor
 # Num Counters:
 5
 # Counter Values:
-6548
-6474
+4924
+4910
 0
-6378
-6318
+4882
+4856
 
 wb_ts_stack_predecessor_link
 # Func Hash:
@@ -11240,8 +11488,8 @@ wb_ts_stack_push
 # Num Counters:
 2
 # Counter Values:
-14781100
-122310
+9728372
+85944
 
 wb_ts_stack_push_recovery
 # Func Hash:
@@ -11249,21 +11497,21 @@ wb_ts_stack_push_recovery
 # Num Counters:
 15
 # Counter Values:
-79580
-79580
-79580
-16954
-18110
-16954
-18110
-18110
-95054
-18110
-96534
-95054
-8102
-3304
-5548
+59872
+59872
+59872
+6530
+7180
+6530
+7180
+7180
+65402
+7180
+66402
+65402
+2830
+968
+2732
 
 wb_ts_stack_record_ambiguous_extra
 # Func Hash:
@@ -11279,8 +11527,19 @@ wb_ts_stack_record_summary
 # Num Counters:
 2
 # Counter Values:
-57796
-2130
+43798
+1592
+
+wb_ts_stack_reduction_leaf
+# Func Hash:
+12943629282243948869
+# Num Counters:
+4
+# Counter Values:
+0
+0
+0
+0
 
 wb_ts_stack_remove_version
 # Func Hash:
@@ -11288,7 +11547,7 @@ wb_ts_stack_remove_version
 # Num Counters:
 1
 # Counter Values:
-684584
+385380
 
 wb_ts_stack_renumber_version
 # Func Hash:
@@ -11296,11 +11555,11 @@ wb_ts_stack_renumber_version
 # Num Counters:
 5
 # Counter Values:
-3378850
+2223944
 0
-59244
-59244
-59244
+83596
+83596
+83596
 
 wb_ts_stack_restore_extra_context
 # Func Hash:
@@ -11308,7 +11567,7 @@ wb_ts_stack_restore_extra_context
 # Num Counters:
 1
 # Counter Values:
-110722
+66654
 
 wb_ts_stack_resume
 # Func Hash:
@@ -11316,7 +11575,7 @@ wb_ts_stack_resume
 # Num Counters:
 1
 # Counter Values:
-64580
+51704
 
 wb_ts_stack_set_extra_context
 # Func Hash:
@@ -11332,7 +11591,7 @@ wb_ts_stack_set_state_count
 # Num Counters:
 1
 # Counter Values:
-33
+31
 
 wb_ts_stack_set_unconfirmed_missing_token
 # Func Hash:
@@ -11340,7 +11599,7 @@ wb_ts_stack_set_unconfirmed_missing_token
 # Num Counters:
 1
 # Counter Values:
-30036
+22140
 
 wb_ts_stack_start_recovery
 # Func Hash:
@@ -11348,9 +11607,9 @@ wb_ts_stack_start_recovery
 # Num Counters:
 3
 # Counter Values:
-79580
-79580
-79580
+59872
+59872
+59872
 
 wb_ts_stack_state
 # Func Hash:
@@ -11358,7 +11617,7 @@ wb_ts_stack_state
 # Num Counters:
 1
 # Counter Values:
-36786200
+24266594
 
 wb_ts_stack_swap_versions
 # Func Hash:
@@ -11366,7 +11625,7 @@ wb_ts_stack_swap_versions
 # Num Counters:
 1
 # Counter Values:
-290498
+163608
 
 wb_ts_stack_take_capture_fallback
 # Func Hash:
@@ -11374,7 +11633,7 @@ wb_ts_stack_take_capture_fallback
 # Num Counters:
 1
 # Counter Values:
-1479652
+1014616
 
 wb_ts_stack_unconfirmed_recovery
 # Func Hash:
@@ -11382,7 +11641,7 @@ wb_ts_stack_unconfirmed_recovery
 # Num Counters:
 1
 # Counter Values:
-22442200
+14836064
 
 wb_ts_stack_version_count
 # Func Hash:
@@ -11390,7 +11649,7 @@ wb_ts_stack_version_count
 # Num Counters:
 1
 # Counter Values:
-35868514
+23199206
 
 wb_ts_stack_was_in_state_at_position
 # Func Hash:
@@ -11398,7 +11657,7 @@ wb_ts_stack_was_in_state_at_position
 # Num Counters:
 1
 # Counter Values:
-14910
+11586
 
 wb_ts_subtree_array_clear
 # Func Hash:
@@ -11406,8 +11665,8 @@ wb_ts_subtree_array_clear
 # Num Counters:
 2
 # Counter Values:
-245690
-308822
+164084
+175826
 
 wb_ts_subtree_array_copy
 # Func Hash:
@@ -11415,9 +11674,9 @@ wb_ts_subtree_array_copy
 # Num Counters:
 3
 # Counter Values:
-334180
-114638
-137276
+208980
+77476
+91736
 
 wb_ts_subtree_array_delete
 # Func Hash:
@@ -11425,7 +11684,7 @@ wb_ts_subtree_array_delete
 # Num Counters:
 1
 # Counter Values:
-242746
+162200
 
 wb_ts_subtree_array_new
 # Func Hash:
@@ -11433,10 +11692,10 @@ wb_ts_subtree_array_new
 # Num Counters:
 4
 # Counter Values:
-898866
-77786
-813940
-777520
+667714
+51778
+612430
+593744
 
 wb_ts_subtree_array_remove_trailing_extras
 # Func Hash:
@@ -11444,9 +11703,9 @@ wb_ts_subtree_array_remove_trailing_extras
 # Num Counters:
 4
 # Counter Values:
-513018
-749774
-236770
+325946
+465050
+139122
 0
 
 wb_ts_subtree_array_reverse
@@ -11455,8 +11714,8 @@ wb_ts_subtree_array_reverse
 # Num Counters:
 2
 # Counter Values:
-951936
-288276
+607006
+185000
 
 wb_ts_subtree_compact_identifiers
 # Func Hash:
@@ -11484,13 +11743,13 @@ wb_ts_subtree_compare
 # Num Counters:
 7
 # Counter Values:
-2722
+1558
 0
 0
 0
-5294
-5294
-5294
+3128
+3128
+3128
 
 wb_ts_subtree_compress
 # Func Hash:
@@ -11498,39 +11757,39 @@ wb_ts_subtree_compress
 # Num Counters:
 33
 # Counter Values:
-63082
-215922
+55198
+213368
 0
-215922
-215922
+213368
+213368
 0
-14
-215908
-215908
-215908
-215908
-215908
-215908
-215922
-215908
+46
+213322
+213322
+213322
+213322
+213322
+213322
+213368
+213322
 0
-58
-215850
-215850
-215908
-215850
-215908
-215908
-215908
-215908
-0
-0
+90
+213232
+213232
+213322
+213232
+213322
+213322
+213322
+213322
 0
 0
 0
-215850
 0
-63036
+0
+213232
+0
+55140
 
 wb_ts_subtree_finish_node
 # Func Hash:
@@ -11538,9 +11797,9 @@ wb_ts_subtree_finish_node
 # Num Counters:
 3
 # Counter Values:
-8312938
-2981830
-7123660
+5673176
+1901458
+4742798
 
 wb_ts_subtree_init_scratch_node
 # Func Hash:
@@ -11548,8 +11807,8 @@ wb_ts_subtree_init_scratch_node
 # Num Counters:
 2
 # Counter Values:
-10196
-50
+6862
+42
 
 wb_ts_subtree_make_mut
 # Func Hash:
@@ -11557,9 +11816,9 @@ wb_ts_subtree_make_mut
 # Num Counters:
 3
 # Counter Values:
-210424
-157468
-33963
+128128
+100558
+18301
 
 wb_ts_subtree_new_error
 # Func Hash:
@@ -11567,7 +11826,7 @@ wb_ts_subtree_new_error
 # Num Counters:
 1
 # Counter Values:
-1296
+4864
 
 wb_ts_subtree_new_error_node
 # Func Hash:
@@ -11575,7 +11834,7 @@ wb_ts_subtree_new_error_node
 # Num Counters:
 1
 # Counter Values:
-79928
+60280
 
 wb_ts_subtree_new_extra_group
 # Func Hash:
@@ -11583,9 +11842,9 @@ wb_ts_subtree_new_extra_group
 # Num Counters:
 3
 # Counter Values:
-8102
-8102
-8102
+2830
+2830
+2830
 
 wb_ts_subtree_new_leaf
 # Func Hash:
@@ -11593,16 +11852,16 @@ wb_ts_subtree_new_leaf
 # Num Counters:
 10
 # Counter Values:
-5355986
-5219221
-5354688
-5219221
-4816
-852219
-25714
-108949
+3382308
+3289912
+3377444
+3289912
+5148
+392702
+29792
+63708
 0
-90095
+58114
 
 wb_ts_subtree_new_missing_leaf
 # Func Hash:
@@ -11610,8 +11869,8 @@ wb_ts_subtree_new_missing_leaf
 # Num Counters:
 2
 # Counter Values:
-16366
-16366
+12134
+12134
 
 wb_ts_subtree_new_node
 # Func Hash:
@@ -11619,8 +11878,8 @@ wb_ts_subtree_new_node
 # Num Counters:
 6
 # Counter Values:
-684196
-683834
+538444
+538018
 0
 0
 0
@@ -11632,10 +11891,10 @@ wb_ts_subtree_pool_alloc_node
 # Num Counters:
 7
 # Counter Values:
-8466602
-2523043
-8453976
-2523043
+5770809
+1488793
+5766763
+1488793
 0
 0
 0
@@ -11646,7 +11905,7 @@ wb_ts_subtree_pool_clear
 # Num Counters:
 1
 # Counter Values:
-4206
+4526
 
 wb_ts_subtree_pool_delete
 # Func Hash:
@@ -11654,10 +11913,10 @@ wb_ts_subtree_pool_delete
 # Num Counters:
 4
 # Counter Values:
-33
-132
-33
-4
+31
+121
+31
+2
 
 wb_ts_subtree_pool_take_arena
 # Func Hash:
@@ -11665,7 +11924,7 @@ wb_ts_subtree_pool_take_arena
 # Num Counters:
 1
 # Counter Values:
-4140
+4464
 
 wb_ts_subtree_print_dot_graph
 # Func Hash:
@@ -11681,8 +11940,8 @@ wb_ts_subtree_recycle_lengths
 # Num Counters:
 2
 # Counter Values:
-3330932
-89776
+2294280
+51837
 
 wb_ts_subtree_release
 # Func Hash:
@@ -11690,17 +11949,17 @@ wb_ts_subtree_release
 # Num Counters:
 12
 # Counter Values:
-9880572
-5303794
-4029525
+6240996
+3318541
+2627502
 0
-2826000
-2795894
+1805814
+1790096
 0
-4520568
-2278747
-2778654
-2278747
+2904736
+1510861
+1816580
+1510861
 0
 
 wb_ts_subtree_retain
@@ -11709,9 +11968,9 @@ wb_ts_subtree_retain
 # Num Counters:
 3
 # Counter Values:
-10421893
-5892461
-4529432
+6713475
+3780254
+2933221
 
 wb_ts_subtree_set_identifier_roles
 # Func Hash:
@@ -11731,9 +11990,9 @@ wb_ts_subtree_set_symbol
 # Num Counters:
 3
 # Counter Values:
-96
-96
-96
+344
+344
+344
 
 wb_ts_subtree_string
 # Func Hash:
@@ -11749,7 +12008,7 @@ wb_ts_subtree_summarize_children
 # Num Counters:
 1
 # Counter Values:
-494736
+481604
 
 wb_ts_subtree_unshared_child_count
 # Func Hash:
@@ -11757,9 +12016,9 @@ wb_ts_subtree_unshared_child_count
 # Num Counters:
 4
 # Counter Values:
-238610
+115736
 0
-0
+2588
 0
 
 wb_ts_tree_arena_slab_free_all
@@ -11768,10 +12027,10 @@ wb_ts_tree_arena_slab_free_all
 # Num Counters:
 4
 # Counter Values:
-8379
-4239
+9021
+4557
 0
-93139
+67425
 
 wb_ts_tree_copy
 # Func Hash:
@@ -11815,8 +12074,8 @@ wb_ts_tree_cursor_current_field_id
 # Num Counters:
 2
 # Counter Values:
-5517540
-4140
+3693338
+4464
 
 wb_ts_tree_cursor_current_field_name
 # Func Hash:
@@ -11833,11 +12092,11 @@ wb_ts_tree_cursor_current_node
 # Num Counters:
 5
 # Counter Values:
-5517540
-69742
-5443658
-5513400
-5443658
+3693338
+53170
+3635704
+3688874
+3635704
 
 wb_ts_tree_cursor_delete
 # Func Hash:
@@ -11845,7 +12104,7 @@ wb_ts_tree_cursor_delete
 # Num Counters:
 1
 # Counter Values:
-4140
+4464
 
 wb_ts_tree_cursor_goto_descendant
 # Func Hash:
@@ -11874,12 +12133,12 @@ wb_ts_tree_cursor_goto_first_child
 # Num Counters:
 6
 # Counter Values:
-6874064
-8980728
+4638332
+6230670
 0
-2106664
-3238946
-3635118
+1592338
+2154852
+2483480
 
 wb_ts_tree_cursor_goto_first_child_for_byte
 # Func Hash:
@@ -11903,10 +12162,10 @@ wb_ts_tree_cursor_goto_first_child_internal
 # Num Counters:
 4
 # Counter Values:
-8980728
-5668778
-3238946
-2106664
+6230670
+3928518
+2154852
+1592338
 
 wb_ts_tree_cursor_goto_last_child
 # Func Hash:
@@ -11942,11 +12201,11 @@ wb_ts_tree_cursor_goto_next_sibling
 # Num Counters:
 5
 # Counter Values:
-5517540
+3693338
 0
-1356524
-2274454
-1886562
+944994
+1534022
+1214322
 
 wb_ts_tree_cursor_goto_next_sibling_internal
 # Func Hash:
@@ -11954,7 +12213,7 @@ wb_ts_tree_cursor_goto_next_sibling_internal
 # Num Counters:
 1
 # Counter Values:
-5517540
+3693338
 
 wb_ts_tree_cursor_goto_parent
 # Func Hash:
@@ -11962,9 +12221,9 @@ wb_ts_tree_cursor_goto_parent
 # Num Counters:
 3
 # Counter Values:
-1886562
-2802546
-1882422
+1214322
+1883460
+1209858
 
 wb_ts_tree_cursor_goto_previous_sibling
 # Func Hash:
@@ -11997,17 +12256,17 @@ wb_ts_tree_cursor_goto_sibling_internal
 # Num Counters:
 11
 # Counter Values:
-5517540
-10854870
-1878282
-5341470
-1878282
-5170496
-8976588
-5170496
-4025072
-2274454
-1356524
+3693338
+7431600
+1205394
+3742726
+1205394
+3646504
+6226206
+3646504
+2649346
+1534022
+944994
 
 wb_ts_tree_cursor_init
 # Func Hash:
@@ -12015,7 +12274,7 @@ wb_ts_tree_cursor_init
 # Num Counters:
 2
 # Counter Values:
-4140
+4464
 0
 
 wb_ts_tree_cursor_new
@@ -12024,7 +12283,7 @@ wb_ts_tree_cursor_new
 # Num Counters:
 1
 # Counter Values:
-4140
+4464
 
 wb_ts_tree_cursor_parent_node
 # Func Hash:
@@ -12063,11 +12322,11 @@ wb_ts_tree_delete
 # Num Counters:
 5
 # Counter Values:
-4140
+4464
 0
-4140
-4140
-4140
+4464
+4464
+4464
 
 wb_ts_tree_included_ranges
 # Func Hash:
@@ -12092,9 +12351,9 @@ wb_ts_tree_new
 # Num Counters:
 5
 # Counter Values:
-4140
-4140
-4140
+4464
+4464
+4464
 0
 0
 
@@ -12112,7 +12371,7 @@ wb_ts_tree_root_node
 # Num Counters:
 1
 # Counter Values:
-4140
+4464
 
 wb_ts_wasm_language_release
 # Func Hash:
@@ -12176,7 +12435,7 @@ wb_ts_wasm_store_delete
 # Num Counters:
 1
 # Counter Values:
-33
+31
 
 wb_ts_wasm_store_has_error
 # Func Hash:

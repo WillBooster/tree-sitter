@@ -8,10 +8,6 @@
 // A pending scope always has a nonzero table index in its remaining bits.
 #define NAME_SCOPE_INCOMPATIBLE NAME_SCOPE_PENDING
 
-static uint32_t name_role_intern(TSParser *self, const void *data, uint32_t size) {
-  return scanner_state_table_intern(&self->scanner_states, data, size);
-}
-
 // The next saved scope can move the borrowed record.
 static const NameScope *name_scope_borrow(const TSParser *self, uint32_t id) {
   static const NameScope empty = {0};
@@ -33,7 +29,7 @@ static uint32_t name_scope_save(TSParser *self, NameScope scope) {
   uint32_t slot = (scope.parent ^ scope.names ^ scope.pending ^ scope.invalidated ^ scope.file_names ^ scope.scope) & 15;
   uint32_t id = workspace->cached_scopes[slot];
   if (!id || memcmp(name_scope_borrow(self, id), &scope, sizeof(scope))) {
-    id = scanner_state_table_intern(&workspace->scopes, (const char *)&scope, sizeof(scope));
+    id = scanner_state_table_lookup(&workspace->scopes, (const char *)&scope, sizeof(scope), true);
     workspace->cached_scopes[slot] = id;
   }
   return id | (scope.pending_scope ? NAME_SCOPE_PENDING : 0);
@@ -97,7 +93,7 @@ static bool name_scope_same_bindings(NameMapPool *maps, const NameScope *x, cons
 
 static uint32_t name_scope_pair_index(NameRolesWorkspace *workspace, uint32_t a, uint32_t b, uint32_t operation) {
   uint32_t pair[3] = {a < b ? a : b, a < b ? b : a, operation};
-  uint32_t index = scanner_state_table_intern(&workspace->scope_pairs, (const char *)pair, sizeof(pair)) - 1;
+  uint32_t index = scanner_state_table_lookup(&workspace->scope_pairs, (const char *)pair, sizeof(pair), true) - 1;
   if (index == workspace->pair_results.size) array_push(&workspace->pair_results, UINT32_MAX);
   return index;
 }
@@ -264,14 +260,7 @@ static uint32_t name_role_key(TSParser *self, Length start, uint32_t size, bool 
   if (!text) {
     return 0;
   }
-  uint32_t key = 0;
-  if (create) {
-    key = name_role_intern(self, text, size);
-  } else if (self->scanner_states.buckets.size) {
-    uint64_t hash = scanner_state_hash(text, size);
-    uint32_t bucket = (uint32_t)hash & (self->scanner_states.buckets.size - 1);
-    key = scanner_state_bucket_find(&self->scanner_states, bucket, hash, text, size);
-  }
+  uint32_t key = scanner_state_table_lookup(&self->scanner_states, text, size, create);
   if (key) {
     self->name_roles->name_keys[slot].start = start.bytes;
     self->name_roles->name_keys[slot].size = size;
@@ -512,11 +501,7 @@ static uint32_t name_subtree_index(TSParser *self, TSNode node, uint64_t selecto
   Subtree tree = *(const Subtree *)node.id;
   uint64_t key[] = {tree.bits, ((uint64_t)node.context[3] << 32) | wb_ts_node_start_byte(node), selector};
   ScannerStateTable *table = &self->name_roles->subtree_keys;
-  if (save) return scanner_state_table_intern(table, (const char *)key, sizeof(key));
-  if (!table->buckets.size) return 0;
-  uint64_t hash = scanner_state_hash((const char *)key, sizeof(key));
-  return scanner_state_bucket_find(table, (uint32_t)hash & (table->buckets.size - 1), hash,
-                                   (const char *)key, sizeof(key));
+  return scanner_state_table_lookup(table, (const char *)key, sizeof(key), save);
 }
 
 static uint32_t name_subtree_store(TSParser *self, TSNode node, uint64_t selector, uint32_t value) {

@@ -118,7 +118,7 @@ static const unsigned MAX_REDUCTION_COUNT_OVER_BUDGET = 64;
 static const unsigned OP_COUNT_PER_PARSER_CALLBACK_CHECK = 100;
 
 typedef struct {
-  uint64_t hash;
+  uint32_t hash;
   uint32_t offset;
   uint32_t length;
   uint32_t left;
@@ -610,10 +610,11 @@ static unsigned ts_parser__external_scanner_serialize(TSParser *self) {
   return length;
 }
 
-static uint32_t scanner_state_table_intern(
+static uint32_t scanner_state_table_lookup(
   ScannerStateTable *self,
   const char *data,
-  uint32_t length
+  uint32_t length,
+  bool create
 );
 
 static void ts_parser__external_scanner_deserialize(
@@ -969,7 +970,7 @@ static uint32_t ts_parser__save_scanner_state(
   if (self->has_scanner_error || !length) return 0;
   const char *data = self->lexer.debug_buffer;
   if (length == previous_len && memcmp(previous_state, data, length) == 0) return previous_id;
-  return scanner_state_table_intern(&self->scanner_states, data, length);
+  return scanner_state_table_lookup(&self->scanner_states, data, length, true);
 }
 
 TS_SPEED_INLINE int ts_parser__run_ext_scan(
@@ -1352,42 +1353,38 @@ static Subtree ts_parser__new_decode_error_token(
 }
 
 static void scanner_state_table_grow(ScannerStateTable *self);
-static uint32_t scanner_state_bucket_find(
-  const ScannerStateTable *self,
-  uint32_t slot,
-  uint64_t hash,
-  const char *data,
-  uint32_t length
-);
-static void scanner_state_bucket_insert(
-  ScannerStateTable *self,
-  uint32_t slot,
-  uint32_t new_id
-);
+static void scanner_state_bucket_insert(ScannerStateTable *self, uint32_t new_id);
 static int scanner_state_compare_key(
   const ScannerStateTable *self,
   uint32_t entry_id,
-  uint64_t hash,
+  uint32_t hash,
   const char *data,
   uint32_t length
 );
 static uint32_t scanner_state_aa_skew(ScannerStateEntry *entries, uint32_t node);
 static uint32_t scanner_state_aa_split(ScannerStateEntry *entries, uint32_t node);
-static uint64_t scanner_state_hash(const char *data, uint32_t length);
+static uint32_t scanner_state_hash(const char *data, uint32_t length);
 
-static uint32_t scanner_state_table_intern(
+static uint32_t scanner_state_table_lookup(
   ScannerStateTable *self,
   const char *data,
-  uint32_t length
+  uint32_t length,
+  bool create
 ) {
-  if (length == 0) return 0;
-  if (self->entries.size >= self->buckets.size) {
-    scanner_state_table_grow(self);
+  if (!length || (!create && !self->buckets.size)) return 0;
+  uint32_t hash = scanner_state_hash(data, length);
+  if (self->buckets.size) {
+    uint32_t slot = hash & (self->buckets.size - 1);
+    uint32_t id = self->buckets.contents[slot];
+    while (id) {
+      int cmp = scanner_state_compare_key(self, id, hash, data, length);
+      if (!cmp) return id;
+      const ScannerStateEntry *entry = &self->entries.contents[id - 1];
+      id = cmp < 0 ? entry->left : entry->right;
+    }
+    if (!create) return 0;
   }
-  uint64_t hash = scanner_state_hash(data, length);
-  uint32_t slot = (uint32_t)hash & (self->buckets.size - 1);
-  uint32_t existing = scanner_state_bucket_find(self, slot, hash, data, length);
-  if (existing) return existing;
+  if (self->entries.size >= self->buckets.size) scanner_state_table_grow(self);
 
   uint32_t offset = self->bytes.size;
   array_extend(&self->bytes, length, data);
@@ -1400,7 +1397,7 @@ static uint32_t scanner_state_table_intern(
     .level = 1,
   }));
   uint32_t new_id = self->entries.size;
-  scanner_state_bucket_insert(self, slot, new_id);
+  scanner_state_bucket_insert(self, new_id);
   return new_id;
 }
 
@@ -1408,49 +1405,26 @@ static void scanner_state_table_grow(ScannerStateTable *self) {
   if (self->buckets.size >= (1u << 30)) return;
   uint32_t old_size = self->buckets.size;
   uint32_t capacity = old_size ? old_size * 2 : 32;
-  if (old_size > 0) {
-    memset(self->buckets.contents, 0, old_size * sizeof(uint32_t));
-  }
-  array_grow_by(&self->buckets, capacity - old_size);
-  uint32_t mask = capacity - 1;
+  array_clear(&self->buckets);
+  array_grow_by(&self->buckets, capacity);
   for (uint32_t i = 0; i < self->entries.size; i++) {
     ScannerStateEntry *entry = &self->entries.contents[i];
     entry->left = 0;
     entry->right = 0;
     entry->level = 1;
-    scanner_state_bucket_insert(self, (uint32_t)entry->hash & mask, i + 1);
+    scanner_state_bucket_insert(self, i + 1);
   }
 }
 
-static uint32_t scanner_state_bucket_find(
-  const ScannerStateTable *self,
-  uint32_t slot,
-  uint64_t hash,
-  const char *data,
-  uint32_t length
-) {
-  uint32_t cur = self->buckets.contents[slot];
-  while (cur) {
-    int cmp = scanner_state_compare_key(self, cur, hash, data, length);
-    if (cmp == 0) return cur;
-    const ScannerStateEntry *entry = &self->entries.contents[cur - 1];
-    cur = cmp < 0 ? entry->left : entry->right;
-  }
-  return 0;
-}
-
-static void scanner_state_bucket_insert(
-  ScannerStateTable *self,
-  uint32_t slot,
-  uint32_t new_id
-) {
+static void scanner_state_bucket_insert(ScannerStateTable *self, uint32_t new_id) {
+  ScannerStateEntry *entries = self->entries.contents;
+  const ScannerStateEntry *target = &entries[new_id - 1];
+  uint32_t slot = target->hash & (self->buckets.size - 1);
   uint32_t root = self->buckets.contents[slot];
   if (!root) {
     self->buckets.contents[slot] = new_id;
     return;
   }
-  ScannerStateEntry *entries = self->entries.contents;
-  const ScannerStateEntry *target = &entries[new_id - 1];
   const char *target_data = self->bytes.contents + target->offset;
   uint32_t path[64];
   uint8_t go_right[64];
@@ -1479,7 +1453,7 @@ static void scanner_state_bucket_insert(
 static int scanner_state_compare_key(
   const ScannerStateTable *self,
   uint32_t entry_id,
-  uint64_t hash,
+  uint32_t hash,
   const char *data,
   uint32_t length
 ) {
@@ -1514,7 +1488,7 @@ static uint32_t scanner_state_aa_split(ScannerStateEntry *entries, uint32_t node
 }
 
 // Colliding states share a balanced tree, so this only has to spread ordinary states over the buckets.
-static uint64_t scanner_state_hash(const char *data, uint32_t length) {
+static uint32_t scanner_state_hash(const char *data, uint32_t length) {
   uint64_t hash = length;
   while (length > 0) {
     uint32_t size = length < sizeof(uint64_t) ? length : (uint32_t)sizeof(uint64_t);
@@ -1527,7 +1501,7 @@ static uint64_t scanner_state_hash(const char *data, uint32_t length) {
   }
   // Without another round, the upper bytes of the last word would hardly reach the low bits that select the bucket.
   hash *= UINT64_C(0x9e3779b97f4a7c15);
-  return hash ^ (hash >> 32);
+  return (uint32_t)(hash ^ (hash >> 32));
 }
 
 static inline bool ts_parser__token_in_single_included_range(
@@ -1814,7 +1788,7 @@ TSRoleTuple wb_ts_rank_load(const TSNameRoleStore *store, TSRoleRank rank) {
   return tuple;
 }
 TSRoleRank wb_ts_rank_save(TSNameRoleStore *store, TSRoleTuple tuple) {
-  return 0x80000000u | scanner_state_table_intern(store, (const char *)&tuple, sizeof(tuple));
+  return 0x80000000u | scanner_state_table_lookup(store, (const char *)&tuple, sizeof(tuple), true);
 }
 TS_NOINLINE bool wb_ts_rank_better_tuple(const TSNameRoleStore *store, TSRoleRank a, TSRoleRank b) {
   TSRoleTuple left = ts_rank_tuple(store, a), right = ts_rank_tuple(store, b);
@@ -3865,6 +3839,7 @@ static bool ts_parser_has_outstanding_parse(TSParser *self) {
 // Parser - Public
 
 static void scanner_state_table_reset(ScannerStateTable *self);
+static void scanner_state_table_delete(ScannerStateTable *self);
 
 static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *language) {
   if (language && ts_language_has_name_roles(language)) {
@@ -3878,23 +3853,15 @@ static void ts_parser__configure_name_roles(TSParser *self, const TSLanguage *la
 static void ts_parser__delete_name_roles(TSParser *self) {
   if (self->name_roles) {
     array_delete(&self->name_roles->alternatives);
-    array_delete(&self->name_roles->ranks.bytes);
-    array_delete(&self->name_roles->ranks.entries);
-    array_delete(&self->name_roles->ranks.buckets);
-    array_delete(&self->name_roles->scopes.bytes);
-    array_delete(&self->name_roles->scopes.entries);
-    array_delete(&self->name_roles->scopes.buckets);
+    scanner_state_table_delete(&self->name_roles->ranks);
+    scanner_state_table_delete(&self->name_roles->scopes);
     array_delete(&self->name_roles->maps.nodes);
     array_delete(&self->name_roles->maps.memo);
     array_delete(&self->name_roles->name_bytes);
-    array_delete(&self->name_roles->scope_pairs.bytes);
-    array_delete(&self->name_roles->scope_pairs.entries);
-    array_delete(&self->name_roles->scope_pairs.buckets);
+    scanner_state_table_delete(&self->name_roles->scope_pairs);
     array_delete(&self->name_roles->pair_results);
     array_delete(&self->name_roles->scope_join_path);
-    array_delete(&self->name_roles->subtree_keys.bytes);
-    array_delete(&self->name_roles->subtree_keys.entries);
-    array_delete(&self->name_roles->subtree_keys.buckets);
+    scanner_state_table_delete(&self->name_roles->subtree_keys);
     array_delete(&self->name_roles->subtree_values);
     array_delete(&self->name_roles->spine_nodes);
     ts_free(self->name_roles);
@@ -3951,9 +3918,7 @@ void wb_ts_parser_delete(TSParser *self) {
   wb_ts_lexer_delete(&self->lexer);
   wb_ts_subtree_pool_delete(&self->tree_pool);
   ts_parser__delete_name_roles(self);
-  array_delete(&self->scanner_states.bytes);
-  array_delete(&self->scanner_states.entries);
-  array_delete(&self->scanner_states.buckets);
+  scanner_state_table_delete(&self->scanner_states);
   array_delete(&self->trailing_extras);
   array_delete(&self->trailing_extras2);
   array_delete(&self->scratch_trees);
@@ -4403,14 +4368,18 @@ TSWasmStore *wb_ts_parser_take_wasm_store(TSParser *self) {
 static void scanner_state_table_reset(ScannerStateTable *self) {
   if (self->entries.size == 0 && self->buckets.size == 0) return;
   if (self->buckets.size > 2048 || self->bytes.size > 65536) {
-    array_delete(&self->bytes);
-    array_delete(&self->entries);
-    array_delete(&self->buckets);
+    scanner_state_table_delete(self);
   } else {
     array_clear(&self->bytes);
     array_clear(&self->entries);
     array_clear(&self->buckets);
   }
+}
+
+static void scanner_state_table_delete(ScannerStateTable *self) {
+  array_delete(&self->bytes);
+  array_delete(&self->entries);
+  array_delete(&self->buckets);
 }
 
 #undef LOG
