@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { ParseState, Tree } from '../../../src';
 import { Language, Parser } from '../../../src';
+import { C } from '../../../src/constants';
 import helper, { type LanguageName } from '../../helpers/helper';
 
 let JavaScript: Language;
@@ -248,6 +249,42 @@ describe('Parser', () => {
       const parts = ['first', '_', 'second', '_', 'third'];
       tree = parser.parse(() => parts.shift())!;
       expect(tree.rootNode.toString()).toBe('(program (expression_statement (identifier)))');
+    });
+
+    it.each([undefined, 64 * 1024 * 1024])(
+      'restores the Wasm stack on an uncaught nested parse with limit %s',
+      (maxMemoryBytes) => {
+        const before = C.stackSave();
+        expect(() =>
+          parser.parse(
+            () => {
+              parser.parse('different');
+              return '';
+            },
+            { maxMemoryBytes }
+          )
+        ).toThrow('nested parse');
+        expect(C.stackSave()).toBe(before);
+      }
+    );
+
+    it('keeps the active input intact when a callback attempts a nested parse', () => {
+      const other = new Parser().setLanguage(JavaScript);
+      try {
+        const source = 'let value = 42;';
+        tree = parser.parse((index) => {
+          if (index === 0) expect(() => other.parse('different')).toThrow('nested parse');
+          return source.slice(index, index + 4);
+        });
+        expect(tree?.rootNode.toString()).toBe(
+          '(program (lexical_declaration (variable_declarator name: (identifier) value: (number))))'
+        );
+        const next = other.parse('different');
+        expect(next?.rootNode.text).toBe('different');
+        next?.delete();
+      } finally {
+        other.delete();
+      }
     });
 
     it("stops reading when the input callback returns something that's not a string", () => {

@@ -17,29 +17,24 @@ declare namespace RuntimeExports {
      */
     function UTF8ToString(ptr: number, maxBytesToRead?: number | undefined, ignoreNul?: boolean | undefined): string;
     function lengthBytesUTF8(str: string): number;
-    type WasmExports = Record<string, () => number>;
-    type LoadWebAssemblyModuleFlags = { loadAsync: boolean } & Record<string, boolean>;
-    type LoadWebAssemblyModuleResult<F extends LoadWebAssemblyModuleFlags> = F extends { loadAsync: true } ? Promise<WasmExports> : F extends { loadAsync: false } ? WasmExports : Promise<WasmExports> | WasmExports;
     /**
      * @param {string=} libName
      * @param {Object=} localScope
      * @param {number=} handle
      */
     function loadWebAssemblyModule<F extends LoadWebAssemblyModuleFlags>(binary: Uint8Array | WebAssembly.Module, flags: F, libName?: string, localScope?: Record<string, unknown>, handle?: number): LoadWebAssemblyModuleResult<F>;
+    type WasmExports = Record<string, () => number>;
+    type LoadWebAssemblyModuleFlags = { loadAsync: boolean } & Record<string, boolean>;
+    type LoadWebAssemblyModuleResult<F extends LoadWebAssemblyModuleFlags> = F extends { loadAsync: true } ? Promise<WasmExports> : F extends { loadAsync: false } ? WasmExports : Promise<WasmExports> | WasmExports;
+    function stackSave(): number;
+    function stackRestore(val: number): void;
     let HEAPU16: Uint16Array;
     let HEAP32: Int32Array;
     let HEAPU32: Uint32Array;
 }
 interface WasmModule {
-  _malloc(_0: number): number;
-  _calloc(_0: number, _1: number): number;
-  _realloc(_0: number, _1: number): number;
   _free(_0: number): void;
-  _ts_free_wasm(_0: number): void;
-  _ts_scanner_malloc_wasm(_0: number): number;
-  _ts_scanner_calloc_wasm(_0: number, _1: number): number;
-  _ts_scanner_realloc_wasm(_0: number, _1: number): number;
-  _memcmp(_0: number, _1: number, _2: number): number;
+  _strlen(_0: number): number;
   _wb_ts_language_symbol_count(_0: number): number;
   _wb_ts_language_state_count(_0: number): number;
   _wb_ts_language_abi_version(_0: number): number;
@@ -50,18 +45,26 @@ interface WasmModule {
   _strncmp(_0: number, _1: number, _2: number): number;
   _wb_ts_language_symbol_type(_0: number, _1: number): number;
   _wb_ts_language_field_name_for_id(_0: number, _1: number): number;
+  _memcmp(_0: number, _1: number, _2: number): number;
+  _wb_ts_parser_new(): number;
   _wb_ts_parser_delete(_0: number): void;
   _wb_ts_parser_reset(_0: number): void;
   _wb_ts_parser_set_language(_0: number, _1: number): number;
-  _iswspace(_0: number): number;
-  _iswalnum(_0: number): number;
+  _wb_ts_tree_cursor_current_descendant_index(_0: number): number;
+  _wb_ts_tree_cursor_current_depth(_0: number): number;
   _wb_ts_tree_copy(_0: number): number;
   _wb_ts_tree_delete(_0: number): void;
+  _malloc(_0: number): number;
+  _calloc(_0: number, _1: number): number;
+  _realloc(_0: number, _1: number): number;
   _ts_init(): number;
-  _ts_parser_new_wasm(): void;
+  _ts_free_wasm(_0: number): void;
+  _ts_scanner_malloc_wasm(_0: number): number;
+  _ts_scanner_calloc_wasm(_0: number, _1: number): number;
+  _ts_scanner_realloc_wasm(_0: number, _1: number): number;
   _ts_parser_enable_logger_wasm(_0: number, _1: number): void;
-  _ts_parser_parse_wasm(_0: number, _1: number): number;
-  _ts_parser_parse_limited_wasm(_0: number, _1: number): number;
+  _ts_parser_parse_wasm(_0: number): number;
+  _ts_parser_parse_limited_wasm(_0: number): number;
   _ts_parser_last_parse_operations_wasm(_0: number): void;
   _ts_parser_abort_limited_wasm(): void;
   _ts_parser_included_ranges_wasm(_0: number): void;
@@ -88,8 +91,6 @@ interface WasmModule {
   _ts_tree_cursor_current_node_id_wasm(_0: number): number;
   _ts_tree_cursor_start_position_wasm(_0: number): void;
   _ts_tree_cursor_end_position_wasm(_0: number): void;
-  _wb_ts_tree_cursor_current_depth(_0: number): number;
-  _wb_ts_tree_cursor_current_descendant_index(_0: number): number;
   _ts_tree_cursor_current_node_wasm(_0: number): void;
   _ts_node_field_name_for_child_wasm(_0: number, _1: number): number;
   _ts_node_field_name_for_named_child_wasm(_0: number, _1: number): number;
@@ -117,18 +118,19 @@ interface WasmModule {
   _ts_node_children_wasm(_0: number): void;
   _ts_node_named_children_wasm(_0: number): void;
   _ts_node_descendants_of_type_wasm(_0: number, _1: number, _2: number): void;
-  _memset(_0: number, _1: number, _2: number): number;
   _memcpy(_0: number, _1: number, _2: number): number;
   _memmove(_0: number, _1: number, _2: number): number;
+  _memset(_0: number, _1: number, _2: number): number;
+  _iswalnum(_0: number): number;
   _iswalpha(_0: number): number;
   _iswblank(_0: number): number;
-  _iswpunct(_0: number): number;
   _iswdigit(_0: number): number;
   _iswlower(_0: number): number;
+  _iswpunct(_0: number): number;
+  _iswspace(_0: number): number;
   _iswupper(_0: number): number;
   _iswxdigit(_0: number): number;
   _memchr(_0: number, _1: number, _2: number): number;
-  _strlen(_0: number): number;
   _strcmp(_0: number, _1: number): number;
   _strncat(_0: number, _1: number, _2: number): number;
   _strncpy(_0: number, _1: number, _2: number): number;

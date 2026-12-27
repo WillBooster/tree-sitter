@@ -33,12 +33,14 @@ const COMPILER_PROFILE: &str = "lib/binding_rust/native-pgo.proftext";
 const EMCC: &str = if cfg!(windows) { "emcc.bat" } else { "emcc" };
 const INDEXED_COMPILER_PROFILE: &str = "target/scratch/web-pgo.profdata";
 
-const EXPORTED_RUNTIME_METHODS: [&str; 8] = [
+const EXPORTED_RUNTIME_METHODS: [&str; 10] = [
     "AsciiToString",
     "stringToUTF8",
     "UTF8ToString",
     "lengthBytesUTF8",
     "loadWebAssemblyModule",
+    "stackSave",
+    "stackRestore",
     "HEAPU16",
     "HEAP32",
     "HEAPU32",
@@ -428,28 +430,25 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
             )
             .replace(
                 concat!(
-                    "loadWebAssemblyModule(binary: any, flags: any, libName?: string | ",
+                    "function loadWebAssemblyModule(binary: any, flags: any, libName?: string | ",
                     "undefined, localScope?: any | undefined, handle?: number | undefined): any"
                 ),
                 concat!(
-                    "type WasmExports = Record<string, () => number>;\n",
+                    "function loadWebAssemblyModule<F extends LoadWebAssemblyModuleFlags>(",
+                    "binary: Uint8Array | WebAssembly.Module, flags: F, libName?: string,",
+                    " localScope?: Record<string, unknown>, handle?: number): LoadWebAssemblyModuleResult<F>;\n",
+                    "    type WasmExports = Record<string, () => number>;\n",
                     "    type LoadWebAssemblyModuleFlags = { loadAsync: boolean } & Record<string, boolean>;\n",
                     "    type LoadWebAssemblyModuleResult<F extends LoadWebAssemblyModuleFlags> =",
                     " F extends { loadAsync: true } ? Promise<WasmExports> :",
-                    " F extends { loadAsync: false } ? WasmExports : Promise<WasmExports> | WasmExports;\n",
-                    "    /**\n",
-                    "     * @param {string=} libName\n",
-                    "     * @param {Object=} localScope\n",
-                    "     * @param {number=} handle\n",
-                    "     */\n",
-                    "    function loadWebAssemblyModule<F extends LoadWebAssemblyModuleFlags>(",
-                    "binary: Uint8Array | WebAssembly.Module, flags: F, libName?: string,",
-                    " localScope?: Record<string, unknown>, handle?: number): LoadWebAssemblyModuleResult<F>"
+                    " F extends { loadAsync: false } ? WasmExports : Promise<WasmExports> | WasmExports"
                 ),
             )
             .replace("HEAPU16: any", "HEAPU16: Uint16Array")
             .replace("HEAP32: any", "HEAP32: Int32Array")
             .replace("HEAPU32: any", "HEAPU32: Uint32Array")
+            .replace("stackSave(): any", "stackSave(): number")
+            .replace("stackRestore(val: any): any", "stackRestore(val: number): void")
             .replace("BigInt;", "bigint;")
             .replace("BigInt)", "bigint)")
             .replace(

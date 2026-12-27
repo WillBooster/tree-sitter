@@ -22,7 +22,7 @@ static inline void ts_table_cache_invalidate(TableCache *self) {
   if (self->slots) memset(self->slots, 0, TABLE_CACHE_SLOT_COUNT * sizeof(*self->slots));
 }
 
-static inline uint16_t ts_table_lookup_uncached(
+static TS_NOINLINE uint16_t ts_table_lookup_uncached(
   const TSLanguage *language, TSStateId state, TSSymbol symbol, bool is_goto
 ) {
   return is_goto

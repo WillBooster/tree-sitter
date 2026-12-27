@@ -10,27 +10,30 @@ const load = (path: string | URL): WebAssembly.Module => new WebAssembly.Module(
 
 // A file of its own: it needs a fresh, small memory, and it fills the heap with parsers that keep their caches.
 it('returns null instead of trapping when a fresh parser cannot reserve its cache under the limit', async () => {
-  const memory = new WebAssembly.Memory({ initial: 256, maximum: 2048 });
+  const memory = new WebAssembly.Memory({ initial: 64, maximum: 2048 });
   await Parser.init({
     wasmModule: load(resolve('@willbooster/web-tree-sitter/web-tree-sitter.wasm')),
     wasmMemory: memory,
   });
   const bash = Language.loadSync(load(new URL('../../../../../target/release/tree-sitter-bash.wasm', import.meta.url)));
-  const parsers: Parser[] = [];
-  const outcomes = new Set<string>();
+  const maxMemoryBytes = memory.buffer.byteLength;
+  const parsers = Array.from({ length: 128 }, () => new Parser());
   try {
-    for (let i = 0; i < 400; i++) {
-      const parser = new Parser();
-      parser.setLanguage(bash);
-      parsers.push(parser);
-      const tree = parser.parse('echo hello\n', { maxMemoryBytes: memory.buffer.byteLength });
-      outcomes.add(tree ? 'tree' : 'null');
-      tree?.delete();
+    for (const parser of parsers) parser.setLanguage(bash);
+    expect(memory.buffer.byteLength).toBe(maxMemoryBytes);
+    let successes = 0;
+    for (const parser of parsers) {
+      const tree = parser.parse('echo hello\n', { maxMemoryBytes });
+      if (!tree) break;
+      tree.delete();
+      successes++;
     }
+    expect(successes).toBeGreaterThan(0);
+    // A limited parse can exhaust the heap after reserving its cache. Try one more fresh parser.
+    expect(successes).toBeLessThan(parsers.length - 1);
+    expect(parsers[successes + 1]!.parse('echo hello\n', { maxMemoryBytes })).toBeNull();
+    expect(memory.buffer.byteLength).toBe(maxMemoryBytes);
   } finally {
     for (const parser of parsers) parser.delete();
   }
-  // A parse succeeded before the heap filled up, and a fresh parser then reached the limit without trapping.
-  expect(outcomes).toContain('tree');
-  expect(outcomes).toContain('null');
-}, 120_000);
+});

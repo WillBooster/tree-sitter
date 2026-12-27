@@ -114,10 +114,7 @@ export function assertSupportedLanguage(language: Language): void {
   }
 }
 
-const finalizer = newFinalizer((addresses: [number, number]) => {
-  C._wb_ts_parser_delete(addresses[0]);
-  C._free(addresses[1]);
-});
+const finalizer = newFinalizer((address: number) => C._wb_ts_parser_delete(address));
 
 /**
  * A stateful object that is used to produce a {@link Tree} based on some
@@ -126,9 +123,6 @@ const finalizer = newFinalizer((addresses: [number, number]) => {
 export class Parser {
   /** @internal */
   private [0] = 0; // Internal handle for Wasm
-
-  /** @internal */
-  private [1] = 0; // Internal handle for Wasm
 
   /** @internal */
   private logCallback: LogCallback | null = null;
@@ -161,29 +155,18 @@ export class Parser {
    * Create a new parser.
    */
   constructor() {
-    this.initialize();
-    finalizer?.register(this, [this[0], this[1]], this);
-  }
-
-  /** @internal */
-  initialize(): void {
     if (!checkModule()) {
       throw new Error('cannot construct a Parser before calling `init()`');
     }
-    C._ts_parser_new_wasm();
-    const base = TRANSFER_BUFFER >>> 2;
-    this[0] = C.HEAP32[base]!;
-    this[1] = C.HEAP32[base + 1]!;
-    this.loggerEnabled = false;
+    this[0] = C._wb_ts_parser_new();
+    finalizer?.register(this, this[0], this);
   }
 
   /** Delete the parser, freeing its resources. */
   delete(): void {
     finalizer?.unregister(this);
     C._wb_ts_parser_delete(this[0]);
-    C._free(this[1]);
     this[0] = 0;
-    this[1] = 0;
   }
 
   /**
@@ -217,9 +200,10 @@ export class Parser {
   }
 
   /**
-   * Parse a slice of UTF8 text.
+   * Parse text synchronously. Parsers in one Wasm module share an input buffer.
+   * Calling `parse` from another parse's input, log, or progress callback throws.
    *
-   * @param {string | ParseCallback} callback - The UTF8-encoded text to parse or a callback function.
+   * @param {string | ParseCallback} callback - The text to parse or a callback function.
    *
    * @param {ParseOptions} [options] - Options for parsing the text.
    *  This can be used to set the included ranges, or a progress callback.
@@ -237,12 +221,12 @@ export class Parser {
     }
 
     const progressCallback = options?.progressCallback ?? null;
+    if (C.currentParseCallback !== null) throw new Error('Cannot start a nested parse');
     C.currentParseCallback = callback;
-    C.currentProgressCallback = progressCallback;
-    this.syncLogger();
-    this.lastParseOperations = 0;
-
     try {
+      C.currentProgressCallback = progressCallback;
+      this.syncLogger();
+      this.lastParseOperations = 0;
       const treeAddress = this.runParse(options, maxMemoryBytes, maxOperations);
       if (!treeAddress) return null;
       if (!this.language) throw new Error('Parser must have a language to parse');
@@ -282,33 +266,22 @@ export class Parser {
       const [rangeAddress, rangeCount] = prepareRanges(options?.includedRanges);
       if (rangeCount && !rangeAddress) return 0;
       marshalParseInputs(maxOperations, rangeAddress, rangeCount, options?.progressCallback ? 1 : 0);
+      const stack = C.stackSave();
       try {
-        return maxMemoryBytes === undefined ? this.executeOrdinaryParse() : this.executeLimitedParse();
+        return maxMemoryBytes === undefined
+          ? C._ts_parser_parse_wasm(this[0])
+          : C._ts_parser_parse_limited_wasm(this[0]);
+      } catch (error) {
+        // JavaScript exceptions bypass the Wasm function epilogues that release stack space.
+        C.stackRestore(stack);
+        if (maxMemoryBytes === undefined) C._ts_parser_last_parse_operations_wasm(this[0]);
+        else C._ts_parser_abort_limited_wasm();
+        throw error;
       } finally {
         this.lastParseOperations = unmarshalOperationCount();
       }
     } finally {
       if (maxMemoryBytes !== undefined) C.treeSitterSetMemoryLimit(0);
-    }
-  }
-
-  /** @internal */
-  private executeOrdinaryParse(): number {
-    try {
-      return C._ts_parser_parse_wasm(this[0], this[1]);
-    } catch (error) {
-      C._ts_parser_last_parse_operations_wasm(this[0]);
-      throw error;
-    }
-  }
-
-  /** @internal */
-  private executeLimitedParse(): number {
-    try {
-      return C._ts_parser_parse_limited_wasm(this[0], this[1]);
-    } catch (error) {
-      C._ts_parser_abort_limited_wasm();
-      throw error;
     }
   }
 
