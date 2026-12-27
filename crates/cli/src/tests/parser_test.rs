@@ -2149,24 +2149,32 @@ fn test_parameter_choices_across_scope_exits() {
             "abstract",
             "declaration",
         ),
+        (
+            "type T, V; fn(int T) { T(j); fn(int V, int T) { { T(j); }
+             fn(int T) { fn(int T) { T(!); } } } }",
+            "abstract",
+            "declaration",
+        ),
     ] {
         let tree = parser.parse(source).unwrap();
         let root = tree.root_node();
         assert!(!root.has_error());
         let parameter = source.rfind("int T").unwrap();
-        let statement = source.find("T(j);").unwrap();
         assert_eq!(
             root.descendant_for_byte_range(parameter, parameter + 5)
                 .unwrap()
                 .kind(),
             parameter_kind
         );
-        assert_eq!(
-            root.descendant_for_byte_range(statement, statement + 5)
-                .unwrap()
-                .kind(),
-            statement_kind
-        );
+        for (start, text) in source.match_indices("T(j);") {
+            assert_eq!(
+                root.descendant_for_byte_range(start, start + text.len())
+                    .unwrap()
+                    .kind(),
+                statement_kind,
+                "{source} at {start}"
+            );
+        }
     }
 
     for prefix in ["fn(int T) { T(j); ", "fn(int T) { { T(j); } "] {

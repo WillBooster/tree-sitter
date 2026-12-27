@@ -23,6 +23,7 @@ typedef struct {
 
 // An optional subtree records writes made on only some paths without copying its leaves.
 #define NAME_MAP_OPTIONAL ((uint32_t)1 << 31)
+#define NAME_CAPTURE_NAMED ((uint32_t)1 << 31)
 #define NAME_MAP_BOUND_WITHOUT_ROLE ((uint32_t)1 << 15)
 
 static NameMapNode name_map_node(const NameMapPool *pool, uint32_t id) {
@@ -272,7 +273,9 @@ static uint32_t name_map_visible(NameMapPool *pool, uint32_t names, uint32_t dec
     if (left != node.child[0] || right != node.child[1]) result = name_map_fork(pool, node.prefix, node.bit, left, right);
   } else {
     uint32_t decision = name_map_get(pool, decisions, node.prefix);
-    result = name_map_leaf(pool, node.prefix, name_map_role(node, decision));
+    if ((decision & ~NAME_CAPTURE_NAMED) == node.child[1]) {
+      result = name_map_leaf(pool, node.prefix, name_map_role(node, decision));
+    }
   }
   name_map_memo_reserve(pool);
   *name_map_memo_slot(pool, names, decisions, NameMapVisible) = (NameMapMergeMemo){names, decisions, NameMapVisible, result};

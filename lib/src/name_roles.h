@@ -713,7 +713,6 @@ static bool name_role_reduction(const TSLanguage *language, TableEntry entry, Re
   return count == 1 || (count > 1 && (entry.action_count > 1 || (name_role_use_flags(language, action.symbol) & NameRoleUseRequired)) && name_role_site(language, entry));
 }
 
-#define NAME_CAPTURE_NAMED ((uint32_t)1 << 31)
 #define NAME_CAPTURE_SPELLING UINT64_MAX
 
 static uint32_t name_scope_capture_key(NameMapPool *, NameScope, NameScope, uint32_t);
@@ -752,8 +751,8 @@ static uint32_t name_scope_inherit(NameRolesWorkspace *workspace, NameCapture *c
 }
 
 static uint32_t name_scope_capture_key(NameMapPool *maps, NameScope x, NameScope y, uint32_t opening) {
-  if (!x.transferred_names || y.transferred_names || x.opening_byte != opening || x.parent != y.parent) return 0;
-  uint32_t key = name_map_added_key(maps, x.transferred_names, 0);
+  if (!x.transferred_names || x.opening_byte != opening || x.parent != y.parent) return 0;
+  uint32_t key = name_map_added_key(maps, x.transferred_names, y.transferred_names);
   if (!key || name_map_get(maps, x.invalidated, key)) return 0;
   uint32_t bound = name_map_get(maps, x.transferred_names, key);
   if (!name_map_equal(maps, x.names, name_map_put(maps, y.names, key, bound))) return 0;
