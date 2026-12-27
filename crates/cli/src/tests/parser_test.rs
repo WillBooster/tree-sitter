@@ -2053,16 +2053,19 @@ fn test_nested_parameter_bindings() {
             index /= names.len();
             name
         });
-        [a, b, c, d, "T", "U"]
+        ([a, b, c, d, "T", "U"], 0)
     });
-    for [a, b, c, d, e, f] in cases.chain([
-        ["V", "U", "T", "T", "T", "V"],
-        ["V", "U", "T", "T", "T", "T"],
+    for ([a, b, c, d, e, f], blocks) in cases.chain([
+        (["V", "U", "T", "T", "T", "V"], 0),
+        (["V", "U", "T", "T", "T", "T"], 0),
+        (["T", "T", "U", "V", "T", "U"], 2),
     ]) {
+        let open = "{".repeat(blocks);
+        let close = "}".repeat(blocks);
         let source = format!(
             "type T, U, V;
             fn(int {a}) {{ fn(int {b}) {{ fn(int {c}) {{ fn(int {d}) {{
-              fn(int {e}) {{ fn(int {f}) {{ {e}(j); {f}(j); }} {e}(j); }}
+              fn(int {e}) {{ {open} fn(int {f}) {{ {e}(j); {f}(j); }} {close} {e}(j); }}
               T(!); T(j); U(!); U(j);
             }} }} }} }}"
         );
@@ -2092,12 +2095,16 @@ fn test_nested_parameter_bindings() {
                     "declaration",
                     "declaration",
                 ],
+                4 if blocks > 0 => &["block", "call"],
                 4 => &["function", "call"],
                 5 => &["call", "call"],
                 _ => &["function"],
             };
             assert_eq!(statements, expected, "{source} at {i}");
             function = block.named_child(0).unwrap();
+            while function.kind() == "block" {
+                function = function.named_child(0).unwrap();
+            }
         }
     }
 }

@@ -55,6 +55,7 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .names = name_map_merge(maps, x.names, y.names, NameMapAgreement),
     .file_names = name_map_merge(maps, x.file_names, y.file_names, NameMapAgreement),
     .joined_file_names = name_map_merge(maps, x.joined_file_names, y.joined_file_names, NameMapAgreement),
+    .enclosing_names = name_map_merge(maps, x.enclosing_names, y.enclosing_names, NameMapAgreement),
     .transferred_names = name_map_merge(maps, x.transferred_names, y.transferred_names, NameMapAgreement),
     .collect_locals = x.collect_locals && y.collect_locals,
     .locals = name_map_merge(maps, x.locals, y.locals, NameMapLocalAlternatives),
@@ -116,8 +117,7 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   const NameScope *left = name_scope_borrow(parser, a), *right = name_scope_borrow(parser, b);
   // A pending parameter can hide a distinction needed again on return from either nested scope.
   if (left->pending_scope && right->pending_scope &&
-      !name_map_equal(&workspace->maps, name_scope_borrow(parser, left->parent)->names,
-                      name_scope_borrow(parser, right->parent)->names)) return 0;
+      !name_map_equal(&workspace->maps, left->enclosing_names, right->enclosing_names)) return 0;
   array_clear(&workspace->scope_join_path);
   uint32_t depth = NAME_SCOPE_EQUAL_DEPTH;
   while (a != b) {
@@ -377,6 +377,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .transparent = expose,
     .closing_destination = destination,
     .transferred_names = entering,
+    .enclosing_names = pending.scope == kind ? scope->names : scope->enclosing_names,
     .collect_locals = destination || share_locals,
     .file_names = scope->file_names,
     .names = names,
