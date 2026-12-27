@@ -33,12 +33,14 @@ const COMPILER_PROFILE: &str = "lib/binding_rust/native-pgo.proftext";
 const EMCC: &str = if cfg!(windows) { "emcc.bat" } else { "emcc" };
 const INDEXED_COMPILER_PROFILE: &str = "target/scratch/web-pgo.profdata";
 
-const EXPORTED_RUNTIME_METHODS: [&str; 8] = [
+const EXPORTED_RUNTIME_METHODS: [&str; 10] = [
     "AsciiToString",
     "stringToUTF8",
     "UTF8ToString",
     "lengthBytesUTF8",
     "loadWebAssemblyModule",
+    "stackSave",
+    "stackRestore",
     "HEAPU16",
     "HEAP32",
     "HEAPU32",
@@ -445,6 +447,8 @@ fn build_wasm(cmd: &mut Command, edit_tsd: bool, runtime_path: &str) -> Result<(
             .replace("HEAPU16: any", "HEAPU16: Uint16Array")
             .replace("HEAP32: any", "HEAP32: Int32Array")
             .replace("HEAPU32: any", "HEAPU32: Uint32Array")
+            .replace("stackSave(): any", "stackSave(): number")
+            .replace("stackRestore(val: any): any", "stackRestore(val: number): void")
             .replace("BigInt;", "bigint;")
             .replace("BigInt)", "bigint)")
             .replace(

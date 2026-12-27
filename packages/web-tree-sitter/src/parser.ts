@@ -266,33 +266,22 @@ export class Parser {
       const [rangeAddress, rangeCount] = prepareRanges(options?.includedRanges);
       if (rangeCount && !rangeAddress) return 0;
       marshalParseInputs(maxOperations, rangeAddress, rangeCount, options?.progressCallback ? 1 : 0);
+      const stack = C.stackSave();
       try {
-        return maxMemoryBytes === undefined ? this.executeOrdinaryParse() : this.executeLimitedParse();
+        return maxMemoryBytes === undefined
+          ? C._ts_parser_parse_wasm(this[0])
+          : C._ts_parser_parse_limited_wasm(this[0]);
+      } catch (error) {
+        // JavaScript exceptions bypass the Wasm function epilogues that release stack space.
+        C.stackRestore(stack);
+        if (maxMemoryBytes === undefined) C._ts_parser_last_parse_operations_wasm(this[0]);
+        else C._ts_parser_abort_limited_wasm();
+        throw error;
       } finally {
         this.lastParseOperations = unmarshalOperationCount();
       }
     } finally {
       if (maxMemoryBytes !== undefined) C.treeSitterSetMemoryLimit(0);
-    }
-  }
-
-  /** @internal */
-  private executeOrdinaryParse(): number {
-    try {
-      return C._ts_parser_parse_wasm(this[0]);
-    } catch (error) {
-      C._ts_parser_last_parse_operations_wasm(this[0]);
-      throw error;
-    }
-  }
-
-  /** @internal */
-  private executeLimitedParse(): number {
-    try {
-      return C._ts_parser_parse_limited_wasm(this[0]);
-    } catch (error) {
-      C._ts_parser_abort_limited_wasm();
-      throw error;
     }
   }
 

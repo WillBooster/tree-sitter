@@ -26,6 +26,8 @@ declare namespace RuntimeExports {
     type WasmExports = Record<string, () => number>;
     type LoadWebAssemblyModuleFlags = { loadAsync: boolean } & Record<string, boolean>;
     type LoadWebAssemblyModuleResult<F extends LoadWebAssemblyModuleFlags> = F extends { loadAsync: true } ? Promise<WasmExports> : F extends { loadAsync: false } ? WasmExports : Promise<WasmExports> | WasmExports;
+    function stackSave(): number;
+    function stackRestore(val: number): void;
     let HEAPU16: Uint16Array;
     let HEAP32: Int32Array;
     let HEAPU32: Uint32Array;
