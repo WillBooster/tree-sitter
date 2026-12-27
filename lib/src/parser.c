@@ -148,7 +148,6 @@ typedef struct {
   uint32_t key;
   uint32_t end_byte;
   TSRoleRank rank;
-  uint32_t provisional;
 } NameParameter;
 
 typedef struct {
@@ -180,7 +179,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 100, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 96, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -195,6 +194,8 @@ typedef struct {
 
 typedef struct {
   Array(NameCapture) alternatives;
+  ScannerStateTable disputed_lists;
+  bool resolving_lists;
   ScannerStateTable scopes;
   uint32_t cached_scopes[16];
   NameMapPool maps;
@@ -3866,6 +3867,7 @@ static void ts_parser__delete_name_roles(TSParser *self) {
   if (self->name_roles) {
     array_delete(&self->name_roles->alternatives);
     scanner_state_table_delete(&self->name_roles->ranks);
+    scanner_state_table_delete(&self->name_roles->disputed_lists);
     scanner_state_table_delete(&self->name_roles->scopes);
     array_delete(&self->name_roles->maps.nodes);
     array_delete(&self->name_roles->maps.memo);
@@ -4053,7 +4055,23 @@ const TSRange *wb_ts_parser_included_ranges(const TSParser *self, uint32_t *coun
   return wb_ts_lexer_included_ranges(&self->lexer, count);
 }
 
+static void ts_parser__reset_pass(TSParser *self);
+
 void wb_ts_parser_reset(TSParser *self) {
+  ts_parser__reset_pass(self);
+  if (self->name_roles) {
+    scanner_state_table_reset(&self->name_roles->disputed_lists);
+    self->name_roles->resolving_lists = false;
+  }
+
+  self->exceeded_max_operations = false;
+  self->max_operations = 0;
+  self->lexer.advance_count = 0;
+  self->parse_options = (TSParseOptions) {0};
+  self->parse_state = (TSParseState) {0};
+}
+
+static void ts_parser__reset_pass(TSParser *self) {
   ts_parser__external_scanner_destroy(self);
   if (self->wasm_store) {
     wb_ts_wasm_store_reset(self->wasm_store);
@@ -4081,11 +4099,6 @@ void wb_ts_parser_reset(TSParser *self) {
   self->has_error = false;
   self->performed_guard_repair = false;
   self->canceled_balancing = false;
-  self->exceeded_max_operations = false;
-  self->max_operations = 0;
-  self->lexer.advance_count = 0;
-  self->parse_options = (TSParseOptions) {0};
-  self->parse_state = (TSParseState) {0};
 }
 
 // Recovery can resume behind a version that has already halted. Chasing its old
@@ -4123,7 +4136,6 @@ TSTree *wb_ts_parser_parse(
 ) {
   TSTree *result = NULL;
   self->total_operation_count = 0;
-  self->reduction_debt = 0;
   self->exceeded_max_operations = false;
   self->lexer.advance_count = 0;
   self->lexer.has_operation_limit = self->max_operations != 0;
@@ -4132,7 +4144,10 @@ TSTree *wb_ts_parser_parse(
     return NULL;
   }
   wb_ts_parser_reserve_table_cache(self);
+  self->operation_count = 0;
 
+parse:
+  self->reduction_debt = 0;
   if (wb_ts_language_is_wasm(self->language)) {
     if (!self->wasm_store) {
       self->max_operations = 0;
@@ -4143,7 +4158,6 @@ TSTree *wb_ts_parser_parse(
 
   wb_ts_lexer_set_input(&self->lexer, input);
   self->extra_eof.valid = false;
-  self->operation_count = 0;
 
   if (ts_parser_has_outstanding_parse(self)) {
     LOG("resume_parsing");
@@ -4263,6 +4277,11 @@ TSTree *wb_ts_parser_parse(
   } while (version_count != 0);
 
 balance:
+  if (self->name_roles && self->name_roles->disputed_lists.entries.size && !self->name_roles->resolving_lists) {
+    self->name_roles->resolving_lists = true;
+    ts_parser__reset_pass(self);
+    goto parse;
+  }
   ts_parser__clear_name_subtrees(self);
   ts_assert(self->finished_tree.ptr);
   if (!ts_parser__balance_subtree(self)) {
