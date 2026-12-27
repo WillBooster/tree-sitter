@@ -25,9 +25,9 @@
     ts_parser__log_message(self, __VA_ARGS__);             \
   }
 
-#define LOG_LOOKAHEAD(symbol_name, size)                  \
+#define LOG_LOOKAHEAD(tree)                              \
   if (self->lexer.logger.log || self->dot_graph_file) {   \
-    ts_parser__log_lookahead(self, symbol_name, size);    \
+    ts_parser__log_lookahead(self, tree);                 \
   }
 
 #ifdef __wasm__
@@ -356,7 +356,9 @@ static char ts_parser__log_escape(char c) {
   }
 }
 
-static void ts_parser__log_lookahead(TSParser *self, const char *symbol, uint32_t size) {
+static void ts_parser__log_lookahead(TSParser *self, Subtree tree) {
+  const char *symbol = TREE_NAME(tree);
+  uint32_t size = ts_subtree_total_bytes(tree);
   char *buf = self->lexer.debug_buffer;
   size_t capacity = sizeof(self->lexer.debug_buffer);
   static const char prefix[] = "lexed_lookahead sym:";
@@ -704,7 +706,7 @@ static bool ts_parser__can_reuse_cached_token(
     )
   ) return true;
 
-  if (ts_subtree_size(cached.subtree).bytes == 0 && leaf_symbol != ts_builtin_sym_end) return false;
+  if (ts_subtree_size_bytes(cached.subtree) == 0 && leaf_symbol != ts_builtin_sym_end) return false;
 
   return current_lex_mode.external_lex_state == 0 && ts_table_entry_is_reusable(self->table_cache.layout, table_entry);
 }
@@ -761,7 +763,7 @@ static inline void ts_parser__enter_lex_error_mode(TSParser *, StackVersion, boo
 static inline void ts_parser__defer_failed_internal(TSParser *, LexLoopState *);
 static inline bool ts_parser__advance_skipped_error(TSParser *, LexLoopState *);
 static bool ts_parser__reuse_error_skip(TSParser *, LexLoopState *);
-static void ts_parser__record_error_skip(TSParser *, const LexLoopState *);
+static Subtree ts_parser__finish_skipped_error(TSParser *, const LexLoopState *);
 static inline TSLexErrorSkip ts_parser__error_skip(const LexLoopState *);
 TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   TSParser *, StackVersion, TSStateId, const LexLoopState *, bool
@@ -1168,13 +1170,6 @@ static bool ts_parser__reuse_error_skip(TSParser *self, LexLoopState *st) {
   return true;
 }
 
-static void ts_parser__record_error_skip(TSParser *self, const LexLoopState *st) {
-  TSLexErrorSkips *skips = &self->lexer.error_skips;
-  if (skips->attempts.size == 0) return;
-  array_push(&skips->skips, ts_parser__error_skip(st));
-  wb_ts_lexer_record_error_attempts(skips, skips->skips.size - 1);
-}
-
 static inline TSLexErrorSkip ts_parser__error_skip(const LexLoopState *st) {
   return (TSLexErrorSkip){
     .end = st->error_token_end_position,
@@ -1193,16 +1188,8 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
 ) {
   LookaheadToken result = {.parse_state = parse_state};
   if (st->skipped_error) {
-    ts_parser__record_error_skip(self, st);
-    Length padding = length_sub(st->error_start_position, st->start_position);
-    Length size = length_sub(st->error_token_end_position, st->error_start_position);
-    result.subtree = wb_ts_subtree_new_error(
-      &self->tree_pool, st->first_error_character, padding, size, self->language
-    );
-    LOG_LOOKAHEAD(
-      SYM_NAME(ts_subtree_symbol(result.subtree)),
-      ts_subtree_total_size(result.subtree).bytes
-    );
+    result.subtree = ts_parser__finish_skipped_error(self, st);
+    LOG_LOOKAHEAD(result.subtree);
     return result;
   }
 
@@ -1227,13 +1214,12 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   } else if (
     !has_decode_error &&
     result_symbol == self->language->keyword_capture_token &&
-    result_symbol != 0
-  ) {
-    if (!ts_parser__resolve_keyword(
+    result_symbol != 0 &&
+    !ts_parser__resolve_keyword(
       self, version, parse_state, &result_symbol, &is_keyword, &is_keyword_exact, from_extra_probe
-    )) {
-      return NULL_LOOKAHEAD;
-    }
+    )
+  ) {
+    return NULL_LOOKAHEAD;
   }
 
   result.subtree = has_decode_error
@@ -1256,11 +1242,19 @@ TS_SPEED_INLINE LookaheadToken ts_parser__finish_lexed_token(
   result.has_external_scanner_state_change =
     st->found_external_token && st->external_scanner_state_changed;
 
-  LOG_LOOKAHEAD(
-    SYM_NAME(ts_subtree_symbol(result.subtree)),
-    ts_subtree_total_size(result.subtree).bytes
-  );
+  LOG_LOOKAHEAD(result.subtree);
   return result;
+}
+
+static Subtree ts_parser__finish_skipped_error(TSParser *self, const LexLoopState *st) {
+  TSLexErrorSkips *skips = &self->lexer.error_skips;
+  if (skips->attempts.size) {
+    array_push(&skips->skips, ts_parser__error_skip(st));
+    wb_ts_lexer_record_error_attempts(skips, skips->skips.size - 1);
+  }
+  Length padding = length_sub(st->error_start_position, st->start_position);
+  Length size = length_sub(st->error_token_end_position, st->error_start_position);
+  return wb_ts_subtree_new_error(&self->tree_pool, st->first_error_character, padding, size, self->language);
 }
 
 TS_SPEED_INLINE bool ts_parser__resolve_keyword(
@@ -2126,7 +2120,7 @@ static uint32_t ts_parser__completed_source_size(Subtree root) {
     Subtree tree = array_pop(&pending);
     if (!ts_subtree_child_count(tree)) continue;
     if (!ts_subtree_error_cost(tree) && ts_subtree_visible(tree) && ts_subtree_named(tree)) {
-      size += ts_subtree_size(tree).bytes;
+      size += ts_subtree_size_bytes(tree);
     } else {
       const Subtree *children = ts_subtree_children(tree);
       for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
@@ -2762,7 +2756,7 @@ static void ts_parser__reduce_before_recovery(TSParser *self, StackVersion versi
 // An external scanner can return an empty token, such as a dedent, before the whitespace at the end of input.
 static bool ts_parser__is_at_end(TSParser *self, Subtree lookahead, Length position) {
   if (ts_subtree_symbol(lookahead) == ts_builtin_sym_end) return true;
-  if (!ts_subtree_has_external_tokens(lookahead) || ts_subtree_size(lookahead).bytes) return false;
+  if (!ts_subtree_has_external_tokens(lookahead) || ts_subtree_size_bytes(lookahead)) return false;
   if (self->end_scan_code_units >= MAX_END_SCAN_CODE_UNITS) return false;
   TSLexer *lexer = &self->lexer.data;
   Length token_position = length_add(position, ts_subtree_padding(lookahead));
@@ -3255,8 +3249,8 @@ static bool ts_parser__recover_longer_token(TSParser *self, StackVersion version
   LookaheadToken token = ts_parser__lex(self, version, ERROR_STATE);
   if (token.subtree.ptr) {
     if (!ts_subtree_is_error(token.subtree) && !ts_subtree_is_eof(token.subtree) &&
-        ts_subtree_padding(token.subtree).bytes == ts_subtree_padding(prefix).bytes &&
-        ts_subtree_size(token.subtree).bytes > ts_subtree_size(prefix).bytes) {
+        ts_subtree_padding_bytes(token.subtree) == ts_subtree_padding_bytes(prefix) &&
+        ts_subtree_size_bytes(token.subtree) > ts_subtree_size_bytes(prefix)) {
       StackVersion alternative = wb_ts_stack_copy_version(self->stack, version);
       // The full token starts a separate recovery. Inheriting the prefix repair's
       // rewind boundary could discard complete statements before this token.
@@ -3316,14 +3310,14 @@ static bool ts_parser__advance(
 
       if (lookahead.subtree.ptr) {
         ts_table_cache_entry(self->table_cache, self->language, state, ts_subtree_symbol(lookahead.subtree), &table_entry);
+        bool empty = ts_subtree_total_bytes(lookahead.subtree) == 0;
         bool deterministic_shift =
           wb_ts_stack_version_count(self->stack) == 1 &&
           table_entry.action_count == 1 &&
           (table_entry.actions[0] & TS_PARSE_ACTION_TYPE_MASK) == TSParseActionTypeShift &&
-          ts_subtree_total_bytes(lookahead.subtree) > 0;
+          !empty;
         // Reusing an empty external token would bypass the bound on their number.
-        bool is_empty_external =
-          ts_subtree_total_bytes(lookahead.subtree) == 0 && ts_subtree_has_external_tokens(lookahead.subtree);
+        bool is_empty_external = empty && ts_subtree_has_external_tokens(lookahead.subtree);
         if (!deterministic_shift && !is_empty_external) {
           ts_parser__set_cached_token(
             self, position, scanner_state_id, lookahead, wb_ts_stack_after_extra(self->stack, version)
