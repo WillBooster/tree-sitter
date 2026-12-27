@@ -199,6 +199,8 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
 static bool name_scope_distinct_parameters(TSParser *self, const NameScope *x, const NameScope *y) {
   NameMapPool *maps = &self->name_roles->maps;
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return false;
+  // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
+  if (self->name_roles->scope_join_path.size) return true;
   uint32_t a = name_map_merge(maps, x->locals, name_scope_borrow(self, x->parent)->names, NameMapShadowed);
   uint32_t b = name_map_merge(maps, y->locals, name_scope_borrow(self, y->parent)->names, NameMapShadowed);
   return !name_map_equal(maps, a, b);
