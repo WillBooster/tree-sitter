@@ -2053,19 +2053,21 @@ fn test_nested_parameter_bindings() {
             index /= names.len();
             name
         });
-        ([a, b, c, d, "T", "U"], 0)
+        ([a, b, c, d, "T", "U"], 0, "j", "j")
     });
-    for ([a, b, c, d, e, f], blocks) in cases.chain([
-        (["V", "U", "T", "T", "T", "V"], 0),
-        (["V", "U", "T", "T", "T", "T"], 0),
-        (["T", "T", "U", "V", "T", "U"], 2),
+    for ([a, b, c, d, e, f], blocks, first, second) in cases.chain([
+        (["V", "U", "T", "T", "T", "V"], 0, "j", "j"),
+        (["V", "U", "T", "T", "T", "T"], 0, "j", "j"),
+        (["T", "T", "U", "V", "T", "U"], 2, "j", "j"),
+        (["T", "U", "V", "T", "T", "U"], 0, "!", "j"),
+        (["T", "U", "V", "T", "T", "U"], 0, "j", "!"),
     ]) {
         let open = "{".repeat(blocks);
         let close = "}".repeat(blocks);
         let source = format!(
             "type T, U, V;
             fn(int {a}) {{ fn(int {b}) {{ fn(int {c}) {{ fn(int {d}) {{
-              fn(int {e}) {{ {open} fn(int {f}) {{ {e}(j); {f}(j); }} {close} {e}(j); }}
+              fn(int {e}) {{ {open} fn(int {f}) {{ {e}({first}); {f}({second}); }} {close} {e}({first}); }}
               T(!); T(j); U(!); U(j);
             }} }} }} }}"
         );
@@ -2076,11 +2078,12 @@ fn test_nested_parameter_bindings() {
         for (i, name) in [a, b, c, d, e, f].into_iter().enumerate() {
             let parameters = function.named_child(0).unwrap();
             let parameter = parameters.named_child(0).unwrap();
-            let expected = if i >= 4 || name == "V" {
-                "named"
-            } else {
-                "abstract"
+            let named = match i {
+                4 => first == "j",
+                5 => second == "j",
+                _ => name == "V",
             };
+            let expected = if named { "named" } else { "abstract" };
             assert_eq!(parameter.kind(), expected, "{source} at {i}");
             let block = function.named_child(1).unwrap();
             let statements = block
@@ -2096,7 +2099,10 @@ fn test_nested_parameter_bindings() {
                     "declaration",
                 ],
                 4 if blocks > 0 => &["block", "call"],
+                4 if first == "!" => &["function", "declaration"],
                 4 => &["function", "call"],
+                5 if first == "!" => &["declaration", "call"],
+                5 if second == "!" => &["call", "declaration"],
                 5 => &["call", "call"],
                 _ => &["function"],
             };

@@ -205,7 +205,11 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
 // Merge the given version into the first earlier version other than `excluded` that it can merge with.
 bool wb_ts_stack_merge_into_earlier_version(Stack *self, StackVersion version, StackVersion excluded);
 typedef Array(uint8_t) StackBudgetChoices;
-bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion, unsigned role_limit, bool compare_recoveries, StackBudgetChoices *);
+typedef struct {
+  unsigned ranked;
+  unsigned overflow;
+} StackRoleBudget;
+bool wb_ts_stack_is_first_viable_version_in_state(Stack *, StackVersion, StackRoleBudget, bool compare_recoveries, StackBudgetChoices *);
 StackVersion wb_ts_stack_overflow_alternative(Stack *self, StackVersion count, StackVersion current);
 bool wb_ts_stack_merge_binding_alternatives(Stack *self, StackVersion *discarded);
 

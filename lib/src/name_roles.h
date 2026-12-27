@@ -55,7 +55,6 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .names = name_map_merge(maps, x.names, y.names, NameMapAgreement),
     .file_names = name_map_merge(maps, x.file_names, y.file_names, NameMapAgreement),
     .joined_file_names = name_map_merge(maps, x.joined_file_names, y.joined_file_names, NameMapAgreement),
-    .enclosing_names = name_map_merge(maps, x.enclosing_names, y.enclosing_names, NameMapAgreement),
     .transferred_names = name_map_merge(maps, x.transferred_names, y.transferred_names, NameMapAgreement),
     .collect_locals = x.collect_locals && y.collect_locals,
     .locals = name_map_merge(maps, x.locals, y.locals, NameMapLocalAlternatives),
@@ -114,28 +113,24 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   TSParser *parser = payload;
   if (a == b) return UINT32_MAX;
   NameRolesWorkspace *workspace = parser->name_roles;
-  const NameScope *left = name_scope_borrow(parser, a), *right = name_scope_borrow(parser, b);
-  // A pending parameter can hide a distinction needed again on return from either nested scope.
-  if (left->pending_scope && right->pending_scope &&
-      !name_map_equal(&workspace->maps, left->enclosing_names, right->enclosing_names)) return 0;
   array_clear(&workspace->scope_join_path);
   uint32_t depth = NAME_SCOPE_EQUAL_DEPTH;
   while (a != b) {
     const NameScope *x = name_scope_borrow(parser, a), *y = name_scope_borrow(parser, b);
-    if (!name_map_equal(&workspace->maps, x->names, y->names) ||
-        !name_map_equal(&workspace->maps, x->file_names, y->file_names) ||
-        !name_map_equal(&workspace->maps, x->invalidated, y->invalidated)) {
-      depth = 0;
-      break;
-    }
+    bool same_visible = name_map_equal(&workspace->maps, x->names, y->names);
+    bool same_entered = same_visible;
     if (x->pending || y->pending) {
       uint32_t entered_x = name_scope_entered_names(&workspace->maps, x->names, x->pending);
       uint32_t entered_y = name_scope_entered_names(&workspace->maps, y->names, y->pending);
-      if (!name_map_equal(&workspace->maps, entered_x, entered_y) ||
-          (x->pending_scope != y->pending_scope && !name_map_equal(&workspace->maps, x->names, entered_x))) {
-        depth = 1;
-        break;
-      }
+      same_entered = name_map_equal(&workspace->maps, entered_x, entered_y);
+      if (same_entered && same_visible && x->pending_scope != y->pending_scope &&
+          !name_map_equal(&workspace->maps, x->names, entered_x)) same_entered = false;
+    }
+    if (!name_map_equal(&workspace->maps, x->file_names, y->file_names) ||
+        !name_map_equal(&workspace->maps, x->invalidated, y->invalidated)) same_entered = same_visible = false;
+    if (!same_entered || !same_visible) {
+      depth = same_entered || same_visible ? 1 : 0;
+      break;
     }
     uint32_t index = name_scope_pair_index(workspace, a, b, ScopePairSharedDepth);
     uint32_t cached = *array_get(&workspace->pair_results, index);
@@ -152,7 +147,7 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
     if (depth < NAME_SCOPE_EQUAL_DEPTH - 2) depth += 2;
     *array_get(&workspace->pair_results, pair.index) = depth;
   }
-  return depth == NAME_SCOPE_EQUAL_DEPTH ? UINT32_MAX : depth + 1;
+  return depth == NAME_SCOPE_EQUAL_DEPTH ? UINT32_MAX : depth;
 }
 
 static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
@@ -377,7 +372,6 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .transparent = expose,
     .closing_destination = destination,
     .transferred_names = entering,
-    .enclosing_names = pending.scope == kind ? scope->names : scope->enclosing_names,
     .collect_locals = destination || share_locals,
     .file_names = scope->file_names,
     .names = names,

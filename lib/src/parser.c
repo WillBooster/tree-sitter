@@ -63,6 +63,10 @@ _Static_assert(
   "TREE_SITTER_MAX_VERSION_COUNT must be positive and leave room for overflow versions"
 );
 static const unsigned MAX_VERSION_COUNT = (TREE_SITTER_MAX_VERSION_COUNT) | 0;
+static const StackRoleBudget ROLE_BUDGET = {
+  .ranked = TREE_SITTER_MAX_VERSION_COUNT,
+  .overflow = MAX_VERSION_COUNT_OVERFLOW,
+};
 static const unsigned MAX_SUMMARY_DEPTH = 16;
 // Bounds how many reductions error recovery performs in a row on one stack version without reaching a shift, in case a
 // parse table's reductions never reach one. A chain that does reach one grows with the nesting depth of the input (about
@@ -157,7 +161,6 @@ typedef struct {
   uint32_t pending_scope;
   uint32_t closing_destination;
   uint32_t transferred_names;
-  uint32_t enclosing_names;
   uint32_t joined_names;
   uint32_t joined_invalidated;
   uint32_t file_names;
@@ -171,7 +174,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 80, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 76, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -1973,7 +1976,7 @@ static ReductionResult ts_parser__reduce_slices(TSParser *self, StackVersion ver
       continue;
     }
     if (ts_parser__is_within_version_limit(self, slice_version, version_limit) || wb_ts_stack_is_first_viable_version_in_state(
-      self->stack, slice_version, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, NULL
+      self->stack, slice_version, ROLE_BUDGET, self->performed_guard_repair, NULL
     )) continue;
     if (ts_parser__make_reduction_room(self, initial_version_count, version)) continue;
     ts_parser__log_version_limit(self, "reduce", slice_version, true);
@@ -3755,7 +3758,7 @@ static bool ts_parser__prune_versions(TSParser *self) {
   for (StackVersion i = wb_ts_stack_version_count(self->stack); i-- > 1;) {
     bool is_affordable = !ts_subtree_pool_exceeds_work_budget(&self->tree_pool) || !wb_ts_stack_error_cost(self->stack, i);
     if (is_affordable && (i < MAX_VERSION_COUNT || wb_ts_stack_is_first_viable_version_in_state(
-      self->stack, i, MAX_VERSION_COUNT + MAX_VERSION_COUNT_OVERFLOW, self->performed_guard_repair, &self->budget_choices
+      self->stack, i, ROLE_BUDGET, self->performed_guard_repair, &self->budget_choices
     ))) continue;
     if (is_affordable) {
       ts_parser__log_version_limit(self, "condense", i, true);
