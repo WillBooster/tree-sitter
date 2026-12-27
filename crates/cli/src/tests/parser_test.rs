@@ -93,6 +93,7 @@ fn build_aliased_conflict_grammar(branch_count: usize, token_count: usize) -> St
 
 #[test]
 fn test_reserved_named_tokens_shared_with_inline_rules() {
+    let mut languages = HashMap::new();
     let grammar = r"
         module.exports = grammar({
             name: 'reserved_shared_token',
@@ -124,7 +125,7 @@ fn test_reserved_named_tokens_shared_with_inline_rules() {
             )
             .unwrap();
             let json = load_grammar_file(&path, None).unwrap();
-            for mut parser in parsers_for_grammar(&json) {
+            for mut parser in parsers_for_variant(&mut languages, &json) {
                 let source = "if name";
                 let tree = parser.parse(source).unwrap();
                 let root = tree.root_node();
@@ -267,6 +268,7 @@ fn test_lexer_preserves_lower_precedence_comment_continuations() {
 
 #[test]
 fn test_lexer_preserves_lower_precedence_separator_continuations() {
+    let mut languages = HashMap::new();
     for extra in [
         serde_json::json!({"type": "STRING", "value": "//x"}),
         serde_json::json!({"type": "PATTERN", "value": "//x"}),
@@ -291,7 +293,7 @@ fn test_lexer_preserves_lower_precedence_separator_continuations() {
                 "identifier": {"type": "STRING", "value": "z"}
             }
         });
-        for mut parser in parsers_for_grammar(&grammar.to_string()) {
+        for mut parser in parsers_for_variant(&mut languages, &grammar.to_string()) {
             for prefix in ["//x ", "/ ", "//x //x ", ""] {
                 let tree = parser.parse(format!("{prefix}z")).unwrap();
                 let root = tree.root_node();
@@ -408,6 +410,7 @@ fn test_standalone_nul_eof_does_not_complete_a_physical_nul_suffix() {
 
 #[test]
 fn test_tokens_preserve_ranges_when_separators_overlap_token_prefixes() {
+    let mut languages = HashMap::new();
     for (fixture, source, tokens, has_error) in [
         (
             "separator_prefix_ranges",
@@ -437,7 +440,7 @@ fn test_tokens_preserve_ranges_when_separators_overlap_token_prefixes() {
     ] {
         let path = fixtures_dir().join("test_grammars").join(fixture);
         let grammar = load_grammar_file(&path.join("grammar.js"), None).unwrap();
-        for mut parser in parsers_for_grammar(&grammar) {
+        for mut parser in parsers_for_variant(&mut languages, &grammar) {
             for encoding in ["utf8", "utf16le", "utf16be"] {
                 let tree = match encoding {
                     "utf16le" => parser
@@ -567,12 +570,26 @@ fn test_immediate_token_recovery_with_ambiguous_error_paths() {
 
 fn parsers_for_grammar(grammar: &str) -> impl Iterator<Item = Parser> {
     let (name, code) = generate_parser(grammar).unwrap();
-    let languages = [
-        get_test_language_with_header(&name, &code, tree_sitter_generate::PARSER_HEADER),
+    parsers_for_languages(compile_languages(&name, &code))
+}
+
+fn parsers_for_variant(
+    languages: &mut HashMap<String, Vec<tree_sitter::Language>>,
+    grammar: &str,
+) -> impl Iterator<Item = Parser> {
+    let (name, code) = generate_parser(grammar).unwrap();
+    let compiled = languages
+        .entry(code)
+        .or_insert_with_key(|code| compile_languages(&name, code));
+    parsers_for_languages(compiled.iter().cloned())
+}
+
+fn compile_languages(name: &str, code: &str) -> Vec<tree_sitter::Language> {
+    vec![
+        get_test_language_with_header(name, code, tree_sitter_generate::PARSER_HEADER),
         #[cfg(feature = "wasm")]
-        super::helpers::fixtures::get_test_language_wasm(&name, &code),
-    ];
-    parsers_for_languages(languages)
+        super::helpers::fixtures::get_test_language_wasm(name, code),
+    ]
 }
 
 fn parsers_for_languages(
@@ -1723,14 +1740,13 @@ fn test_profiled_generation_preserves_trees_and_rejects_stale_profiles() {
     generate(None).unwrap();
     let parser_path = root.join("src/parser.c");
     let code = fs::read_to_string(&parser_path).unwrap();
+    let baseline_language = get_test_language_with_header(
+        "profiled_statements",
+        &code,
+        tree_sitter_generate::PARSER_HEADER,
+    );
     let mut parser = Parser::new();
-    parser
-        .set_language(&get_test_language_with_header(
-            "profiled_statements",
-            &code,
-            tree_sitter_generate::PARSER_HEADER,
-        ))
-        .unwrap();
+    parser.set_language(&baseline_language).unwrap();
     let source = "let value = 123; if ready { let item = 9; }";
     let expected = parser.parse(source).unwrap();
     assert!(!expected.root_node().has_error());
@@ -1789,13 +1805,7 @@ fn test_profiled_generation_preserves_trees_and_rejects_stale_profiles() {
     ] {
         let actual = parser.parse(input).unwrap();
         let mut baseline = Parser::new();
-        baseline
-            .set_language(&get_test_language_with_header(
-                "profiled_statements",
-                &code,
-                tree_sitter_generate::PARSER_HEADER,
-            ))
-            .unwrap();
+        baseline.set_language(&baseline_language).unwrap();
         let expected = baseline.parse(input).unwrap();
         assert_eq!(expected.root_node().has_error(), has_error, "{input}");
         assert_eq!(actual.root_node().to_sexp(), expected.root_node().to_sexp());
@@ -6484,6 +6494,7 @@ fn test_keyword_boundary_with_negative_precedence() {
 
 #[test]
 fn test_nonkeyword_preserves_wrapped_token_immediacy() {
+    let mut languages = HashMap::new();
     for (expression, allows_space) in [
         ("token(token.immediate('if'))", false),
         ("token(prec(2, token.immediate('if')))", true),
@@ -6508,7 +6519,7 @@ fn test_nonkeyword_preserves_wrapped_token_immediacy() {
                 .unwrap();
             std::fs::write(file.path(), grammar).unwrap();
             let json = load_grammar_file(file.path(), None).unwrap();
-            for mut parser in parsers_for_grammar(&json) {
+            for mut parser in parsers_for_variant(&mut languages, &json) {
                 for (source, valid) in [("pifx", true), ("p ifx", allows_space)] {
                     let tree = parser.parse(source).unwrap();
                     let root = tree.root_node();
@@ -7077,6 +7088,7 @@ fn test_nonkeyword_word_guard_preserves_lower_precedence_content() {
 
 #[test]
 fn test_nonkeyword_preserves_wrapped_lexical_precedence() {
+    let mut languages = HashMap::new();
     for (ordinary, nonkeyword, expected) in [
         (
             "token.immediate(token(prec(2, 'if')))",
@@ -7107,7 +7119,7 @@ fn test_nonkeyword_preserves_wrapped_lexical_precedence() {
                 .unwrap();
             std::fs::write(file.path(), grammar).unwrap();
             let json = load_grammar_file(file.path(), None).unwrap();
-            for mut parser in parsers_for_grammar(&json) {
+            for mut parser in parsers_for_variant(&mut languages, &json) {
                 let tree = parser.parse("pif").unwrap();
                 let root = tree.root_node();
                 assert!(!root.has_error(), "{expression}: {}", root.to_sexp());
