@@ -173,7 +173,9 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
     winner.pending = other.pending;
   } else if ((winner.closing_destination >> 16) && winner.collect_locals) {
     key = name_map_added_key(maps, winner.locals, other.locals);
-    if (!key || name_map_added_key(maps, winner.names, other.names) != key) return false;
+    if (!key) return false;
+    uint32_t role = name_map_get(maps, winner.locals, key);
+    if (!name_map_equal(maps, winner.names, name_map_put(maps, other.names, key, role))) return false;
     winner.locals = other.locals;
     winner.names = other.names;
   } else {

@@ -2155,6 +2155,11 @@ fn test_parameter_choices_across_scope_exits() {
             "abstract",
             "declaration",
         ),
+        (
+            "type T, U; fn(int T, int U) { fn(int T, int U) { T(j); T(j); } T(j); }",
+            "named",
+            "call",
+        ),
     ] {
         let tree = parser.parse(source).unwrap();
         let root = tree.root_node();
