@@ -218,6 +218,7 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
     !name_map_equal(&self->name_roles->maps, name_scope_borrow(self, left)->locals, name_scope_borrow(self, right)->locals);
 }
 
+static StackParameterChoice name_resolve_parameter_choice(TSParser *, const NameScope *, const NameScope *, uint32_t, StackParameterChoice);
 static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static bool name_adds_later_parameter(NameMapPool *, const NameScope *, const NameScope *, uint32_t);
 static bool name_parameters_both_unresolved(const TSNameRoleStore *, NameParameter, NameParameter);
@@ -239,23 +240,31 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   if (self->name_roles->scope_join_path.size) return false;
   uint32_t outer = name_scope_enclosing_names(self, x->parent);
   uint32_t through = name_map_get(maps, self->name_roles->wrapped_lists, x->opening_byte);
-  if (through != 0 && through != NameWrapperFresh &&
-      !name_adds_later_parameter(maps, x, y, through) && !name_adds_later_parameter(maps, y, x, through) &&
-      !name_map_merge(maps, x->locals, outer, NameMapRestrict)) return false;
+  bool ambiguous = through != 0 && through != NameWrapperFresh &&
+      !name_adds_later_parameter(maps, x, y, through) && !name_adds_later_parameter(maps, y, x, through);
+  if (ambiguous && !name_map_merge(maps, x->locals, outer, NameMapRestrict)) return false;
   if (name_parameters_both_unresolved(self->tree_pool.role_store, x->parameter, y->parameter)) return false;
   if (self->name_roles->list_pass == NameListsResolving && name_list_disputed(self, x->opening_byte)) return false;
-  preference->parameters = name_scope_parameter_preference(maps, x->locals, y->locals,
+  StackParameterChoice choice = name_scope_parameter_preference(maps, x->locals, y->locals,
     outer, name_scope_enclosing_names(self, y->parent));
-  if (preference->parameters == StackParametersIncomparable) {
-    preference->parameters = name_parameter_choice(self, x, y);
-  } else if (preference->parameters == StackParametersNone && x->parent == y->parent && outer) {
-    preference->parameters = name_prefer_unshadowed(self, x, y, outer);
-  } else if (preference->parameters == StackParametersLeft && name_prefers_unnamed(self, x, y)) {
-    preference->parameters = StackParametersRight;
-  } else if (preference->parameters == StackParametersRight && name_prefers_unnamed(self, y, x)) {
-    preference->parameters = StackParametersLeft;
-  }
+  if (ambiguous && choice != StackParametersIncomparable) return false;
+  preference->parameters = name_resolve_parameter_choice(self, x, y, outer, choice);
   return preference->parameters != StackParametersNone;
+}
+
+static StackParameterChoice name_resolve_parameter_choice(TSParser *self, const NameScope *x, const NameScope *y,
+                                                          uint32_t outer, StackParameterChoice choice) {
+  switch (choice) {
+    case StackParametersIncomparable:
+      return name_parameter_choice(self, x, y);
+    case StackParametersLeft:
+      return name_prefers_unnamed(self, x, y) ? StackParametersRight : choice;
+    case StackParametersRight:
+      return name_prefers_unnamed(self, y, x) ? StackParametersLeft : choice;
+    case StackParametersNone:
+      return x->parent == y->parent && outer ? name_prefer_unshadowed(self, x, y, outer) : choice;
+  }
+  return StackParametersNone;
 }
 
 static uint32_t name_scope_enclosing_names(const TSParser *self, uint32_t parent) {
