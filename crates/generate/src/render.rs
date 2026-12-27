@@ -3104,8 +3104,9 @@ mod tests {
         assert_eq!(tied.next_index, 4 * 9);
         assert_eq!(tied.map[0], SMALL_STATE_PAIR_FLAG);
         let shared = generator.smallest_rows(&states, 0, 0).unwrap();
-        assert_eq!(shared.next_index, 12 + 5 * 6);
-        assert_eq!(shared.map[0], SMALL_STATE_BITMAP_FLAG | 12);
+        let header_words = 2 + 2 * 5;
+        assert_eq!(shared.next_index, header_words + 5 * 6);
+        assert_eq!(shared.map[0], SMALL_STATE_BITMAP_FLAG | header_words);
         assert_eq!(shared.rows[5].values, [0, 0, 17, 18, 19, 20]);
     }
 
