@@ -142,7 +142,7 @@ typedef struct {
 typedef struct {
   Subtree tree;
   uint32_t value;
-  bool has_capture;
+  bool is_wrapped;
 } NameSubtreeValue;
 
 typedef struct {
