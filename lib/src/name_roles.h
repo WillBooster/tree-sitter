@@ -221,13 +221,17 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
 static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
 
+static bool name_list_disputed(TSParser *self, uint32_t opening) {
+  ScannerStateTable *lists = &self->name_roles->disputed_lists;
+  return lists->entries.size && scanner_state_table_lookup(lists, (const char *)&opening, sizeof(opening), false);
+}
+
 static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x, const NameScope *y, StackRolePreference *preference) {
   NameMapPool *maps = &self->name_roles->maps;
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return true;
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return false;
-  if (self->name_roles->resolving_lists && scanner_state_table_lookup(
-        &self->name_roles->disputed_lists, (const char *)&x->opening_byte, sizeof(x->opening_byte), false)) return false;
+  if (self->name_roles->list_pass == NameListsResolving && name_list_disputed(self, x->opening_byte)) return false;
   preference->parameters = name_scope_parameter_preference(maps, x->locals, y->locals,
     name_scope_enclosing_names(self, x->parent), name_scope_enclosing_names(self, y->parent));
   if (preference->parameters == StackParametersIncomparable) {
@@ -575,7 +579,7 @@ static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scop
   uint32_t names = name_scope_enclosing_names(self, scope->parent);
   uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
   if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE && !name_map_get(maps, scope->invalidated, key)) return role;
-  if (!workspace->resolving_lists) {
+  if (workspace->list_pass != NameListsResolving) {
     scanner_state_table_lookup(&workspace->disputed_lists, (const char *)&scope->opening_byte, sizeof(scope->opening_byte), true);
   }
   return 0;
@@ -667,10 +671,13 @@ static uint32_t name_inner_scope(TSParser *self, TSNode node, TSFieldId field, u
   return result;
 }
 
-static void name_transfer_scope(TSParser *self, TSNode node, NameScope *scope, const uint16_t *op) {
+static void name_transfer_scope(TSParser *self, TSNode node, uint32_t opening, NameScope *scope, const uint16_t *op) {
   uint64_t source = name_scope_attachment(NameRoleCaptureScope, op[1]);
   if (*op == NameRoleCaptureScope) {
     if (scope->pending_scope == (((uint32_t)op[1] << 16) | op[2])) {
+      if (self->name_roles->list_pass == NameListsInitial && name_list_disputed(self, opening)) {
+        self->name_roles->list_pass = NameListsPending;
+      }
       uint32_t id = name_subtree_store(self, node, source, scope->pending);
       scope->captures = name_map_put(&self->name_roles->maps, scope->captures, id, 1);
       scope->pending = 0;
@@ -741,7 +748,8 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
   NameScope original = name_scope_load(self, *id);
   NameBinding binding = {.scope = original};
   TSTree tree = {.language = self->language, .root = ts_subtree_from_mut(parent)};
-  Length start = length_add(wb_ts_stack_position(self->stack, version), ts_subtree_padding(tree.root));
+  Length position = wb_ts_stack_position(self->stack, version);
+  Length start = length_add(position, ts_subtree_padding(tree.root));
   TSNode node = wb_ts_node_new(&tree, &tree.root, start, 0);
   uint16_t initial = binding.scope.scope;
   for (; op && *op; op = name_role_next_op(op)) {
@@ -750,7 +758,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
     }
     if (!has_lookahead || ts_subtree_error_cost(tree.root)) continue;
     if (*op == NameRoleCaptureScope || *op == NameRolePublishScope) {
-      name_transfer_scope(self, node, &binding.scope, op);
+      name_transfer_scope(self, node, position.bytes, &binding.scope, op);
       continue;
     }
     if (*op == NameRoleBind) name_check_parameter_use(self, &original, tree.root, start);
@@ -772,7 +780,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
 
 static void name_check_parameter_use(TSParser *self, const NameScope *scope, Subtree tree, Length start) {
   NameRolesWorkspace *workspace = self->name_roles;
-  if (workspace->resolving_lists || !(scope->closing_destination >> 16) || !scope->locals) return;
+  if (workspace->list_pass == NameListsResolving || !(scope->closing_destination >> 16) || !scope->locals) return;
   while (ts_subtree_child_count(tree)) tree = ts_subtree_children(tree)[0];
   name_check_parameter_reuse(self, scope, name_role_leaf_spelling(self, tree, 0, start, false));
 }

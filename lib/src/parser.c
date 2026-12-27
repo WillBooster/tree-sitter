@@ -195,7 +195,7 @@ typedef struct {
 typedef struct {
   Array(NameCapture) alternatives;
   ScannerStateTable disputed_lists;
-  bool resolving_lists;
+  enum { NameListsInitial, NameListsPending, NameListsResolving } list_pass;
   ScannerStateTable scopes;
   uint32_t cached_scopes[16];
   NameMapPool maps;
@@ -4061,7 +4061,7 @@ void wb_ts_parser_reset(TSParser *self) {
   ts_parser__reset_pass(self);
   if (self->name_roles) {
     scanner_state_table_reset(&self->name_roles->disputed_lists);
-    self->name_roles->resolving_lists = false;
+    self->name_roles->list_pass = NameListsInitial;
   }
 
   self->exceeded_max_operations = false;
@@ -4277,8 +4277,8 @@ parse:
   } while (version_count != 0);
 
 balance:
-  if (self->name_roles && self->name_roles->disputed_lists.entries.size && !self->name_roles->resolving_lists) {
-    self->name_roles->resolving_lists = true;
+  if (self->name_roles && self->name_roles->list_pass == NameListsPending) {
+    self->name_roles->list_pass = NameListsResolving;
     ts_parser__reset_pass(self);
     goto parse;
   }
