@@ -219,6 +219,7 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
 }
 
 static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
+static bool name_adds_later_parameter(NameMapPool *, const NameScope *, const NameScope *, uint32_t);
 static bool name_parameters_both_unresolved(const TSNameRoleStore *, NameParameter, NameParameter);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
 
@@ -237,7 +238,7 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   uint32_t outer = name_scope_enclosing_names(self, x->parent);
   uint32_t through = name_map_get(maps, self->name_roles->wrapped_lists, x->opening_byte);
   if (through != 0 && through != NameWrapperFresh &&
-      x->parameter.end_byte <= through && y->parameter.end_byte <= through &&
+      !name_adds_later_parameter(maps, x, y, through) && !name_adds_later_parameter(maps, y, x, through) &&
       !name_map_merge(maps, x->locals, outer, NameMapRestrict)) return false;
   if (name_parameters_both_unresolved(self->tree_pool.role_store, x->parameter, y->parameter)) return false;
   if (self->name_roles->list_pass == NameListsResolving && name_list_disputed(self, x->opening_byte)) return false;
@@ -253,6 +254,12 @@ static uint32_t name_scope_enclosing_names(const TSParser *self, uint32_t parent
   const NameScope *scope = name_scope_borrow(self, parent);
   while (scope->collect_locals) scope = name_scope_borrow(self, scope->parent);
   return scope->names;
+}
+
+static bool name_adds_later_parameter(NameMapPool *maps, const NameScope *more, const NameScope *less, uint32_t through) {
+  NameParameter parameter = more->parameter;
+  return parameter.key && parameter.end_byte > through &&
+         name_map_added_key(maps, more->locals, less->locals) == parameter.key;
 }
 
 static bool name_parameters_both_unresolved(const TSNameRoleStore *store, NameParameter a, NameParameter b) {
