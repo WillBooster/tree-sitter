@@ -249,7 +249,10 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
     outer, name_scope_enclosing_names(self, y->parent));
   if (ambiguous && choice != StackParametersIncomparable) return false;
   preference->parameters = name_resolve_parameter_choice(self, x, y, outer, choice);
-  return preference->parameters != StackParametersNone;
+  if (preference->parameters == StackParametersNone) return false;
+  uint32_t *lists = &self->name_roles->compacted_lists;
+  *lists = name_map_put(maps, *lists, x->opening_byte, 1);
+  return true;
 }
 
 static StackParameterChoice name_resolve_parameter_choice(TSParser *self, const NameScope *x, const NameScope *y,
@@ -666,10 +669,6 @@ static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scop
 
 #define NAME_DISPUTED_LIST (UINT64_MAX - 1)
 
-static bool name_has_wrapper_alternatives(NameMapPool *maps, uint32_t arguments) {
-  return arguments && name_map_node(maps, arguments).bit;
-}
-
 static void name_check_capture(TSParser *, TSNode, uint32_t, uint32_t);
 
 static void name_transfer_scope(TSParser *self, TSNode node, uint32_t opening, NameScope *scope, const uint16_t *op) {
@@ -712,7 +711,7 @@ static void name_check_capture(TSParser *self, TSNode node, uint32_t opening, ui
     return;
   }
   uint32_t arguments = name_map_get(maps, workspace->wrapper_arguments, opening);
-  if (name_has_wrapper_alternatives(maps, arguments) && name_map_merge(maps, pending, arguments, NameMapRestrict)) {
+  if (name_map_get(maps, workspace->compacted_lists, opening) && name_map_merge(maps, pending, arguments, NameMapRestrict)) {
     workspace->list_pass = NameListsPending;
   }
 }
@@ -794,7 +793,7 @@ static void name_confirm_dispute(TSParser *self, TSNode node) {
   if (entry->parameter_end) {
     NameMapPool *maps = &workspace->maps;
     uint32_t arguments = name_map_get(maps, workspace->wrapper_arguments, opening);
-    if (!name_has_wrapper_alternatives(maps, arguments) ||
+    if (!name_map_get(maps, workspace->compacted_lists, opening) ||
         name_map_get(maps, arguments, entry->wrapper_argument) != entry->parameter_end) return;
   }
   scanner_state_table_lookup(&workspace->disputed_lists, (const char *)&opening, sizeof(opening), true);
