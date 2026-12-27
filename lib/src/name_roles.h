@@ -222,7 +222,7 @@ static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static bool name_parameters_both_unresolved(const TSNameRoleStore *, NameParameter, NameParameter);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
 
-enum { NameWrapperFresh = 1, NameWrapperAmbiguous };
+enum { NameWrapperFresh = 1 };
 
 static bool name_list_disputed(TSParser *self, uint32_t opening) {
   ScannerStateTable *lists = &self->name_roles->disputed_lists;
@@ -235,7 +235,9 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return false;
   uint32_t outer = name_scope_enclosing_names(self, x->parent);
-  if (name_map_get(maps, self->name_roles->wrapped_lists, x->opening_byte) == NameWrapperAmbiguous &&
+  uint32_t through = name_map_get(maps, self->name_roles->wrapped_lists, x->opening_byte);
+  if (through != 0 && through != NameWrapperFresh &&
+      x->parameter.end_byte <= through && y->parameter.end_byte <= through &&
       !name_map_merge(maps, x->locals, outer, NameMapRestrict)) return false;
   if (name_parameters_both_unresolved(self->tree_pool.role_store, x->parameter, y->parameter)) return false;
   if (self->name_roles->list_pass == NameListsResolving && name_list_disputed(self, x->opening_byte)) return false;
@@ -553,10 +555,10 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
-static void name_record_wrapper(TSParser *, const NameScope *, uint32_t, uint32_t);
+static void name_record_wrapper(TSParser *, const NameScope *, uint32_t, uint32_t, uint32_t);
 static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, bool);
 
-static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, bool wrapped) {
+static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapper_end) {
   if (!key) return;
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
@@ -576,21 +578,26 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, b
   uint32_t before = scope->names;
   scope->names = name_map_put(maps, before, key, binding->role);
   if (!scope->collect_locals) return;
-  if (wrapped) name_record_wrapper(self, scope, before, key);
+  if (wrapper_end) name_record_wrapper(self, scope, before, key, wrapper_end);
   uint16_t shadowed = name_check_parameter_reuse(self, scope, key, false);
   binding->repeated_parameter |= shadowed && shadowed != binding->role;
   scope->locals = before == scope->locals ? scope->names : name_map_put(maps, scope->locals, key, binding->role);
 }
 
-static void name_record_wrapper(TSParser *self, const NameScope *scope, uint32_t before, uint32_t key) {
+static void name_record_wrapper(TSParser *self, const NameScope *scope, uint32_t before, uint32_t key, uint32_t end) {
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
-  uint32_t state = name_map_get(maps, workspace->wrapped_lists, scope->opening_byte);
-  if (state == NameWrapperAmbiguous) return;
-  bool ambiguous = name_map_get(maps, before, key) || name_map_get(maps, scope->file_names, key) ||
-    name_map_get(maps, scope->invalidated, key) || (!state && ts_rank_tuple(self->tree_pool.role_store, scope->parameter.rank).score < 0);
-  workspace->wrapped_lists = name_map_put(maps, workspace->wrapped_lists, scope->opening_byte,
-                                           ambiguous ? NameWrapperAmbiguous : NameWrapperFresh);
+  uint32_t through = name_map_get(maps, workspace->wrapped_lists, scope->opening_byte);
+  if (through >= end) return;
+  if (!through && ts_rank_tuple(self->tree_pool.role_store, scope->parameter.rank).score < 0) {
+    through = UINT32_MAX;
+  } else if (through > NameWrapperFresh || name_map_get(maps, before, key) ||
+             name_map_get(maps, scope->file_names, key) || name_map_get(maps, scope->invalidated, key)) {
+    through = end;
+  } else {
+    through = NameWrapperFresh;
+  }
+  workspace->wrapped_lists = name_map_put(maps, workspace->wrapped_lists, scope->opening_byte, through);
 }
 
 static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scope, uint32_t key, bool leading_use) {
@@ -789,7 +796,7 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
     name_role_bind_file(self, key, binding, op[2]);
   } else {
     binding->next = op[2];
-    name_role_bind(self, key, binding, wrapped);
+    name_role_bind(self, key, binding, wrapped ? wb_ts_node_end_byte(node) : 0);
   }
 }
 
