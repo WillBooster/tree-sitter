@@ -2122,6 +2122,35 @@ fn test_parameter_choices_across_scope_exits() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
+    for (source, expected) in [
+        (
+            "type T; fn(int T) { maybe value T; otherwise T(!); end T(j); }",
+            "declaration",
+        ),
+        (
+            "type T; fn(int T) { T(!); maybe value T; otherwise value T; end T(j); }",
+            "call",
+        ),
+    ] {
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let parameter = source.find("int T").unwrap();
+        let statement = source.find("T(j);").unwrap();
+        assert_eq!(
+            root.descendant_for_byte_range(parameter, parameter + 5)
+                .unwrap()
+                .kind(),
+            "abstract"
+        );
+        assert_eq!(
+            root.descendant_for_byte_range(statement, statement + 5)
+                .unwrap()
+                .kind(),
+            expected
+        );
+    }
+
     let repeated = format!(
         "type T; {}{}",
         "fn(int T) { T(j); ".repeat(32),

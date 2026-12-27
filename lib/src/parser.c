@@ -157,7 +157,9 @@ typedef struct {
   uint32_t pending_scope;
   uint32_t closing_destination;
   uint32_t transferred_names;
-  uint32_t packed;     // Spelling to capture. A local binding hides the enclosing choice.
+  uint32_t packed;     // Spelling to capture. Only differing roles need a decision.
+  uint32_t fallback_names;
+  uint32_t joined_fallback_names;
   uint32_t deferred_fallbacks;
   uint32_t decisions;  // Declarator start to selected capture. This survives the closing brace until reduction.
   uint32_t joined_names;
@@ -173,7 +175,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 88, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 96, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -183,7 +185,6 @@ typedef struct {
   StackCapture trees;
   uint32_t previous;
   uint32_t fallbacks;
-  uint32_t role;
 } NameCapture;
 
 typedef struct {
