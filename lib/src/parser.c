@@ -142,8 +142,6 @@ typedef struct {
 typedef struct {
   Subtree tree;
   uint32_t value;
-  uint32_t wrapper_argument;
-  uint32_t parameter_end;
 } NameSubtreeValue;
 
 typedef struct {
@@ -197,9 +195,6 @@ typedef struct {
 typedef struct {
   Array(NameCapture) alternatives;
   uint32_t reused_names;
-  uint32_t compacted_lists;
-  uint32_t wrapper_arguments;
-  uint32_t wrapped_lists;
   ScannerStateTable disputed_lists;
   enum { NameListsInitial, NameListsPending, NameListsResolving } list_pass;
   ScannerStateTable scopes;
@@ -3933,9 +3928,6 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     array_clear(&self->name_roles->pair_results);
     memset(self->name_roles->cached_scopes, 0, sizeof(self->name_roles->cached_scopes));
     self->name_roles->reused_names = 0;
-    self->name_roles->compacted_lists = 0;
-    self->name_roles->wrapper_arguments = 0;
-    self->name_roles->wrapped_lists = 0;
     array_clear(&self->name_roles->maps.nodes);
     array_delete(&self->name_roles->maps.memo);
     self->name_roles->maps.memo_count = 0;
