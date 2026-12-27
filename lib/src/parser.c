@@ -2595,8 +2595,7 @@ static void ts_parser__recover(
 
   // Wrap the lookahead token in an ERROR.
   LOG("skip_token symbol:%s", TREE_NAME(lookahead.subtree));
-  SubtreeArray children = array_new();
-  array_reserve(&children, 1);
+  SubtreeArray children = wb_ts_subtree_array_new(&self->tree_pool, 1);
   array_push(&children, lookahead.subtree);
   MutableSubtree error_repeat = wb_ts_subtree_new_node(
     &self->tree_pool,

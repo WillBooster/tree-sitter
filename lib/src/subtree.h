@@ -147,7 +147,7 @@ typedef struct TreeArenaSlab {
 } TreeArenaSlab;
 
 #define TREE_ARENA_BIN_COUNT 9
-#define MAX_SPARE_CHILD_ARRAYS 2
+#define MAX_SPARE_CHILD_ARRAYS 4
 
 typedef struct {
   TreeArenaSlab *head;
