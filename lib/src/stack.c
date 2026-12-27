@@ -15,7 +15,9 @@
 #define LINK_DEDUPLICATION_THRESHOLD 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
-#define MAX_NODE_POOL_SIZE 256
+#define INLINE_NODE_COUNT 24
+// Inline nodes can return after the free list fills. Leave room for all of them.
+#define NODE_POOL_TRIM_THRESHOLD (256 - INLINE_NODE_COUNT)
 #define MAX_ITERATOR_COUNT 64
 #define MAX_EXTRA_CHAIN_COUNT 64
 
@@ -96,6 +98,7 @@ typedef struct {
   StackLink *spare_links[MAX_SPARE_LINK_ARRAYS];
   unsigned spare_count;
   unsigned size;
+  StackNode nodes[INLINE_NODE_COUNT];
 } StackNodePool;
 
 typedef struct {
@@ -208,6 +211,7 @@ static void stack_node_retain(StackNode *self) {
 
 static void stack_node_recycle_links(StackNodePool *, StackNode *);
 static inline void stack_node_recycle(StackNodePool *pool, StackNode *node);
+static bool stack_node_is_inline(const StackNodePool *pool, const StackNode *node);
 
 static void stack_node_release(
   StackNode *self,
@@ -245,13 +249,17 @@ static void stack_node_recycle_links(StackNodePool *pool, StackNode *node) {
 }
 
 static inline void stack_node_recycle(StackNodePool *pool, StackNode *node) {
-  if (pool->size < MAX_NODE_POOL_SIZE) {
+  if (pool->size < NODE_POOL_TRIM_THRESHOLD || stack_node_is_inline(pool, node)) {
     node->next_free = pool->head;
     pool->head = node;
     pool->size++;
   } else {
     ts_free(node);
   }
+}
+
+static bool stack_node_is_inline(const StackNodePool *pool, const StackNode *node) {
+  return (uintptr_t)node - (uintptr_t)pool->nodes < sizeof(pool->nodes);
 }
 
 forceinline uint32_t stack__subtree_node_count(Subtree subtree) {
@@ -279,13 +287,6 @@ forceinline void stack_node_add_subtree(StackNode *, Subtree, TSNameRoleStore *)
 static StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
                                  StackNodePool *pool, TSNameRoleStore *store) {
   StackNode *node = stack_node_alloc(pool);
-  if (!previous_node) {
-    memset(node, 0, offsetof(StackNode, inline_link));
-    node->ref_count = 1;
-    node->state = state;
-    return node;
-  }
-
   node->position = previous_node->position;
   node->ref_count = 1;
   node->error_cost = previous_node->error_cost;
@@ -1063,7 +1064,12 @@ Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJo
   self->prefers_capture = prefers_capture;
   self->shared_depth = shared_depth;
   self->pack_capture = pack_capture;
-  self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, 0, &self->node_pool, NULL);
+  self->base_node = &self->node_pool.nodes[0];
+  self->base_node->ref_count = 1;
+  self->base_node->state = 1;
+  for (unsigned i = 1; i < INLINE_NODE_COUNT; i++) {
+    stack_node_recycle(&self->node_pool, &self->node_pool.nodes[i]);
+  }
   wb_ts_stack_clear(self);
 
   return self;
@@ -1090,7 +1096,7 @@ void wb_ts_stack_delete(Stack *self) {
   while (self->node_pool.head) {
     StackNode *node = self->node_pool.head;
     self->node_pool.head = node->next_free;
-    ts_free(node);
+    if (!stack_node_is_inline(&self->node_pool, node)) ts_free(node);
   }
   ts_free(self);
 }

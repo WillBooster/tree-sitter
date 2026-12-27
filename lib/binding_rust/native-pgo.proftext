@@ -1428,10 +1428,10 @@ lib.c:scanner_state_aa_skew
 # Num Counters:
 4
 # Counter Values:
-158158
-72461
-78992
-72461
+158145
+72413
+78949
+72413
 
 lib.c:scanner_state_aa_split
 # Func Hash:
@@ -1439,11 +1439,11 @@ lib.c:scanner_state_aa_split
 # Num Counters:
 5
 # Counter Values:
-158158
-158158
-27457
-31476
-27457
+158145
+158145
+27460
+31487
+27460
 
 lib.c:scanner_state_bucket_insert
 # Func Hash:
@@ -1452,11 +1452,11 @@ lib.c:scanner_state_bucket_insert
 6
 # Counter Values:
 409464
-276221
-158158
-82610
-158158
-82610
+276253
+158145
+82650
+158145
+82650
 
 lib.c:scanner_state_compare_key
 # Func Hash:
@@ -1464,9 +1464,9 @@ lib.c:scanner_state_compare_key
 # Num Counters:
 5
 # Counter Values:
-1189111
-505357
-181445
+1188790
+505036
+181278
 6
 2
 
@@ -1522,9 +1522,9 @@ lib.c:scanner_state_table_lookup
 91356
 942
 938253
-1030953
+1030645
 683748
-105899
+105785
 73325
 4076
 0
@@ -2360,9 +2360,9 @@ lib.c:stack_node__pair_slot
 6
 # Counter Values:
 1482
-1500
+1503
 1482
-56
+59
 38
 38
 
@@ -2483,8 +2483,8 @@ lib.c:stack_node_alloc
 # Num Counters:
 2
 # Counter Values:
-9729467
-7330
+9729436
+6996
 
 lib.c:stack_node_append_link
 # Func Hash:
@@ -2535,6 +2535,14 @@ lib.c:stack_node_finish_merge
 29676
 11604
 
+lib.c:stack_node_is_inline
+# Func Hash:
+1563
+# Num Counters:
+1
+# Counter Values:
+32669
+
 lib.c:stack_node_link_count
 # Func Hash:
 99167
@@ -2564,22 +2572,23 @@ lib.c:stack_node_links_const
 
 lib.c:stack_node_new
 # Func Hash:
-2930361984689240
+2696280
 # Num Counters:
-3
+2
 # Counter Values:
-9729467
-31
+9729436
 9643492
 
 lib.c:stack_node_recycle
 # Func Hash:
-174925009
+10996229329
 # Num Counters:
-2
+4
 # Counter Values:
-9729467
-9726797
+9730180
+9727027
+28082
+3153
 
 lib.c:stack_node_recycle_links
 # Func Hash:
@@ -5310,9 +5319,9 @@ lib.c:ts_malloc_default
 # Num Counters:
 4
 # Counter Values:
-225166
+224832
 0
-225166
+224832
 0
 
 lib.c:ts_mutable_subtree_from_ptr
@@ -6693,11 +6702,11 @@ lib.c:ts_parser__dry_run_state
 134008
 28
 0
-59835
+59764
 59570
 59570
 59570
-59679
+59656
 59570
 
 lib.c:ts_parser__empty_token_at_end
@@ -11001,15 +11010,16 @@ wb_ts_stack_current_summary
 
 wb_ts_stack_delete
 # Func Hash:
-18617524012105978
+6898173804217136790
 # Num Counters:
-5
+6
 # Counter Values:
 31
 0
 31
 45
-4660
+4587
+3843
 
 wb_ts_stack_dynamic_precedence
 # Func Hash:
@@ -11277,11 +11287,12 @@ wb_ts_stack_name_roles
 
 wb_ts_stack_new
 # Func Hash:
-24
+1160280
 # Num Counters:
-1
+2
 # Counter Values:
 31
+713
 
 wb_ts_stack_node_count_since_error
 # Func Hash:
