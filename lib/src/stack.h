@@ -34,6 +34,7 @@ typedef Array(StackSummaryEntry) StackSummary;
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
 typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, bool *);
 typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
+enum { StackSharedEnteredNames = 2 };
 typedef uint32_t (*StackRoleSharedDepth)(void *, uint32_t, uint32_t);
 Stack *wb_ts_stack_new(SubtreePool *, void *, StackNameRoleJoin, StackNameRoleCapturePreference, StackRoleSharedDepth);
 

@@ -2059,6 +2059,23 @@ fn test_nested_parameter_bindings() {
         .descendant_for_byte_range(last, last + "U(j);".len())
         .unwrap();
     assert_eq!(statement.kind(), "declaration");
+    let mixed = "type T, U, V, X, Y;
+        fn(int T) { fn(int Y) { fn(int V) { fn(int X) { fn(int U) { fn(int T) {
+            fn(int U) { {{ fn(int T) { U(j); T(!); } }} U(j); }
+            T(!); T(j); U(!); U(j);
+        } } } } } }";
+    let tree = parser.parse(mixed).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error());
+    let uses = mixed
+        .match_indices("U(j);")
+        .map(|(start, text)| {
+            root.descendant_for_byte_range(start, start + text.len())
+                .unwrap()
+                .kind()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(uses, ["call", "call", "declaration"]);
     let names = ["T", "U", "V"];
     let cases = (0..names.len().pow(4)).map(|mut index| {
         let [a, b, c, d] = [(); 4].map(|()| {
