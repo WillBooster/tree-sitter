@@ -602,14 +602,10 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
-enum { NameLeadingUse = 1 };
-
-static void name_record_dispute(NameRolesWorkspace *, uint32_t, uint32_t, uint32_t);
-static void name_resolve_reference(NameRolesWorkspace *, uint32_t, uint32_t, uint32_t);
 static void name_record_wrapper(TSParser *, const NameScope *, uint32_t, uint32_t, uint32_t);
 static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, bool);
 
-static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapped, uint32_t end) {
+static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, uint32_t wrapper_end) {
   if (!key) return;
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
@@ -629,13 +625,7 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding, u
   uint32_t before = scope->names;
   scope->names = name_map_put(maps, before, key, binding->role);
   if (!scope->collect_locals) return;
-  if (wrapped) {
-    name_record_wrapper(self, scope, before, key, end);
-    if (!name_map_get(maps, scope->locals, wrapped)) {
-      name_record_dispute(workspace, scope->opening_byte, wrapped, end);
-    }
-  }
-  if (workspace->disputed_names) name_resolve_reference(workspace, scope->opening_byte, key, end);
+  if (wrapper_end) name_record_wrapper(self, scope, before, key, wrapper_end);
   uint16_t shadowed = name_check_parameter_reuse(self, scope, key, false);
   binding->repeated_parameter |= shadowed && shadowed != binding->role;
   scope->locals = before == scope->locals ? scope->names : name_map_put(maps, scope->locals, key, binding->role);
@@ -664,43 +654,29 @@ static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scop
   uint32_t names = name_scope_enclosing_names(self, scope->parent);
   uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
   if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE && !name_map_get(maps, scope->invalidated, key)) return role;
-  if (leading_use) name_record_dispute(workspace, scope->opening_byte, key, NameLeadingUse);
+  if (leading_use && workspace->list_pass != NameListsResolving) {
+    uint32_t keys = name_map_get(maps, workspace->reused_names, scope->opening_byte);
+    keys = name_map_put(maps, keys, key, 1);
+    workspace->reused_names = name_map_put(maps, workspace->reused_names, scope->opening_byte, keys);
+  }
   return 0;
-}
-
-static void name_record_dispute(NameRolesWorkspace *workspace, uint32_t opening, uint32_t key, uint32_t end) {
-  if (workspace->list_pass == NameListsResolving) return;
-  NameMapPool *maps = &workspace->maps;
-  uint32_t keys = name_map_get(maps, workspace->disputed_names, opening);
-  if (name_map_get(maps, keys, key) == NameLeadingUse) return;
-  keys = name_map_put(maps, keys, key, end);
-  workspace->disputed_names = name_map_put(maps, workspace->disputed_names, opening, keys);
-}
-
-static void name_resolve_reference(NameRolesWorkspace *workspace, uint32_t opening, uint32_t key, uint32_t end) {
-  NameMapPool *maps = &workspace->maps;
-  uint32_t keys = name_map_get(maps, workspace->disputed_names, opening);
-  uint32_t reference = name_map_get(maps, keys, key);
-  if (!reference || reference == NameLeadingUse || reference == end) return;
-  keys = name_map_remove(maps, keys, key);
-  workspace->disputed_names = keys ? name_map_put(maps, workspace->disputed_names, opening, keys)
-                                   : name_map_remove(maps, workspace->disputed_names, opening);
 }
 
 #include "./name_spine.h"
 
 #define NAME_DISPUTED_LIST (UINT64_MAX - 1)
 
+static bool name_has_wrapper_alternatives(NameMapPool *maps, uint32_t arguments) {
+  return arguments && name_map_node(maps, arguments).bit;
+}
+
+static void name_check_capture(TSParser *, TSNode, uint32_t, uint32_t);
+
 static void name_transfer_scope(TSParser *self, TSNode node, uint32_t opening, NameScope *scope, const uint16_t *op) {
   uint64_t source = name_scope_attachment(NameRoleCaptureScope, op[1]);
   if (*op == NameRoleCaptureScope) {
     if (scope->pending_scope == (((uint32_t)op[1] << 16) | op[2])) {
-      NameRolesWorkspace *workspace = self->name_roles;
-      uint32_t keys = name_map_get(&workspace->maps, workspace->disputed_names, opening);
-      if (keys && name_map_merge(&workspace->maps, scope->pending, keys, NameMapRestrict)) {
-        name_subtree_store(self, wb_ts_node_new(NULL, node.id, length_zero(), 0), NAME_DISPUTED_LIST, opening);
-        workspace->list_pass = NameListsPending;
-      }
+      name_check_capture(self, node, opening, scope->pending);
       uint32_t id = name_subtree_store(self, node, source, scope->pending);
       scope->captures = name_map_put(&self->name_roles->maps, scope->captures, id, 1);
       scope->pending = 0;
@@ -726,6 +702,21 @@ static void name_transfer_scope(TSParser *self, TSNode node, uint32_t opening, N
   name_subtree_store(self, node, owner, source_id);
 }
 
+static void name_check_capture(TSParser *self, TSNode node, uint32_t opening, uint32_t pending) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  NameMapPool *maps = &workspace->maps;
+  uint32_t keys = name_map_get(maps, workspace->reused_names, opening);
+  if (keys && name_map_merge(maps, pending, keys, NameMapRestrict)) {
+    name_subtree_store(self, wb_ts_node_new(NULL, node.id, length_zero(), 0), NAME_DISPUTED_LIST, opening);
+    workspace->list_pass = NameListsPending;
+    return;
+  }
+  uint32_t arguments = name_map_get(maps, workspace->wrapper_arguments, opening);
+  if (name_has_wrapper_alternatives(maps, arguments) && name_map_merge(maps, pending, arguments, NameMapRestrict)) {
+    workspace->list_pass = NameListsPending;
+  }
+}
+
 // code-gauge-allow functionCognitiveComplexity -- each consumed child can carry several capture instructions
 static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope *scope) {
   if (!scope->captures) return;
@@ -748,6 +739,8 @@ static void name_retire_consumed_captures(TSParser *self, TSNode node, NameScope
   }
 }
 
+static void name_check_wrapper(TSParser *, TSNode, const NameScope *, uint32_t, uint32_t, bool);
+
 static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t *op, NameBinding *binding) {
   binding->role = op[1] & NameRoleValueMask;
   binding->only_when_bound = (op[1] & NameRoleRequireBinding) != 0;
@@ -762,8 +755,49 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
     name_role_bind_file(self, key, binding, op[2]);
   } else {
     binding->next = op[2];
-    name_role_bind(self, key, binding, wrapped, wb_ts_node_end_byte(node));
+    if (key && binding->scope.closing_destination >> 16) {
+      name_check_wrapper(self, node, &binding->scope, key, wrapped, nested);
+    }
+    name_role_bind(self, key, binding, wrapped ? wb_ts_node_end_byte(node) : 0);
   }
+}
+
+static void name_check_wrapper(TSParser *self, TSNode node, const NameScope *scope, uint32_t key, uint32_t wrapped, bool nested) {
+  NameRolesWorkspace *workspace = self->name_roles;
+  if (workspace->list_pass == NameListsResolving) return;
+  uint32_t opening = scope->opening_byte;
+  uint32_t end = wb_ts_node_end_byte(node);
+  NameMapPool *maps = &workspace->maps;
+  uint32_t old = name_map_get(maps, workspace->wrapper_arguments, opening);
+  uint32_t arguments = old;
+  uint32_t reference = name_map_get(maps, arguments, key);
+  if (reference && reference != end) arguments = name_map_remove(maps, arguments, key);
+  if (wrapped && !name_map_get(maps, scope->locals, wrapped)) arguments = name_map_put(maps, arguments, wrapped, end);
+  if (old != arguments) {
+    workspace->wrapper_arguments = arguments ? name_map_put(maps, workspace->wrapper_arguments, opening, arguments)
+                                            : name_map_remove(maps, workspace->wrapper_arguments, opening);
+  }
+  if (!wrapped && nested) {
+    uint32_t id = name_subtree_store(self, wb_ts_node_new(NULL, node.id, length_zero(), 0), NAME_DISPUTED_LIST, opening);
+    NameSubtreeValue *entry = array_get(&workspace->subtree_values, id - 1);
+    entry->wrapper_argument = key;
+    entry->parameter_end = end;
+  }
+}
+
+static void name_confirm_dispute(TSParser *self, TSNode node) {
+  uint32_t id = name_subtree_index(self, node, NAME_DISPUTED_LIST, false);
+  if (!id) return;
+  NameRolesWorkspace *workspace = self->name_roles;
+  const NameSubtreeValue *entry = array_get(&workspace->subtree_values, id - 1);
+  uint32_t opening = entry->value;
+  if (entry->parameter_end) {
+    NameMapPool *maps = &workspace->maps;
+    uint32_t arguments = name_map_get(maps, workspace->wrapper_arguments, opening);
+    if (!name_has_wrapper_alternatives(maps, arguments) ||
+        name_map_get(maps, arguments, entry->wrapper_argument) != entry->parameter_end) return;
+  }
+  scanner_state_table_lookup(&workspace->disputed_lists, (const char *)&opening, sizeof(opening), true);
 }
 
 static void name_role_add_mismatch(TSParser *, MutableSubtree);

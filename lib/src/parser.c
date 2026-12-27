@@ -143,6 +143,7 @@ typedef struct {
   Subtree tree;
   uint32_t value;
   uint32_t wrapper_argument;
+  uint32_t parameter_end;
 } NameSubtreeValue;
 
 typedef struct {
@@ -195,7 +196,8 @@ typedef struct {
 
 typedef struct {
   Array(NameCapture) alternatives;
-  uint32_t disputed_names;
+  uint32_t reused_names;
+  uint32_t wrapper_arguments;
   uint32_t wrapped_lists;
   ScannerStateTable disputed_lists;
   enum { NameListsInitial, NameListsPending, NameListsResolving } list_pass;
@@ -3813,13 +3815,7 @@ static bool ts_parser__find_disputed_lists(TSParser *self) {
     if (!ts_parser__check_progress(self, NULL, NULL, 1)) return false;
     TSNode node = array_pop(&workspace->spine_nodes);
     Subtree tree = *(const Subtree *)node.id;
-    if (name_role_ops(self->language, ts_subtree_symbol(tree))) {
-      uint32_t id = name_subtree_index(self, node, NAME_DISPUTED_LIST, false);
-      if (id) {
-        uint32_t opening = array_get(&workspace->subtree_values, id - 1)->value;
-        scanner_state_table_lookup(&workspace->disputed_lists, (const char *)&opening, sizeof(opening), true);
-      }
-    }
+    if (name_role_ops(self->language, ts_subtree_symbol(tree))) name_confirm_dispute(self, node);
     const Subtree *children = ts_subtree_children(tree);
     for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
       if (ts_subtree_child_count(children[i])) {
@@ -3935,7 +3931,8 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     scanner_state_table_reset(&self->name_roles->scope_pairs);
     array_clear(&self->name_roles->pair_results);
     memset(self->name_roles->cached_scopes, 0, sizeof(self->name_roles->cached_scopes));
-    self->name_roles->disputed_names = 0;
+    self->name_roles->reused_names = 0;
+    self->name_roles->wrapper_arguments = 0;
     self->name_roles->wrapped_lists = 0;
     array_clear(&self->name_roles->maps.nodes);
     array_delete(&self->name_roles->maps.memo);
