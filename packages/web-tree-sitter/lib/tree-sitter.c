@@ -69,7 +69,8 @@ static inline TSNode unmarshal_node(const TSTree *tree) {
   return unmarshal_node_at(tree, 0);
 }
 
-static inline void marshal_cursor_node(const TSTreeCursor *cursor) {
+// Profile-guided LTO otherwise duplicates the node and field lookups across cursor operations.
+static TS_NOINLINE void marshal_cursor_node(const TSTreeCursor *cursor) {
   TSNode node = wb_ts_tree_cursor_current_node(cursor);
   TRANSFER_BUFFER[0] = (const void *)(uintptr_t)wb_ts_node_symbol(node);
   TRANSFER_BUFFER[1] = (const void *)(uintptr_t)wb_ts_tree_cursor_current_field_id(cursor);
