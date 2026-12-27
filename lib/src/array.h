@@ -246,18 +246,21 @@ static inline void _array__swap(uint32_t *self_size, uint32_t *self_capacity,
   *other_capacity = tmp_capacity;
 }
 
-/// This is not what you're looking for, see `array_push` or `array_grow_by`.
+static TS_NOINLINE void *_array__expand(void *contents, uint32_t *capacity, uint32_t new_size, size_t element_size);
+
 static inline void *_array__grow(void *contents, uint32_t size, uint32_t *capacity,
-                               uint32_t count, size_t element_size) {
-  void *new_contents = contents;
+                                 uint32_t count, size_t element_size) {
   uint32_t new_size = size + count;
-  if (new_size > *capacity) {
-    uint32_t new_capacity = *capacity * 2;
-    if (new_capacity < 8) new_capacity = 8;
-    if (new_capacity < new_size) new_capacity = new_size;
-    new_contents = _array__reserve(contents, capacity, element_size, new_capacity);
-  }
-  return new_contents;
+  if (new_size <= *capacity) return contents;
+  return _array__expand(contents, capacity, new_size, element_size);
+}
+
+// Sharing only the allocation path saves several KiB in Wasm while keeping pushes within capacity inline.
+static TS_NOINLINE void *_array__expand(void *contents, uint32_t *capacity, uint32_t new_size, size_t element_size) {
+  uint32_t new_capacity = *capacity * 2;
+  if (new_capacity < 8) new_capacity = 8;
+  if (new_capacity < new_size) new_capacity = new_size;
+  return _array__reserve(contents, capacity, element_size, new_capacity);
 }
 
 /// This is not what you're looking for, see `array_splice`.
