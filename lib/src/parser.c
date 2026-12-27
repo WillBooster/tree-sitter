@@ -686,7 +686,7 @@ static bool ts_parser__can_reuse_cached_token(
   TableEntry *table_entry
 ) {
   TSSymbol leaf_symbol = ts_subtree_symbol(cached.subtree);
-  bool is_immediate = wb_ts_language_symbol_metadata(self->language, leaf_symbol).immediate;
+  bool is_immediate = wb_ts_language_symbol_metadata(self->language, leaf_symbol) & TS_SYMBOL_METADATA_IMMEDIATE;
   bool after_extra = wb_ts_stack_after_extra(self->stack, version);
   if (after_extra != leaf_after_extra) return false;
   if (after_extra && is_immediate) {
@@ -1272,6 +1272,8 @@ static Subtree ts_parser__finish_skipped_error(TSParser *self, const LexLoopStat
   return wb_ts_subtree_new_error(&self->tree_pool, st->first_error_character, padding, size, self->language);
 }
 
+// code-gauge-allow functionParameterCount -- Keyword resolution updates the token and two match flags in the caller's lexer state.
+// code-gauge-allow functionCognitiveComplexity -- Both lookup paths share the same precedence and recovery checks on each word.
 TS_SPEED_INLINE bool ts_parser__resolve_keyword(
   TSParser *self,
   StackVersion version,
@@ -1295,7 +1297,7 @@ TS_SPEED_INLINE bool ts_parser__resolve_keyword(
     }
   }
   if (candidate && (from_extra_probe || wb_ts_stack_after_extra(self->stack, version)) &&
-      wb_ts_language_symbol_metadata(self->language, candidate).immediate) {
+      (wb_ts_language_symbol_metadata(self->language, candidate) & TS_SYMBOL_METADATA_IMMEDIATE)) {
     candidate = 0;
   }
   *is_keyword_exact = candidate != 0;
@@ -2970,7 +2972,7 @@ static TSSymbol ts_parser__empty_token_at_end(TSParser *self, StackVersion versi
 // An anonymous token that is reduced alone, such as the `;` of an empty statement, closes nothing. A named one can be
 // the value that an unfinished construct needs.
 static bool ts_parser__only_starts_construct(TSParser *self, TSSymbol symbol, const TableEntry *entry) {
-  if (wb_ts_language_symbol_metadata(self->language, symbol).named) return false;
+  if (wb_ts_language_symbol_metadata(self->language, symbol) & TS_SYMBOL_METADATA_NAMED) return false;
   for (unsigned i = 0; i < entry->action_count; i++) {
     uint32_t packed = entry->actions[i];
     if ((packed & TS_PARSE_ACTION_TYPE_MASK) != TSParseActionTypeReduce) continue;
@@ -3108,7 +3110,9 @@ static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadItera
 
 static MissingToken ts_parser__sole_missing_token(LookaheadIterator *iter) {
   TSStateId next = ts_lookahead_iterator__next_shift(iter);
-  if (!next || wb_ts_language_symbol_metadata(iter->language, iter->symbol).named) return (MissingToken){0};
+  if (!next || (wb_ts_language_symbol_metadata(iter->language, iter->symbol) & TS_SYMBOL_METADATA_NAMED)) {
+    return (MissingToken){0};
+  }
   MissingToken result = {iter->symbol, next};
   if (ts_lookahead_iterator__next_shift(iter)) return (MissingToken){0};
   return result;

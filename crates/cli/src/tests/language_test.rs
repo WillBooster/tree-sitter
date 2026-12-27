@@ -47,16 +47,13 @@ fn test_wasm_identifier_with_many_following_keywords() {
 fn assert_following_keywords(parser: &mut Parser, language: &tree_sitter::Language) {
     parser.set_language(language).unwrap();
     for keyword in 0..80 {
-        let source = format!("name k{keyword};");
+        let source = format!("name k{keyword}; [# left\nk{keyword}] {{# right\nk{keyword}}}");
         let tree = parser.parse(&source).unwrap();
         assert!(!tree.root_node().has_error(), "{source}");
-        let identifier = tree
-            .root_node()
-            .named_child(0)
-            .unwrap()
-            .named_child(0)
-            .unwrap();
-        assert_eq!(identifier.kind(), "identifier");
+        assert_eq!(
+            tree.root_node().to_sexp(),
+            "(source_file (statement (identifier)) (statement (comment)) (statement (comment)))"
+        );
     }
 }
 

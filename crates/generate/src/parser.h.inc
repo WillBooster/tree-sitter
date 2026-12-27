@@ -37,14 +37,7 @@ typedef struct {
   uint16_t length;
 } TSMapSlice;
 
-typedef struct {
-  bool visible;
-  bool named;
-  bool supertype;
-  bool immediate;
-  // A hidden rule for an end that several productions of a rule share. It is always a last child.
-  bool shared_tail;
-} TSSymbolMetadata;
+typedef uint8_t TSSymbolMetadata;
 
 #define TS_SYMBOL_METADATA_VISIBLE 0x01u
 #define TS_SYMBOL_METADATA_NAMED 0x02u

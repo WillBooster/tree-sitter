@@ -154,7 +154,8 @@ struct RowMode {
     base: Option<usize>,
 }
 
-type SmallStateGroups = Vec<((u32, SymbolType), Vec<Symbol>)>;
+type SmallStateGroup = ((u32, SymbolType), Vec<Symbol>);
+type SmallStateGroups = Vec<SmallStateGroup>;
 
 /// Word indices of reduce records, keyed by symbol, child count, dynamic precedence, and production id.
 type ReduceRecords = IndexMap<(Symbol, u16, i32, u16), u32, FxBuildHasher>;
@@ -188,9 +189,58 @@ struct SmallTables {
     rows: Vec<SmallParseRow>,
     row_offsets: FxHashMap<Vec<(usize, u32)>, usize>,
     symbol_sets: FxHashMap<Vec<u16>, usize>,
+    set_rows: FxHashMap<Vec<usize>, usize>,
     bitmap_headers: FxHashMap<Vec<u16>, usize>,
     descriptors: FxHashMap<Vec<u16>, usize>,
     bases: RowBases,
+}
+
+enum SharedRow {
+    Full {
+        sets: Vec<Vec<u16>>,
+        new_words: usize,
+    },
+    Reference {
+        offset: usize,
+        count: usize,
+    },
+}
+
+impl SharedRow {
+    fn words(&self) -> usize {
+        match self {
+            Self::Full { sets, new_words } => 1 + sets.len() * 3 + new_words,
+            Self::Reference { count, .. } => 3 + count,
+        }
+    }
+
+    fn encode(self, groups: &[SmallStateGroup], tables: &mut SmallTables) -> RenderResult<usize> {
+        let mut values = Vec::new();
+        match self {
+            Self::Reference { offset, .. } => {
+                values.extend([0, offset as u16, (offset >> 16) as u16]);
+                values.extend(groups.iter().map(|((value, _), _)| *value as u16));
+            }
+            Self::Full { sets, .. } => {
+                let mut offsets = Vec::with_capacity(sets.len());
+                values.push(sets.len() as u16);
+                for (set, ((value, _), _)) in sets.into_iter().zip(groups) {
+                    let offset = Generator::add_shared_values(
+                        set,
+                        &mut tables.symbol_sets,
+                        &mut tables.rows,
+                        &mut tables.next_index,
+                    )?;
+                    offsets.push(offset);
+                    values.extend([*value as u16, offset as u16, (offset >> 16) as u16]);
+                }
+                if offsets.len() > 1 {
+                    tables.set_rows.insert(offsets, tables.next_index);
+                }
+            }
+        }
+        Generator::push_row(values, SMALL_STATE_SET_FLAG, tables)
+    }
 }
 
 use base_selection::RowRole;
@@ -1671,6 +1721,7 @@ impl Generator {
         let dictionaries = SmallTables {
             symbol_sets: tables.symbol_sets,
             bitmap_headers: tables.bitmap_headers,
+            set_rows: tables.set_rows,
             ..SmallTables::default()
         };
         Ok((rows, dictionaries))
@@ -1762,7 +1813,7 @@ impl Generator {
     // code-gauge-allow functionCognitiveComplexity -- each branch is one of the encodings that the row can have
     fn add_small_terminal_row(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         RowMode {
             described,
             minimize,
@@ -1805,7 +1856,7 @@ impl Generator {
     /// Adds a state's goto row and returns its map entry.
     fn add_small_goto_row(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         mode: RowMode,
         tables: &mut SmallTables,
     ) -> RenderResult<usize> {
@@ -1840,7 +1891,7 @@ impl Generator {
     // code-gauge-allow functionNcss -- each branch is one of the encodings that the row can have
     fn add_described_goto_or_plain(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         entries: Vec<(usize, u32)>,
         exceptions: Vec<(usize, u32)>,
         set: Vec<u16>,
@@ -1949,7 +2000,7 @@ impl Generator {
 
     fn add_plain_row(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         minimize: bool,
         tables: &mut SmallTables,
@@ -1964,7 +2015,7 @@ impl Generator {
 
     fn plain_row_words(
         &self,
-        groups: &SmallStateGroups,
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         minimize: bool,
         tables: &SmallTables,
@@ -1975,14 +2026,13 @@ impl Generator {
             bitmap_words,
             minimize,
         );
-        self.shared_parse_row_words(groups, minimize || flag == 0, &tables.symbol_sets)
-            .filter(|&shared_words| shared_words < words)
-            .unwrap_or(words)
+        self.shared_parse_row(groups, minimize || flag == 0, tables)
+            .map_or(words, |row| words.min(row.words()))
     }
 
     fn add_small_parse_rows(
         &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         minimize: bool,
         tables: &mut SmallTables,
@@ -2003,10 +2053,10 @@ impl Generator {
             bitmap_words,
             minimize,
         );
-        if let Some(offset) =
-            self.encode_shared_parse_row(groups, words, minimize || flag == 0, tables)?
+        if let Some(row) = self.shared_parse_row(groups, minimize || flag == 0, tables)
+            && row.words() < words
         {
-            return Ok(offset);
+            return row.encode(groups, tables);
         }
         if flag == SMALL_STATE_BITMAP_FLAG {
             let hdr_offset = Self::add_shared_values(
@@ -2077,73 +2127,42 @@ impl Generator {
         header
     }
 
-    fn encode_shared_parse_row(
+    fn shared_parse_row(
         &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
-        unshared_words: usize,
+        groups: &[SmallStateGroup],
         allow_many_groups: bool,
-        tables: &mut SmallTables,
-    ) -> RenderResult<Option<usize>> {
+        tables: &SmallTables,
+    ) -> Option<SharedRow> {
         if groups.len() > 4 && !allow_many_groups {
-            return Ok(None);
+            return None;
         }
         let sets = groups
             .iter()
             .map(|(_, symbols)| self.symbol_set(symbols))
             .collect::<Vec<_>>();
-        let words = 1
-            + groups.len() * 3
-            + sets
-                .iter()
-                .filter(|set| !tables.symbol_sets.contains_key(*set))
-                .map(Vec::len)
-                .sum::<usize>();
-        if words >= unshared_words {
-            return Ok(None);
-        }
         let mut offsets = Vec::with_capacity(sets.len());
-        for set in sets {
-            let offset = Self::add_shared_values(
-                set,
-                &mut tables.symbol_sets,
-                &mut tables.rows,
-                &mut tables.next_index,
-            )?;
-            offsets.push(offset);
+        let mut new_words = 0;
+        for set in &sets {
+            if let Some(&offset) = tables.symbol_sets.get(set) {
+                offsets.push(offset);
+            } else {
+                new_words += set.len();
+            }
         }
-        let mut values = Vec::with_capacity(1 + groups.len() * 3);
-        values.push(groups.len() as u16);
-        for (((value, _), _), set_offset) in groups.iter().zip(offsets) {
-            values.extend([
-                *value as u16,
-                (set_offset & 0xffff) as u16,
-                (set_offset >> 16) as u16,
-            ]);
+        if new_words == 0
+            && let Some(&offset) = tables.set_rows.get(&offsets)
+        {
+            return Some(SharedRow::Reference {
+                offset,
+                count: groups.len(),
+            });
         }
-        Self::push_row(values, SMALL_STATE_SET_FLAG, tables).map(Some)
-    }
-
-    fn shared_parse_row_words(
-        &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
-        allow_many_groups: bool,
-        symbol_sets: &FxHashMap<Vec<u16>, usize>,
-    ) -> Option<usize> {
-        if groups.len() > 4 && !allow_many_groups {
-            return None;
-        }
-        let set_words = groups
-            .iter()
-            .map(|(_, symbols)| self.symbol_set(symbols))
-            .filter(|set| !symbol_sets.contains_key(set))
-            .map(|set| set.len())
-            .sum::<usize>();
-        Some(1 + groups.len() * 3 + set_words)
+        Some(SharedRow::Full { sets, new_words })
     }
 
     fn encode_grouped_or_pair_row(
         &self,
-        groups: &[((u32, SymbolType), Vec<Symbol>)],
+        groups: &[SmallStateGroup],
         entries: &[(usize, u32)],
         flag: usize,
     ) -> Vec<u16> {
@@ -2291,7 +2310,7 @@ impl Generator {
             .map_or(0, |(&(first, _), &(last, _))| last / 64 - first / 64 + 1)
     }
 
-    fn row_entries(&self, groups: &SmallStateGroups) -> Vec<(usize, u32)> {
+    fn row_entries(&self, groups: &[SmallStateGroup]) -> Vec<(usize, u32)> {
         let mut entries = groups
             .iter()
             .flat_map(|((value, _), symbols)| {
@@ -3006,4 +3025,44 @@ pub fn render_c_code(
         ..Default::default()
     }
     .generate()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Generator, SmallTables, Symbol, SymbolType};
+
+    #[test]
+    fn shared_rows_reference_the_full_row_even_past_64k_words() {
+        let mut generator = Generator::default();
+        for i in 0..33 {
+            generator.symbol_order.insert(Symbol::terminal(i), i);
+        }
+        let mut tables = SmallTables {
+            next_index: 1 << 16,
+            ..SmallTables::default()
+        };
+        let mut full_offset = 0;
+        for value in [1, 2, 3] {
+            let groups = [
+                ((value, SymbolType::Terminal), vec![Symbol::terminal(0)]),
+                (
+                    (value + 3, SymbolType::Terminal),
+                    (1..33).map(Symbol::terminal).collect(),
+                ),
+            ];
+            let entries = generator.row_entries(&groups);
+            generator
+                .add_small_parse_rows(&groups, &entries, false, &mut tables)
+                .unwrap();
+            let row = tables.rows.last().unwrap();
+            if value == 1 {
+                full_offset = row.index;
+            } else {
+                assert_eq!(
+                    row.values,
+                    [0, full_offset as u16, 1, value as u16, (value + 3) as u16]
+                );
+            }
+        }
+    }
 }
