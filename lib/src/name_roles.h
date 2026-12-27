@@ -161,16 +161,28 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
 
 static StackParameterChoice name_scope_parameter_preference(NameMapPool *, uint32_t, uint32_t, uint32_t, uint32_t);
 
-static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
+static bool name_scope_adds_local(NameMapPool *, NameScope, NameScope);
+
+static int name_scope_capture_preference(void *payload, uint32_t left, uint32_t right, int preferred) {
   TSParser *parser = payload;
-  NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
+  NameScope winner = name_scope_load(parser, preferred > 0 ? right : left);
+  NameScope other = name_scope_load(parser, preferred > 0 ? left : right);
   NameMapPool *maps = &parser->name_roles->maps;
-  if ((winner.pending_scope >> 16) && winner.pending != other.pending) {
-    uint32_t pending = winner.pending;
-    winner.pending = other.pending;
-    return !memcmp(&winner, &other, sizeof(winner)) &&
-      name_scope_parameter_preference(maps, pending, other.pending, other.invalidated, other.invalidated) == StackParametersLeft;
+  if (!(winner.pending_scope >> 16) || winner.pending == other.pending) {
+    return preferred && name_scope_adds_local(maps, winner, other) ? preferred : 0;
   }
+  uint32_t pending = winner.pending;
+  winner.pending = other.pending;
+  if (memcmp(&winner, &other, sizeof(winner))) return 0;
+  if (preferred) {
+    StackParameterChoice choice = name_scope_parameter_preference(maps, pending, other.pending, other.invalidated, other.invalidated);
+    return choice == StackParametersLeft ? preferred : 0;
+  }
+  uint32_t x = name_map_binding_count(maps, pending), y = name_map_binding_count(maps, other.pending);
+  return (x < y) - (x > y);
+}
+
+static bool name_scope_adds_local(NameMapPool *maps, NameScope winner, NameScope other) {
   if (!(winner.closing_destination >> 16) || !winner.collect_locals) return false;
   uint32_t key = name_map_added_key(maps, winner.locals, other.locals);
   if (!key || name_map_get(maps, other.invalidated, key)) return false;

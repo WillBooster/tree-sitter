@@ -42,7 +42,7 @@ typedef struct {
   bool local;
 } StackRolePreference;
 typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, StackRolePreference *);
-typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
+typedef int (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t, int);
 typedef struct {
   Subtree preferred, fallback;
   uint32_t opening;

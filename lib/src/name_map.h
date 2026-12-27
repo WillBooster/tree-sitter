@@ -301,6 +301,13 @@ static bool name_map_equal(NameMapPool *pool, uint32_t a, uint32_t b) {
   return equal;
 }
 
+static uint32_t name_map_binding_count(NameMapPool *pool, uint32_t names) {
+  if (!names || (names & NAME_MAP_OPTIONAL)) return 0;
+  NameMapNode node = name_map_node(pool, names);
+  if (!node.bit) return node.child[0] != NAME_MAP_BOUND_WITHOUT_ROLE;
+  return name_map_binding_count(pool, node.child[0]) + name_map_binding_count(pool, node.child[1]);
+}
+
 // Find the one additional definite binding, following the differing branch of the persistent trie.
 static uint32_t name_map_added_key(NameMapPool *pool, uint32_t more, uint32_t less) {
   while (more && !(more & NAME_MAP_OPTIONAL)) {
