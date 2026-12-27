@@ -3845,7 +3845,7 @@ fn test_recovery_through_many_nonterminal_extras() {
     let line = "#pragma warning disable x #:x\n";
     let measure = |parser: &mut Parser, count: usize, blocks: usize| {
         let source = format!("{}x;", line.repeat(count)).repeat(blocks);
-        warmed_thread_time_per_run(|| {
+        fastest_thread_time_per_run(Duration::from_millis(100), || {
             let tree = parser.parse(&source).unwrap();
             let root = tree.root_node();
             assert!(root.has_error());
@@ -3867,11 +3867,6 @@ fn test_recovery_through_many_nonterminal_extras() {
             "blocks: {blocks}, small: {small:?}, large: {large:?}"
         );
     }
-}
-
-fn warmed_thread_time_per_run(mut run: impl FnMut()) -> Duration {
-    run();
-    fastest_thread_time_per_run(Duration::from_millis(100), run)
 }
 
 /// The fastest of three per-run averages of the thread CPU time `run` takes. Each average repeats `run`
@@ -9276,7 +9271,7 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                 if has_error {
                     source.insert_str(error_offset, "x ");
                 }
-                warmed_thread_time_per_run(|| {
+                fastest_thread_time_per_run(Duration::from_millis(100), || {
                     let tree = parser.parse(&source).unwrap();
                     let root = tree.root_node();
                     assert_eq!(root.has_error(), has_error);
