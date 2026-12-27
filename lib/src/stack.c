@@ -1839,8 +1839,7 @@ typedef struct {
   int preferred;
 } StackMerge;
 
-static int stack__rank_parameter_paths(const Stack *, const StackNode *, const StackNode *);
-static bool stack__compatible_parameter_paths(const StackNode *, const StackNode *);
+static int stack__preferred_parameters(const Stack *, const StackNode *, const StackNode *, StackParameterChoice);
 
 static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge, StackRoleJoinMode mode) {
   *merge = (StackMerge){.role_context = head1->name_role_context_id};
@@ -1850,31 +1849,44 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
   StackRolePreference preference = {0};
-  if (mode == StackRoleJoinAgreement) {
-    preference.ranked = stack__rank_parameter_paths(self, head1->node, head2->node);
-  }
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery, &preference)) return false;
   if (merge->preferred || mode != StackRoleJoinAgreement || !clean) return true;
   if (preference.parameters) {
-    merge->preferred = preference.parameters;
-    return stack__compatible_parameter_paths(head1->node, head2->node);
+    merge->preferred = stack__preferred_parameters(self, head1->node, head2->node, preference.parameters);
+    return merge->preferred != 0;
   }
   merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
   return true;
 }
 
-static int stack__rank_parameter_paths(const Stack *stack, const StackNode *a, const StackNode *b) {
-  if (a->dynamic_precedence == b->dynamic_precedence) return -1;
-  // A merged predecessor carries its best rank, which may belong to a different reading of the parameter.
+static bool stack__has_unpenalized_link(const TSNameRoleStore *, const StackNode *);
+
+static int stack__preferred_parameters(const Stack *stack, const StackNode *a, const StackNode *b,
+                                       StackParameterChoice choice) {
   if (a->link_count != 1 || b->link_count != 1 ||
-      a->inline_link.node->link_count > 1 || b->inline_link.node->link_count > 1) return 0;
-  return ts_rank_better(stack->subtree_pool->role_store, b->dynamic_precedence, a->dynamic_precedence) ? 1 : -1;
+      !stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node)) return 0;
+  if (choice == StackParametersRight) return 1;
+  if (choice == StackParametersLeft || a->dynamic_precedence == b->dynamic_precedence) return -1;
+  const TSNameRoleStore *store = stack->subtree_pool->role_store;
+  int preferred = ts_rank_better(store, b->dynamic_precedence, a->dynamic_precedence) ? 1 : -1;
+  // A later use can reveal which identifier is a type when both competing declarations are penalized.
+  for (unsigned depth = 0; depth < MAX_PREFERRED_PATH_STEPS; depth++) {
+    if (a->link_count != 1 || b->link_count != 1 ||
+        !stack__same_small_subtree(a->inline_link.subtree, b->inline_link.subtree)) break;
+    a = a->inline_link.node;
+    b = b->inline_link.node;
+  }
+  return stack__has_unpenalized_link(store, a) || stack__has_unpenalized_link(store, b) ? preferred : 0;
 }
 
-static bool stack__compatible_parameter_paths(const StackNode *a, const StackNode *b) {
-  return a->link_count == 1 && b->link_count == 1 &&
-    stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node);
+static bool stack__has_unpenalized_link(const TSNameRoleStore *store, const StackNode *node) {
+  const StackLink *links = stack_node_links_const(node);
+  for (unsigned i = 0; i < stack_node_link_count(node); i++) {
+    Subtree tree = links[i].subtree;
+    if (tree.ptr && ts_grammar_score(store, ts_subtree_dynamic_precedence(tree)) >= 0) return true;
+  }
+  return false;
 }
 
 bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {

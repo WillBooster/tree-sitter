@@ -31,9 +31,14 @@ typedef struct {
 typedef Array(StackSummaryEntry) StackSummary;
 
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
+typedef enum {
+  StackParametersNone,
+  StackParametersLeft,
+  StackParametersRight,
+  StackParametersIncomparable,
+} StackParameterChoice;
 typedef struct {
-  int parameters;
-  int ranked;
+  StackParameterChoice parameters;
   bool local;
 } StackRolePreference;
 typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, StackRolePreference *);
