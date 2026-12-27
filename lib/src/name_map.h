@@ -6,6 +6,8 @@
 typedef struct {
   uint32_t prefix;
   uint32_t bit;
+  // Leaves use the first slot for the value. A packed local binding stores
+  // the inherited role above its ordinary role, with its capture in slot two.
   uint32_t child[2];
 } NameMapNode;
 typedef struct {
@@ -21,6 +23,7 @@ typedef struct {
 
 // An optional subtree records writes made on only some paths without copying its leaves.
 #define NAME_MAP_OPTIONAL ((uint32_t)1 << 31)
+#define NAME_CAPTURE_NAMED ((uint32_t)1 << 31)
 #define NAME_MAP_BOUND_WITHOUT_ROLE ((uint32_t)1 << 15)
 
 static NameMapNode name_map_node(const NameMapPool *pool, uint32_t id) {
@@ -55,18 +58,23 @@ static uint32_t name_map_leaf(NameMapPool *pool, uint32_t key, uint32_t role) {
   return name_map_save(pool, node);
 }
 
-static uint32_t name_map_get(NameMapPool *pool, uint32_t map, uint32_t key) {
+static NameMapNode name_map_lookup(NameMapPool *pool, uint32_t map, uint32_t key) {
   while (map && !(map & NAME_MAP_OPTIONAL)) {
     NameMapNode node = *array_get(&pool->nodes, map - 1);
     if (!node.bit) {
-      return key == node.prefix ? node.child[0] : 0;
+      if (key == node.prefix) return node;
+      break;
     }
     if (!name_map_contains(&node, key)) {
-      return 0;
+      break;
     }
     map = node.child[(key & node.bit) != 0];
   }
-  return 0;
+  return (NameMapNode){0};
+}
+
+static uint32_t name_map_get(NameMapPool *pool, uint32_t map, uint32_t key) {
+  return name_map_lookup(pool, map, key).child[0];
 }
 
 static uint32_t name_map_split(NameMapPool *pool, uint32_t a, uint32_t b, uint32_t ka, uint32_t kb) {
@@ -81,24 +89,29 @@ static uint32_t name_map_split(NameMapPool *pool, uint32_t a, uint32_t b, uint32
   return ka & bit ? name_map_fork(pool, prefix, bit, b, a) : name_map_fork(pool, prefix, bit, a, b);
 }
 
-static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint32_t role) {
+static uint32_t name_map_bind(NameMapPool *pool, uint32_t map, uint32_t key, uint32_t role, uint32_t capture) {
+  NameMapNode leaf = {key, 0, {role, capture}};
   if (!map) {
-    return name_map_leaf(pool, key, role);
+    return name_map_save(pool, leaf);
   }
   NameMapNode node = name_map_node(pool, map);
   if (!node.bit && node.prefix == key) {
-    return node.child[0] == role ? map : name_map_leaf(pool, key, role);
+    return node.child[0] == role && node.child[1] == capture ? map : name_map_save(pool, leaf);
   }
   if (!node.bit || !name_map_contains(&node, key)) {
-    return name_map_split(pool, map, name_map_leaf(pool, key, role), node.prefix, key);
+    return name_map_split(pool, map, name_map_save(pool, leaf), node.prefix, key);
   }
   unsigned side = (key & node.bit) != 0;
-  uint32_t child = name_map_put(pool, node.child[side], key, role);
+  uint32_t child = name_map_bind(pool, node.child[side], key, role, capture);
   if (child == node.child[side]) {
     return map;
   }
   node.child[side] = child;
   return name_map_save(pool, node);
+}
+
+static uint32_t name_map_put(NameMapPool *pool, uint32_t map, uint32_t key, uint32_t role) {
+  return name_map_bind(pool, map, key, role, 0);
 }
 
 static uint32_t name_map_remove(NameMapPool *pool, uint32_t map, uint32_t key) {
@@ -119,6 +132,7 @@ typedef enum {
   NameMapOverlay,
   NameMapLocalAlternatives,
   NameMapEquality,
+  NameMapVisible,
 } NameMapMerge;
 
 static bool name_map_disjoint(const NameMapNode *a, const NameMapNode *b) {
@@ -135,10 +149,25 @@ static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
   return mode == NameMapLocalAlternatives && id ? id | NAME_MAP_OPTIONAL : id;
 }
 
+static uint32_t name_map_join_binding(NameMapPool *pool, NameMapNode x, NameMapNode y, NameMapMerge mode) {
+  if (x.child[1] && y.child[1] && x.child[1] != y.child[1]) {
+    return name_map_leaf(pool, x.prefix, NAME_MAP_BOUND_WITHOUT_ROLE);
+  }
+  uint32_t a = x.child[0], b = y.child[0];
+  if (mode == NameMapOverlay) b &= ~NAME_MAP_OPTIONAL;
+  uint32_t preferred = (uint16_t)a == (uint16_t)b ? (uint16_t)a : NAME_MAP_BOUND_WITHOUT_ROLE;
+  uint32_t left = x.child[1] ? a >> 16 : a;
+  uint32_t right = y.child[1] ? b >> 16 : b;
+  uint32_t fallback = left == right ? left : NAME_MAP_BOUND_WITHOUT_ROLE;
+  if (preferred == fallback) return name_map_leaf(pool, x.prefix, preferred);
+  return name_map_save(pool, (NameMapNode){x.prefix, 0, {preferred | (fallback << 16), x.child[1] | y.child[1]}});
+}
+
 static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   uint32_t left = x.child[0], right = y.child[0];
-  if (mode == NameMapOverlay && !(right & NAME_MAP_OPTIONAL)) return b;
+  if (mode == NameMapOverlay && (y.child[1] || !(right & NAME_MAP_OPTIONAL))) return b;
+  if (x.child[1] || y.child[1]) return name_map_join_binding(pool, x, y, mode);
   uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
   if (name_map_requires_agreement(mode) && optional) return 0;
   uint32_t role = left & ~NAME_MAP_OPTIONAL;
@@ -205,12 +234,61 @@ static void name_map_memo_reserve(NameMapPool *pool) {
   array_delete(&old);
 }
 
+static uint16_t name_map_role(NameMapNode entry, uint32_t decision) {
+  return entry.child[1] && entry.child[1] == decision ? (uint16_t)(entry.child[0] >> 16) : (uint16_t)entry.child[0];
+}
+
+static void name_map_split_decisions(NameMapPool *pool, NameMapNode names, uint32_t decisions, uint32_t parts[2]) {
+  while (decisions) {
+    NameMapNode other = name_map_node(pool, decisions);
+    if (name_map_disjoint(&names, &other)) return;
+    if (other.bit > names.bit) {
+      decisions = other.child[(names.prefix & other.bit) != 0];
+    } else if (other.bit == names.bit) {
+      parts[0] = other.child[0];
+      parts[1] = other.child[1];
+      return;
+    } else {
+      parts[(other.prefix & names.bit) != 0] = decisions;
+      return;
+    }
+  }
+}
+
+// Project roles only for diversity ranking. Match branches by spelling so a
+// new decision costs one trie path even with many active captures.
+static uint32_t name_map_visible(NameMapPool *pool, uint32_t names, uint32_t decisions) {
+  if (!names) return 0;
+  NameMapNode node = name_map_node(pool, names);
+  if (!node.bit && !node.child[1]) return names;
+  name_map_memo_reserve(pool);
+  NameMapMergeMemo *entry = name_map_memo_slot(pool, names, decisions, NameMapVisible);
+  if (entry->a) return entry->result;
+  uint32_t result = names;
+  if (node.bit) {
+    uint32_t parts[2] = {0};
+    name_map_split_decisions(pool, node, decisions, parts);
+    uint32_t left = name_map_visible(pool, node.child[0], parts[0]);
+    uint32_t right = name_map_visible(pool, node.child[1], parts[1]);
+    if (left != node.child[0] || right != node.child[1]) result = name_map_fork(pool, node.prefix, node.bit, left, right);
+  } else {
+    uint32_t decision = name_map_get(pool, decisions, node.prefix);
+    if ((decision & ~NAME_CAPTURE_NAMED) == node.child[1]) {
+      result = name_map_leaf(pool, node.prefix, name_map_role(node, decision));
+    }
+  }
+  name_map_memo_reserve(pool);
+  *name_map_memo_slot(pool, names, decisions, NameMapVisible) = (NameMapMergeMemo){names, decisions, NameMapVisible, result};
+  pool->memo_count++;
+  return result;
+}
+
 static bool name_map_equal(NameMapPool *pool, uint32_t a, uint32_t b) {
   if (a == b) return true;
   if (!a || !b) return false;
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
   if (x.prefix != y.prefix || x.bit != y.bit) return false;
-  if (!x.bit) return x.child[0] == y.child[0];
+  if (!x.bit) return x.child[0] == y.child[0] && x.child[1] == y.child[1];
   name_map_memo_reserve(pool);
   NameMapMergeMemo *entry = name_map_memo_slot(pool, a, b, NameMapEquality);
   if (entry->a) return entry->result;

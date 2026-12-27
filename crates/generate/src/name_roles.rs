@@ -94,6 +94,12 @@ fn word(value: usize) -> Result<u16, String> {
 }
 
 impl NameRoles {
+    pub(crate) fn is_file_use(&self, rule: &str) -> bool {
+        self.file_roles
+            .iter()
+            .any(|role| self.uses[role].names().iter().any(|name| name == rule))
+    }
+
     pub(crate) fn referenced_rules(&self) -> HashSet<&str> {
         let mut names = HashSet::new();
         for use_rules in self.uses.values() {

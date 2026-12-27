@@ -2042,6 +2042,223 @@ fn test_keyword_lookup_with_overlapping_unicode_word_prefixes() {
 }
 
 #[test]
+fn test_nested_parameter_bindings() {
+    let language = get_test_fixture_language("scoped_name_roles");
+    let mut parser = Parser::new();
+    parser.set_language(&language).unwrap();
+    let names = ["T", "U", "V"];
+    let cases = (0..names.len().pow(4)).map(|mut index| {
+        let [a, b, c, d] = [(); 4].map(|()| {
+            let name = names[index % names.len()];
+            index /= names.len();
+            name
+        });
+        ([a, b, c, d, "T", "U"], 0, "j", "j")
+    });
+    for ([a, b, c, d, e, f], blocks, first, second) in cases.chain([
+        (["V", "U", "T", "T", "T", "V"], 0, "j", "j"),
+        (["V", "U", "T", "T", "T", "T"], 0, "j", "j"),
+        (["T", "T", "U", "V", "T", "U"], 2, "j", "j"),
+        (["T", "U", "V", "T", "T", "U"], 0, "!", "j"),
+        (["T", "U", "V", "T", "T", "U"], 0, "j", "!"),
+        (["T", "T", "U", "V", "T", "V"], 0, "j", "!"),
+        (["T", "T", "U", "V", "U", "V"], 2, "j", "!"),
+    ]) {
+        let open = "{".repeat(blocks);
+        let close = "}".repeat(blocks);
+        let source = format!(
+            "type T, U, V;
+            fn(int {a}) {{ fn(int {b}) {{ fn(int {c}) {{ fn(int {d}) {{
+              fn(int {e}) {{ {open} fn(int {f}) {{ {e}({first}); {f}({second}); }} {close} {e}({first}); }}
+              T(!); T(j); U(!); U(j);
+            }} }} }} }}"
+        );
+        let tree = parser.parse(&source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error(), "{source}");
+        let mut function = root.named_child(1).unwrap();
+        for (i, name) in [a, b, c, d, e, f].into_iter().enumerate() {
+            let parameters = function.named_child(0).unwrap();
+            let parameter = parameters.named_child(0).unwrap();
+            let named = match i {
+                4 => first == "j",
+                5 => second == "j",
+                _ => name == "V" && (f != "V" || second == "j"),
+            };
+            let expected = if named { "named" } else { "abstract" };
+            assert_eq!(parameter.kind(), expected, "{source} at {i}");
+            let block = function.named_child(1).unwrap();
+            let statements = block
+                .named_children(&mut block.walk())
+                .map(|node| node.kind())
+                .collect::<Vec<_>>();
+            let expected: &[&str] = match i {
+                3 => &[
+                    "function",
+                    "declaration",
+                    "declaration",
+                    "declaration",
+                    "declaration",
+                ],
+                4 if blocks > 0 => &["block", "call"],
+                4 if first == "!" => &["function", "declaration"],
+                4 => &["function", "call"],
+                5 if first == "!" => &["declaration", "call"],
+                5 if second == "!" => &["call", "declaration"],
+                5 => &["call", "call"],
+                _ => &["function"],
+            };
+            assert_eq!(statements, expected, "{source} at {i}");
+            function = block.named_child(0).unwrap();
+            while function.kind() == "block" {
+                function = function.named_child(0).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn test_parameter_choices_across_scope_exits() {
+    let language = get_test_fixture_language("scoped_name_roles");
+    let mut parser = Parser::new();
+    parser.set_language(&language).unwrap();
+    let with_reference = |kind| {
+        format!(
+            "type T, U, V; fn(int T) {{ {kind} T; fn(int T) {{ {kind} T; fn(int T) {{ {kind} T;
+             fn(int T) {{ {kind} T; fn(int V) {{ {kind} V; fn(int T) {{ fn(int U) {{ T(j); U(!); }}
+             T(j); }} T(!); }} }} }} }} }}"
+        )
+    };
+    for (source, parameter_kind, statement_kind) in [
+        (
+            "type T; fn(int T) { maybe value T; otherwise T(!); end T(j); }",
+            "abstract",
+            "declaration",
+        ),
+        (
+            "type T; fn(int T) { T(!); maybe value T; otherwise value T; end T(j); }",
+            "abstract",
+            "call",
+        ),
+        (
+            "type T; fn(int T) { maybe value T; { unknown U; } end
+             fn(int U) { fn(int T) { fn(int U) { fn(int T) { T(j); T(!); } } } } }",
+            "abstract",
+            "declaration",
+        ),
+        (
+            "type T; fn(int T) { fn(maybe T end) { T(j); } }",
+            "named",
+            "call",
+        ),
+        (
+            "type T; fn(int T) { fn(maybe T otherwise U end) { T(j); T(!); } }",
+            "abstract",
+            "declaration",
+        ),
+        (
+            "type T, V; fn(int T) { T(j); fn(int V, int T) { { T(j); }
+             fn(int T) { fn(int T) { T(!); } } } }",
+            "abstract",
+            "declaration",
+        ),
+        (
+            "type T, U; fn(int T, int U) { fn(int T, int U) { T(j); T(j); } T(j); }",
+            "named",
+            "call",
+        ),
+        (
+            "type T, U; fn(int U, int T) { T(j); fn(int T, int U) { T(!); T(j); } U(?); }",
+            "abstract",
+            "declaration",
+        ),
+        (with_reference("apply").as_str(), "named", "call"),
+        (with_reference("quote").as_str(), "named", "call"),
+    ] {
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let parameter = source.rfind("int T").unwrap();
+        assert_eq!(
+            root.descendant_for_byte_range(parameter, parameter + 5)
+                .unwrap()
+                .kind(),
+            parameter_kind
+        );
+        for (start, text) in source.match_indices("T(j);") {
+            assert_eq!(
+                root.descendant_for_byte_range(start, start + text.len())
+                    .unwrap()
+                    .kind(),
+                statement_kind,
+                "{source} at {start}"
+            );
+        }
+    }
+
+    for prefix in ["fn(int T) { T(j); ", "fn(int T) { { T(j); } "] {
+        for (tail, parameter, statement) in [
+            ("", "named", "call"),
+            ("{{ T(!); }}", "abstract", "declaration"),
+        ] {
+            let source = format!("type T; {}{tail}{}", prefix.repeat(32), "}".repeat(32));
+            let tree = parser.parse(&source).unwrap();
+            let root = tree.root_node();
+            assert!(!root.has_error());
+            for (text, expected) in [("int T", parameter), ("T(j);", statement)] {
+                for (start, _) in source.match_indices(text) {
+                    let node = root
+                        .descendant_for_byte_range(start, start + text.len())
+                        .unwrap();
+                    assert_eq!(node.kind(), expected, "{source} at {start}");
+                }
+            }
+        }
+    }
+
+    for (outer, inner) in [
+        ("ZYVXUT", "fn(int V) { fn(int Z) { V(j); Z(j); } V(j); }"),
+        ("UXTZTUY", "fn(int Z) { fn(int W) { Z(j); W(j); } Z(j); }"),
+        ("TUWZZVYU", "fn(int T) { fn(int Y) { T(j); Y(j); } T(j); }"),
+        (
+            "TYVXUT",
+            "fn(int U) { {{ fn(int T) { U(j); T(!); } }} U(j); }",
+        ),
+        ("TUYVUXU", "fn(int T) { fn(int Y) { T(j); Y(!); } T(j); }"),
+    ] {
+        let mut source = String::from("type T, U, V, W, X, Y, Z; ");
+        for name in outer.chars() {
+            source.push_str("fn(int ");
+            source.push(name);
+            source.push_str(") { ");
+        }
+        let start = source.len();
+        source.push_str(inner);
+        let end = source.len();
+        source.push_str(" T(!); T(j); U(!); U(j); ");
+        source.push_str(&"}".repeat(outer.len()));
+
+        let tree = parser.parse(&source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error(), "{source}");
+        for (offset, arg) in source
+            .match_indices("(j);")
+            .chain(source.match_indices("(!);"))
+        {
+            let statement = root
+                .descendant_for_byte_range(offset - 1, offset + arg.len())
+                .unwrap();
+            let expected = if (start..end).contains(&offset) && arg == "(j);" {
+                "call"
+            } else {
+                "declaration"
+            };
+            assert_eq!(statement.kind(), expected, "{source} at {offset}");
+        }
+    }
+}
+
+#[test]
 fn test_scoped_name_roles_across_input_encodings() {
     let excluded = "value ΩOMEGA;";
     let source = format!(

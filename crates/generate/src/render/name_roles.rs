@@ -5,10 +5,37 @@ use std::{
 
 use super::{ActionListId, Generator, ParseAction, RenderError, RenderResult};
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Namespace {
+    Local,
+    File,
+}
+
 #[derive(Default)]
 pub(super) struct NameRoleShifts {
-    pub(super) snapshot: BTreeSet<u32>,
-    pub(super) guarded: BTreeSet<u32>,
+    snapshot: BTreeSet<(u32, Namespace)>,
+    guarded: BTreeSet<(u32, Namespace)>,
+}
+
+impl NameRoleShifts {
+    pub(super) fn packed_shift(&self, state: u32) -> String {
+        use Namespace::{File, Local};
+        let mut shift = format!("SHIFT({state})");
+        let snapshot = self.snapshot.contains(&(state, Local));
+        let guarded = self.guarded.contains(&(state, Local));
+        let file_snapshot = self.snapshot.contains(&(state, File));
+        let file_guarded = self.guarded.contains(&(state, File));
+        if snapshot || file_snapshot {
+            shift.push_str(" | TS_PARSE_ACTION_ROLE_SNAPSHOT");
+        }
+        if guarded || file_guarded {
+            shift.push_str(" | TS_PARSE_ACTION_GUARDED_SHIFT");
+        }
+        if !snapshot && !guarded && (file_snapshot || file_guarded) {
+            shift.push_str(" | TS_PARSE_ACTION_FILE_ROLE_ONLY");
+        }
+        shift
+    }
 }
 
 impl Generator {
@@ -83,7 +110,7 @@ impl Generator {
         for &(offset, id) in entries {
             let mut lengths = self.name_role_conflict_lengths(id);
             if !lengths.is_empty() {
-                lengths.remove(&1);
+                lengths.retain(|&(count, _)| count > 1);
                 if !lengths.is_empty() {
                     suffix_lengths.insert(id.index(), lengths);
                 }
@@ -114,7 +141,7 @@ impl Generator {
         })
     }
 
-    fn guarded_shift_states(&self) -> BTreeSet<u32> {
+    fn guarded_shift_states(&self) -> BTreeSet<(u32, Namespace)> {
         let Some(profile) = &self.name_roles else {
             return BTreeSet::new();
         };
@@ -152,32 +179,35 @@ impl Generator {
                 };
                 let rule = self.str_pool.resolve(self.metadata_for_symbol(*symbol).0);
                 (profile.guarded_uses.contains(rule) && ordinary.all(|action| action == first))
-                    .then_some(index as u32)
+                    .then(|| (index as u32, self.role_namespace(rule)))
             })
             .collect()
     }
 
     fn leading_role_states(
         &self,
-        lengths: &rustc_hash::FxHashMap<usize, BTreeSet<u16>>,
-    ) -> BTreeSet<u32> {
+        lengths: &rustc_hash::FxHashMap<usize, BTreeSet<(u16, Namespace)>>,
+    ) -> BTreeSet<(u32, Namespace)> {
         if lengths.is_empty() {
             return BTreeSet::new();
         }
         let table = &self.parse_table;
         let mut predecessors = vec![BTreeSet::new(); table.states.len()];
-        let mut pending = BTreeMap::<u16, BTreeSet<u32>>::new();
+        let mut pending = BTreeMap::<u16, BTreeSet<(u32, Namespace)>>::new();
         for (i, state) in table.states.iter().enumerate() {
             for next in state.referenced_states(&table.action_lists, false) {
                 predecessors[next as usize].insert(i as u32);
             }
-            for &count in state
+            for &(count, namespace) in state
                 .terminal_entries
                 .iter()
                 .filter_map(|(_, entry)| lengths.get(&entry.index()))
                 .flatten()
             {
-                pending.entry(count - 1).or_default().insert(i as u32);
+                pending
+                    .entry(count - 1)
+                    .or_default()
+                    .insert((i as u32, namespace));
             }
         }
         while let Some((remaining, states)) = pending.pop_last() {
@@ -185,14 +215,19 @@ impl Generator {
                 return states;
             }
             let previous = pending.entry(remaining - 1).or_default();
-            for state in states {
-                previous.extend(&predecessors[state as usize]);
+            for (state, namespace) in states {
+                previous.extend(
+                    predecessors[state as usize]
+                        .iter()
+                        .map(|&id| (id, namespace)),
+                );
             }
         }
         BTreeSet::new()
     }
 
-    fn name_role_conflict_lengths(&self, id: ActionListId) -> BTreeSet<u16> {
+    fn name_role_conflict_lengths(&self, id: ActionListId) -> BTreeSet<(u16, Namespace)> {
+        let profile = self.name_roles.as_ref().unwrap();
         let mut roles_by_length = BTreeMap::new();
         let mut lengths = BTreeSet::new();
         for action in self.parse_table.action_lists.get(id) {
@@ -206,26 +241,30 @@ impl Generator {
                 continue;
             };
             let role = self.name_role_words[self.symbol_order[symbol]] & 0x7fff;
-            if *child_count > 1 && role != 0 {
-                let profile = self.name_roles.as_ref().unwrap();
-                if !profile.required_uses.is_empty()
-                    && profile
-                        .required_uses
-                        .contains(self.str_pool.resolve(self.metadata_for_symbol(*symbol).0))
-                {
-                    lengths.insert(*child_count);
-                }
+            if *child_count == 0 || role == 0 {
+                continue;
             }
-            if *child_count > 0
-                && role != 0
-                && roles_by_length
-                    .insert(*child_count, role)
-                    .is_some_and(|other| other != role)
+            let rule = self.str_pool.resolve(self.metadata_for_symbol(*symbol).0);
+            let namespace = self.role_namespace(rule);
+            if *child_count > 1 && profile.required_uses.contains(rule) {
+                lengths.insert((*child_count, namespace));
+            }
+            if let Some((other, previous)) = roles_by_length.insert(*child_count, (role, namespace))
+                && other != role
             {
-                lengths.insert(*child_count);
+                lengths.insert((*child_count, previous));
+                lengths.insert((*child_count, namespace));
             }
         }
         lengths
+    }
+
+    fn role_namespace(&self, rule: &str) -> Namespace {
+        if self.name_roles.as_ref().unwrap().is_file_use(rule) {
+            Namespace::File
+        } else {
+            Namespace::Local
+        }
     }
 
     fn mark_identifier_snapshots(&self, words: &mut [u16]) {

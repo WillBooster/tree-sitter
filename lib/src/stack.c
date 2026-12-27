@@ -185,6 +185,7 @@ struct Stack {
   StackNameRoleJoin join_name_roles;
   StackNameRoleCapturePreference prefers_capture;
   StackRoleSharedDepth shared_depth;
+  StackPackCapture pack_capture;
   Array(BudgetCandidate) budget_candidates;
 };
 
@@ -1052,7 +1053,7 @@ static void stack__clear_pop_all(Stack *self) {
 }
 
 Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJoin join_name_roles,
-                       StackNameRoleCapturePreference prefers_capture, StackRoleSharedDepth shared_depth) {
+                       StackNameRoleCapturePreference prefers_capture, StackRoleSharedDepth shared_depth, StackPackCapture pack_capture) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
@@ -1061,6 +1062,7 @@ Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJo
   self->join_name_roles = join_name_roles;
   self->prefers_capture = prefers_capture;
   self->shared_depth = shared_depth;
+  self->pack_capture = pack_capture;
   self->base_node = stack_node_new(NULL, NULL_SUBTREE, 1, 0, &self->node_pool, NULL);
   wb_ts_stack_clear(self);
 
@@ -1695,36 +1697,43 @@ StackVersion wb_ts_stack_copy_version(Stack *self, StackVersion version) {
   return self->heads.size - 1;
 }
 
-static int stack__compare_completed_links(const SubtreePool *pool, StackLink left, StackLink right) {
-  Subtree a = left.subtree, b = right.subtree;
-  if (left.node != right.node || !a.ptr || !b.ptr || !ts_subtree_child_count(a) || !ts_subtree_child_count(b)) return 0;
-  if (ts_subtree_error_cost(a) || ts_subtree_error_cost(b) || ts_subtree_extra(a) || ts_subtree_extra(b)) return 0;
-  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || ts_subtree_padding(a).bytes != ts_subtree_padding(b).bytes ||
-      ts_subtree_size(a).bytes != ts_subtree_size(b).bytes) return 0;
-  TSRoleRank left_rank = ts_subtree_dynamic_precedence(a), right_rank = ts_subtree_dynamic_precedence(b);
-  if (left_rank == right_rank) return 0;
-  TSRoleTuple l = ts_rank_tuple(pool->role_store, left_rank), r = ts_rank_tuple(pool->role_store, right_rank);
-  if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) return 0;
-  if (ts_rank_better(pool->role_store, right_rank, left_rank)) return 1;
-  return ts_rank_better(pool->role_store, left_rank, right_rank) ? -1 : 0;
-}
-
-static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+static bool stack__completed_role_links(const StackHead *left, const StackHead *right, StackCapture *pair) {
   const StackNode *a = left->node, *b = right->node;
   if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
-      left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
-  if (a->link_count != 1 || b->link_count != 1) return 0;
-  StackLink x = stack_node_links_const(a)[0], y = stack_node_links_const(b)[0];
+      left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return false;
+  if (a->link_count != 1 || b->link_count != 1) return false;
+  StackLink x = a->inline_link, y = b->inline_link;
   // A merge after shifting the lookahead sees the competing completed constituent one link down.
   if (x.subtree.ptr && y.subtree.ptr && !ts_subtree_child_count(x.subtree) &&
       !ts_subtree_child_count(y.subtree) && stack__subtree_matches(x.subtree, y.subtree)) {
     a = x.node;
     b = y.node;
-    if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return 0;
-    x = stack_node_links_const(a)[0];
-    y = stack_node_links_const(b)[0];
+    if (a == b || a->link_count != 1 || b->link_count != 1 || !stack_node__can_merge_predecessors(a, b)) return false;
+    x = a->inline_link;
+    y = b->inline_link;
+    pair->opening = a->position.bytes;
   }
-  return stack__compare_completed_links(stack->subtree_pool, x, y);
+  Subtree first = x.subtree, second = y.subtree;
+  if (x.node != y.node || !first.ptr || !second.ptr || !ts_subtree_child_count(first) || !ts_subtree_child_count(second)) return false;
+  if (ts_subtree_error_cost(first) || ts_subtree_error_cost(second) || ts_subtree_extra(first) || ts_subtree_extra(second)) return false;
+  if (ts_subtree_symbol(first) != ts_subtree_symbol(second) ||
+      ts_subtree_padding(first).bytes != ts_subtree_padding(second).bytes ||
+      ts_subtree_size(first).bytes != ts_subtree_size(second).bytes) return false;
+  pair->preferred = first;
+  pair->fallback = second;
+  return true;
+}
+
+static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+  StackCapture pair = {0};
+  if (!stack__completed_role_links(left, right, &pair)) return 0;
+  const TSNameRoleStore *store = stack->subtree_pool->role_store;
+  TSRoleRank first = ts_subtree_dynamic_precedence(pair.preferred), second = ts_subtree_dynamic_precedence(pair.fallback);
+  if (first == second) return 0;
+  TSRoleTuple l = ts_rank_tuple(store, first), r = ts_rank_tuple(store, second);
+  if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) return 0;
+  if (ts_rank_better(store, second, first)) return 1;
+  return ts_rank_better(store, first, second) ? -1 : 0;
 }
 
 static bool stack__same_small_subtree(Subtree a, Subtree b);
@@ -1875,10 +1884,51 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
   return true;
 }
 
+Subtree wb_ts_stack_reduction_leaf(const Stack *self, StackVersion version, Length *start) {
+  const StackNode *node = array_get(&self->heads, version)->node;
+  while (node->link_count == 1) {
+    StackLink link = node->inline_link;
+    if (!link.subtree.ptr) break;
+    if (!ts_subtree_extra(link.subtree)) {
+      *start = length_sub(node->position, ts_subtree_size(link.subtree));
+      return link.subtree;
+    }
+    node = link.node;
+  }
+  return NULL_SUBTREE;
+}
+
+static bool stack__pack_capture(Stack *self, StackHead *left, StackHead *right, StackMerge *merge) {
+  StackCapture pair = {0};
+  if (!self->subtree_pool->role_store || left->name_role_context_id == right->name_role_context_id ||
+      left->node->state == ERROR_STATE || !stack__same_parse_state(left, right) ||
+      !stack__completed_role_links(left, right, &pair) || !pair.opening) return false;
+  const TSNameRoleStore *store = self->subtree_pool->role_store;
+  TSRoleTuple a = ts_rank_tuple(store, ts_subtree_dynamic_precedence(pair.preferred));
+  TSRoleTuple b = ts_rank_tuple(store, ts_subtree_dynamic_precedence(pair.fallback));
+  if (a.cost != b.cost || a.capture_fallbacks == b.capture_fallbacks) return false;
+  bool reverse = a.capture_fallbacks > b.capture_fallbacks;
+  uint32_t delta = reverse ? a.capture_fallbacks - b.capture_fallbacks : b.capture_fallbacks - a.capture_fallbacks;
+  if (delta != 1) return false;
+  StackHead *winner = reverse ? right : left, *alternative = reverse ? left : right;
+  if (reverse) {
+    Subtree first = pair.preferred;
+    pair.preferred = pair.fallback;
+    pair.fallback = first;
+  }
+  uint32_t context = self->pack_capture(self->name_role_payload, winner->name_role_context_id,
+                                        alternative->name_role_context_id, pair);
+  if (!context) return false;
+  winner->name_role_context_id = context;
+  merge->preferred = reverse ? 1 : -1;
+  return true;
+}
+
 bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2) {
   StackHead *left = array_get(&self->heads, version1), *right = array_get(&self->heads, version2);
   StackMerge merge;
-  if (!stack__prepare_merge(self, left, right, &merge, StackRoleJoinExact)) {
+  if (!stack__prepare_merge(self, left, right, &merge, StackRoleJoinExact) &&
+      !stack__pack_capture(self, left, right, &merge)) {
     if (merge.preferred && left->node->state != ERROR_STATE) {
       StackHead *winner = merge.preferred > 0 ? right : left;
       StackHead *alternative = merge.preferred > 0 ? left : right;
