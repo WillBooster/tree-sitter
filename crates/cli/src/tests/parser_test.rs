@@ -2151,19 +2151,24 @@ fn test_parameter_choices_across_scope_exits() {
         );
     }
 
-    let repeated = format!(
-        "type T; {}{}",
-        "fn(int T) { T(j); ".repeat(32),
-        "}".repeat(32)
-    );
-    let tree = parser.parse(&repeated).unwrap();
-    let root = tree.root_node();
-    assert!(!root.has_error());
-    for (start, text) in repeated.match_indices("T(j);") {
-        let statement = root
-            .descendant_for_byte_range(start, start + text.len())
-            .unwrap();
-        assert_eq!(statement.kind(), "call", "at {start}");
+    for prefix in ["fn(int T) { T(j); ", "fn(int T) { { T(j); } "] {
+        for (tail, parameter, statement) in [
+            ("", "named", "call"),
+            ("{{ T(!); }}", "abstract", "declaration"),
+        ] {
+            let source = format!("type T; {}{tail}{}", prefix.repeat(32), "}".repeat(32));
+            let tree = parser.parse(&source).unwrap();
+            let root = tree.root_node();
+            assert!(!root.has_error());
+            for (text, expected) in [("int T", parameter), ("T(j);", statement)] {
+                for (start, _) in source.match_indices(text) {
+                    let node = root
+                        .descendant_for_byte_range(start, start + text.len())
+                        .unwrap();
+                    assert_eq!(node.kind(), expected, "{source} at {start}");
+                }
+            }
+        }
     }
 
     for (outer, inner) in [

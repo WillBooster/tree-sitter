@@ -185,6 +185,7 @@ typedef struct {
   StackCapture trees;
   uint32_t previous;
   uint32_t fallbacks;
+  uint32_t spelling;
 } NameCapture;
 
 typedef struct {
