@@ -327,7 +327,11 @@ static bool stack__subtree_is_equivalent(const TSLanguage *language, Subtree lef
     wb_ts_subtree_unshared_child_count(left, language) == wb_ts_subtree_unshared_child_count(right, language);
 }
 
-// Compares everything that makes two subtrees equivalent except their child counts.
+forceinline bool stack__same_byte_lengths(Subtree left, Subtree right) {
+  return ts_subtree_padding_bytes(left) == ts_subtree_padding_bytes(right) &&
+    ts_subtree_size_bytes(left) == ts_subtree_size_bytes(right);
+}
+
 static bool stack__subtree_matches(Subtree left, Subtree right) {
   if (left.bits == right.bits) return true;
   if (!left.ptr || !right.ptr) return false;
@@ -337,8 +341,7 @@ static bool stack__subtree_matches(Subtree left, Subtree right) {
   if (ts_subtree_error_cost(left) > 0 && ts_subtree_error_cost(right) > 0) return true;
 
   return (
-    ts_subtree_padding(left).bytes == ts_subtree_padding(right).bytes &&
-    ts_subtree_size(left).bytes == ts_subtree_size(right).bytes &&
+    stack__same_byte_lengths(left, right) &&
     ts_subtree_extra(left) == ts_subtree_extra(right) &&
     ts_subtree_trailing_extra(left) == ts_subtree_trailing_extra(right) &&
     ts_subtree_identifier_roles(left) == ts_subtree_identifier_roles(right) &&
@@ -1696,8 +1699,7 @@ static int stack__compare_completed_links(const SubtreePool *pool, StackLink lef
   Subtree a = left.subtree, b = right.subtree;
   if (left.node != right.node || !a.ptr || !b.ptr || !ts_subtree_child_count(a) || !ts_subtree_child_count(b)) return 0;
   if (ts_subtree_error_cost(a) || ts_subtree_error_cost(b) || ts_subtree_extra(a) || ts_subtree_extra(b)) return 0;
-  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || ts_subtree_padding(a).bytes != ts_subtree_padding(b).bytes ||
-      ts_subtree_size(a).bytes != ts_subtree_size(b).bytes) return 0;
+  if (ts_subtree_symbol(a) != ts_subtree_symbol(b) || !stack__same_byte_lengths(a, b)) return 0;
   TSRoleRank left_rank = ts_subtree_dynamic_precedence(a), right_rank = ts_subtree_dynamic_precedence(b);
   if (left_rank == right_rank) return 0;
   TSRoleTuple l = ts_rank_tuple(pool->role_store, left_rank), r = ts_rank_tuple(pool->role_store, right_rank);
@@ -1763,8 +1765,8 @@ static bool stack__same_list_boundary(Subtree tree, Subtree reference) {
   if (ts_subtree_symbol(tree) != ts_subtree_symbol(reference) ||
       ts_subtree_child_count(tree) != 2 || ts_subtree_child_count(reference) != 2) return false;
   // The surrounding spans already match. The last item must also start at the same byte.
-  return ts_subtree_total_size(ts_subtree_children(tree)[1]).bytes ==
-    ts_subtree_total_size(ts_subtree_children(reference)[1]).bytes;
+  return ts_subtree_total_bytes(ts_subtree_children(tree)[1]) ==
+    ts_subtree_total_bytes(ts_subtree_children(reference)[1]);
 }
 
 static bool stack__best_completed_rank(const Stack *stack, const StackNode *node, StackNode *predecessor,
@@ -1774,8 +1776,7 @@ static bool stack__best_completed_rank(const Stack *stack, const StackNode *node
     Subtree tree = links[i].subtree;
     if (links[i].node != predecessor || !tree.ptr || !ts_subtree_child_count(tree) ||
         ts_subtree_error_cost(tree) || ts_subtree_extra(tree) || !stack__same_list_boundary(tree, reference) ||
-        ts_subtree_padding(tree).bytes != ts_subtree_padding(reference).bytes ||
-        ts_subtree_size(tree).bytes != ts_subtree_size(reference).bytes) return false;
+        !stack__same_byte_lengths(tree, reference)) return false;
     TSRoleRank rank = ts_subtree_dynamic_precedence(tree);
     if (!i || ts_rank_better(stack->subtree_pool->role_store, rank, *best)) *best = rank;
   }

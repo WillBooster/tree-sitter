@@ -500,7 +500,7 @@ static inline TSNode ts_node__descendant_for_point_range(
 // TSNode - public
 
 uint32_t wb_ts_node_end_byte(TSNode self) {
-  return wb_ts_node_start_byte(self) + ts_subtree_size(ts_node__subtree(self)).bytes;
+  return wb_ts_node_start_byte(self) + ts_subtree_size_bytes(ts_node__subtree(self));
 }
 
 TSPoint wb_ts_node_end_point(TSNode self) {
