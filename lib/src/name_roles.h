@@ -588,7 +588,7 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
-static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, bool);
+static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, uint16_t);
 
 static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
   if (!key) return;
@@ -610,19 +610,21 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
   uint32_t before = scope->names;
   scope->names = name_map_put(maps, before, key, binding->role);
   if (!scope->collect_locals) return;
-  uint16_t shadowed = name_check_parameter_reuse(self, scope, key, false);
+  uint16_t shadowed = name_check_parameter_reuse(self, scope, key, 0);
   binding->repeated_parameter |= shadowed && shadowed != binding->role;
   scope->locals = before == scope->locals ? scope->names : name_map_put(maps, scope->locals, key, binding->role);
 }
 
-static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scope, uint32_t key, bool leading_use) {
+static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scope, uint32_t key, uint16_t use) {
   NameRolesWorkspace *workspace = self->name_roles;
   NameMapPool *maps = &workspace->maps;
-  if (!(scope->closing_destination >> 16) || !key || !name_map_get(maps, scope->locals, key)) return 0;
+  if (!(scope->closing_destination >> 16) || !key) return 0;
+  uint32_t local = name_map_get(maps, scope->locals, key);
+  if (!local || local == use) return 0;
   uint32_t names = name_scope_enclosing_names(self, scope->parent);
   uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
   if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE && !name_map_get(maps, scope->invalidated, key)) return role;
-  if (leading_use && workspace->list_pass != NameListsResolving) {
+  if (use && workspace->list_pass != NameListsResolving) {
     uint32_t keys = name_map_get(maps, workspace->reused_names, scope->opening_byte);
     keys = name_map_put(maps, keys, key, 1);
     workspace->reused_names = name_map_put(maps, workspace->reused_names, scope->opening_byte, keys);
@@ -843,12 +845,21 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
   }
 }
 
+static uint16_t name_role_use_flags(const TSLanguage *, TSSymbol);
+
 static bool name_check_parameter_use(TSParser *self, const NameScope *scope, Subtree tree, Length start) {
   if (!(scope->closing_destination >> 16) || (!scope->locals && !scope->file_names)) return false;
   TSRoleTuple rank = ts_rank_tuple(self->tree_pool.role_store, ts_subtree_dynamic_precedence(tree));
-  while (ts_subtree_child_count(tree)) tree = ts_subtree_children(tree)[0];
+  TSSymbol parent = 0;
+  while (ts_subtree_child_count(tree)) {
+    parent = ts_subtree_symbol(tree);
+    tree = ts_subtree_children(tree)[0];
+  }
   uint32_t key = name_role_leaf_spelling(self, tree, 0, start, false);
-  name_check_parameter_reuse(self, scope, key, true);
+  uint16_t use = self->language->name_roles[parent] & NameRoleValueMask;
+  if (use && !(name_role_use_flags(self->language, parent) & NameRoleUseFile)) {
+    name_check_parameter_reuse(self, scope, key, use);
+  }
   return key && !rank.cost && rank.score > 0 && name_map_get(&self->name_roles->maps, scope->file_names, key);
 }
 
