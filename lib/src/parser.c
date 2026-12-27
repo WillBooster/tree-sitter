@@ -64,7 +64,7 @@ _Static_assert(
 );
 static const unsigned MAX_VERSION_COUNT = (TREE_SITTER_MAX_VERSION_COUNT) | 0;
 static const StackRoleBudget ROLE_BUDGET = {
-  .ranked = (TREE_SITTER_MAX_VERSION_COUNT) + MAX_VERSION_COUNT_OVERFLOW,
+  .ranked = (unsigned)(TREE_SITTER_MAX_VERSION_COUNT) + MAX_VERSION_COUNT_OVERFLOW,
   .distinct = 9ull * (TREE_SITTER_MAX_VERSION_COUNT),
 };
 static const unsigned MAX_SUMMARY_DEPTH = 16;
