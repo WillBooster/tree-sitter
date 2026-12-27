@@ -218,7 +218,7 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
     !name_map_equal(&self->name_roles->maps, name_scope_borrow(self, left)->locals, name_scope_borrow(self, right)->locals);
 }
 
-static uint32_t name_scope_enclosing_names(TSParser *, uint32_t);
+static uint32_t name_scope_enclosing_names(const TSParser *, uint32_t);
 static StackParameterChoice name_parameter_choice(TSParser *, const NameScope *, const NameScope *);
 
 static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x, const NameScope *y, StackRolePreference *preference) {
@@ -237,7 +237,7 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   return preference->parameters != StackParametersNone;
 }
 
-static uint32_t name_scope_enclosing_names(TSParser *self, uint32_t parent) {
+static uint32_t name_scope_enclosing_names(const TSParser *self, uint32_t parent) {
   const NameScope *scope = name_scope_borrow(self, parent);
   while (scope->collect_locals) scope = name_scope_borrow(self, scope->parent);
   return scope->names;
@@ -537,6 +537,8 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
     ? name_map_put(maps, names, key, ((uint32_t)group << 16) | binding->role) : name_map_remove(maps, names, key);
 }
 
+static bool name_role_repeats_shadow(const TSParser *, const NameBinding *, uint32_t);
+
 static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
   if (!key) {
     return;
@@ -559,11 +561,21 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
     uint32_t before = binding->scope.names;
     binding->scope.names = name_map_put(maps, before, key, binding->role);
     if (!binding->scope.collect_locals) return;
-    binding->repeated_parameter |= (binding->scope.closing_destination >> 16) && name_map_get(maps, binding->scope.locals, key);
+    binding->repeated_parameter |= name_role_repeats_shadow(self, binding, key);
     binding->scope.locals = before == binding->scope.locals
                               ? binding->scope.names
                               : name_map_put(maps, binding->scope.locals, key, binding->role);
   }
+}
+
+static bool name_role_repeats_shadow(const TSParser *self, const NameBinding *binding, uint32_t key) {
+  const NameScope *scope = &binding->scope;
+  NameMapPool *maps = &self->name_roles->maps;
+  if (!(scope->closing_destination >> 16) || !name_map_get(maps, scope->locals, key) ||
+      name_map_get(maps, scope->invalidated, key)) return false;
+  uint32_t names = name_scope_enclosing_names(self, scope->parent);
+  uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
+  return role && role != NAME_MAP_BOUND_WITHOUT_ROLE && role != binding->role;
 }
 
 enum { NameSpineThreshold = 32 };

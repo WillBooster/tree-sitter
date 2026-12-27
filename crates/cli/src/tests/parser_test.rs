@@ -2156,7 +2156,7 @@ fn test_parameter_choices_across_scope_exits() {
         )
     };
     for (source, parameter_kind, statement_kind) in [
-        ("fn(int T, T) { T(j); }", "abstract", "call"),
+        ("type T; fn(int T, T) { T(j); }", "abstract", "call"),
         (
             "type A, B; fn(int A, int T, int D, int B) { A(!); T(j); D(!); B(!); }",
             "named",
