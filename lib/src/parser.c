@@ -158,6 +158,7 @@ typedef struct {
   uint32_t closing_destination;
   uint32_t transferred_names;
   uint32_t packed;     // Spelling to capture. A local binding hides the enclosing choice.
+  uint32_t deferred_fallbacks;
   uint32_t decisions;  // Declarator start to selected capture. This survives the closing brace until reduction.
   uint32_t joined_names;
   uint32_t joined_invalidated;
@@ -172,7 +173,7 @@ typedef struct {
   bool has_otherwise;
 } NameScope;
 
-_Static_assert(sizeof(NameScope) == 84, "interned scope records must have no padding");
+_Static_assert(sizeof(NameScope) == 88, "interned scope records must have no padding");
 
 typedef struct {
   uint32_t left, right, index;
@@ -181,6 +182,7 @@ typedef struct {
 typedef struct {
   StackCapture trees;
   uint32_t previous;
+  uint32_t fallbacks;
   uint32_t role;
 } NameCapture;
 
@@ -477,6 +479,8 @@ static ErrorComparison ts_parser__compare_ranked_versions(
   return comparison;
 }
 
+static TSRoleRank name_scope_version_rank(TSParser *, StackVersion, TSRoleRank);
+
 static ErrorStatus ts_parser__version_status(
   TSParser *self,
   StackVersion version
@@ -484,10 +488,12 @@ static ErrorStatus ts_parser__version_status(
   unsigned cost = wb_ts_stack_error_cost(self->stack, version);
   bool is_paused = wb_ts_stack_is_paused(self->stack, version);
   if (is_paused) cost += ERROR_COST_PER_SKIPPED_TREE;
+  TSRoleRank rank = wb_ts_stack_dynamic_precedence(self->stack, version);
+  if (self->tree_pool.role_store && self->name_roles->alternatives.size) rank = name_scope_version_rank(self, version, rank);
   return (ErrorStatus) {
     .cost = cost,
     .node_count = wb_ts_stack_node_count_since_error(self->stack, version),
-    .dynamic_precedence = wb_ts_stack_dynamic_precedence(self->stack, version),
+    .dynamic_precedence = rank,
     .is_in_error = is_paused || wb_ts_stack_state(self->stack, version) == ERROR_STATE,
     .is_paused = is_paused,
     .is_unconfirmed = wb_ts_stack_has_unconfirmed_missing_token(self->stack, version),

@@ -2122,6 +2122,21 @@ fn test_parameter_choices_across_scope_exits() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
+    let repeated = format!(
+        "type T; {}{}",
+        "fn(int T) { T(j); ".repeat(32),
+        "}".repeat(32)
+    );
+    let tree = parser.parse(&repeated).unwrap();
+    let root = tree.root_node();
+    assert!(!root.has_error());
+    for (start, text) in repeated.match_indices("T(j);") {
+        let statement = root
+            .descendant_for_byte_range(start, start + text.len())
+            .unwrap();
+        assert_eq!(statement.kind(), "call", "at {start}");
+    }
+
     for (outer, inner) in [
         ("ZYVXUT", "fn(int V) { fn(int Z) { V(j); Z(j); } V(j); }"),
         ("UXTZTUY", "fn(int Z) { fn(int W) { Z(j); W(j); } Z(j); }"),
@@ -2134,7 +2149,9 @@ fn test_parameter_choices_across_scope_exits() {
     ] {
         let mut source = String::from("type T, U, V, W, X, Y, Z; ");
         for name in outer.chars() {
-            source.push_str(&format!("fn(int {name}) {{ "));
+            source.push_str("fn(int ");
+            source.push(name);
+            source.push_str(") { ");
         }
         let start = source.len();
         source.push_str(inner);

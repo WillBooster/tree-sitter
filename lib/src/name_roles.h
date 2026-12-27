@@ -73,6 +73,7 @@ static uint32_t name_scope_agreement(TSParser *self, ScopeJoinStep pair, uint32_
     .captures = x.captures,
     .packed = x.packed,
     .decisions = x.decisions,
+    .deferred_fallbacks = x.deferred_fallbacks,
   };
   if (x.pending_scope == y.pending_scope && x.pending_scope) {
     joined.pending = name_map_merge(maps, x.pending, y.pending, NameMapLocalAlternatives);
@@ -304,6 +305,7 @@ static void name_scope_close(TSParser *self, NameScope *scope, uint16_t kind) {
   NameScope outer = name_scope_load(self, scope->parent);
   outer.captures = scope->captures;
   outer.decisions = scope->decisions;
+  outer.deferred_fallbacks = scope->deferred_fallbacks;
   outer.file_names = scope->choice
     ? name_scope_end_choice(maps, scope, scope->joined_file_names, scope->file_names, outer.file_names, NameMapFileAgreement)
     : scope->file_names;
@@ -393,6 +395,7 @@ static void name_scope_open(TSParser *self, StackVersion version, NameScope *sco
     .transferred_names = entering,
     .packed = name_scope_shadow(&self->name_roles->maps, scope->packed, entering),
     .decisions = scope->decisions,
+    .deferred_fallbacks = scope->deferred_fallbacks,
     .collect_locals = destination || share_locals,
     .file_names = scope->file_names,
     .names = names,
@@ -740,7 +743,8 @@ static uint32_t name_scope_pack_capture(void *payload, uint32_t named, uint32_t 
   if (role == name_map_get(maps, x.transferred_names, key)) return named;
   wb_ts_subtree_retain(pair.preferred);
   wb_ts_subtree_retain(pair.fallback);
-  array_push(&workspace->alternatives, ((NameCapture){pair, previous, role}));
+  uint32_t fallbacks = previous ? array_get(&workspace->alternatives, previous - 1)->fallbacks + 1 : 1;
+  array_push(&workspace->alternatives, ((NameCapture){pair, previous, fallbacks, role}));
   x.packed = name_map_put(maps, x.packed, key, workspace->alternatives.size);
   return name_scope_save(self, x);
 }
@@ -768,6 +772,7 @@ static void name_scope_expand(TSParser *self, StackVersion version, Subtree toke
   NameCapture capture = *array_get(&workspace->alternatives, id - 1);
   if (name_map_get(maps, scope.decisions, capture.trees.start)) return;
   NameScope fallback = scope;
+  fallback.deferred_fallbacks += capture.fallbacks;
   scope.decisions = name_map_put(maps, scope.decisions, capture.trees.start, id | NAME_CAPTURE_NAMED);
   fallback.decisions = name_map_put(maps, fallback.decisions, capture.trees.start, id);
   StackVersion alternate = wb_ts_stack_copy_version(self->stack, version);
@@ -809,9 +814,21 @@ static void name_scope_apply_fallback(TSParser *self, NameScope *scope, NameCapt
     uint32_t prior = array_get(&self->name_roles->alternatives, capture.previous - 1)->trees.start;
     scope->decisions = name_map_put(&self->name_roles->maps, scope->decisions, prior, capture.previous);
   }
+  scope->deferred_fallbacks--;
   wb_ts_subtree_retain(capture.trees.fallback);
   wb_ts_subtree_release(&self->tree_pool, *child);
   *child = capture.trees.fallback;
+}
+
+static TSRoleRank name_scope_version_rank(TSParser *self, StackVersion version, TSRoleRank rank) {
+  uint32_t context = *wb_ts_stack_name_roles(self->stack, version);
+  // The selected declarator contributes its own penalty only once the function reduces.
+  uint32_t count = name_scope_borrow(self, context)->deferred_fallbacks;
+  if (!count) return rank;
+  TSNameRoleStore *store = self->tree_pool.role_store;
+  TSRoleTuple tuple = ts_rank_tuple(store, rank);
+  tuple.capture_fallbacks = count > UINT32_MAX - tuple.capture_fallbacks ? UINT32_MAX : tuple.capture_fallbacks + count;
+  return wb_ts_rank_save(store, tuple);
 }
 
 static uint32_t name_roles_at_leaf(TSParser *self, uint32_t context, Subtree child, Length start) {

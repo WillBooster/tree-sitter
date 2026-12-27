@@ -1907,6 +1907,8 @@ static bool stack__pack_capture(Stack *self, StackHead *left, StackHead *right, 
   TSRoleTuple b = ts_rank_tuple(store, ts_subtree_dynamic_precedence(pair.fallback));
   if (a.cost != b.cost || a.capture_fallbacks == b.capture_fallbacks) return false;
   bool reverse = a.capture_fallbacks > b.capture_fallbacks;
+  uint32_t delta = reverse ? a.capture_fallbacks - b.capture_fallbacks : b.capture_fallbacks - a.capture_fallbacks;
+  if (delta != 1) return false;
   StackHead *winner = reverse ? right : left, *alternative = reverse ? left : right;
   if (reverse) {
     Subtree first = pair.preferred;
