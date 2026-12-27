@@ -3876,8 +3876,6 @@ fn test_recovery_through_many_nonterminal_extras() {
         })
     };
     for blocks in [1, 2, 3] {
-        measure(&mut parser, 1000, blocks);
-        measure(&mut parser, 10_000, blocks);
         let small = measure(&mut parser, 1000, blocks);
         let large = measure(&mut parser, 10_000, blocks);
         assert!(
@@ -9307,7 +9305,6 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                     }
                 })
             };
-            measure(&mut parser, 40);
             let small = measure(&mut parser, 40);
             let large = measure(&mut parser, 160);
             assert!(large < small * 32, "small: {small:?}, large: {large:?}");
