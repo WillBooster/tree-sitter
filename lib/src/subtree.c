@@ -22,7 +22,7 @@
 // many blocks of at most 4 KiB let the allocator return the memory. A request just above a size
 // class (e.g., 4096 + 32 bytes) would also be rounded up to the next class.
 #define TREE_ARENA_SLAB_BYTES 4096u
-#define SPARE_CHILD_CAPACITY 4
+#define SPARE_CHILD_CAPACITY 8
 #define TREE_ARENA_SLAB_WORDS ((TREE_ARENA_SLAB_BYTES - sizeof(TreeArenaSlab)) / sizeof(uint64_t))
 #define SUBTREE_HEADER_WORDS (sizeof(SubtreeHeapData) / sizeof(uint64_t))
 
