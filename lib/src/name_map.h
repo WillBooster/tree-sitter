@@ -148,11 +148,12 @@ static uint32_t name_map_unmatched(uint32_t id, NameMapMerge mode) {
   return mode == NameMapLocalAlternatives && id ? id | NAME_MAP_OPTIONAL : id;
 }
 
-static uint32_t name_map_join_binding(NameMapPool *pool, NameMapNode x, NameMapNode y) {
+static uint32_t name_map_join_binding(NameMapPool *pool, NameMapNode x, NameMapNode y, NameMapMerge mode) {
   if (x.child[1] && y.child[1] && x.child[1] != y.child[1]) {
     return name_map_leaf(pool, x.prefix, NAME_MAP_BOUND_WITHOUT_ROLE);
   }
   uint32_t a = x.child[0], b = y.child[0];
+  if (mode == NameMapOverlay) b &= ~NAME_MAP_OPTIONAL;
   uint32_t preferred = (uint16_t)a == (uint16_t)b ? (uint16_t)a : NAME_MAP_BOUND_WITHOUT_ROLE;
   uint32_t left = x.child[1] ? a >> 16 : a;
   uint32_t right = y.child[1] ? b >> 16 : b;
@@ -163,9 +164,9 @@ static uint32_t name_map_join_binding(NameMapPool *pool, NameMapNode x, NameMapN
 
 static uint32_t name_map_merge_leaf(NameMapPool *pool, uint32_t a, uint32_t b, NameMapMerge mode) {
   NameMapNode x = name_map_node(pool, a), y = name_map_node(pool, b);
-  if (mode == NameMapAgreement && (x.child[1] || y.child[1])) return name_map_join_binding(pool, x, y);
   uint32_t left = x.child[0], right = y.child[0];
-  if (mode == NameMapOverlay && !(right & NAME_MAP_OPTIONAL)) return b;
+  if (mode == NameMapOverlay && (y.child[1] || !(right & NAME_MAP_OPTIONAL))) return b;
+  if (x.child[1] || y.child[1]) return name_map_join_binding(pool, x, y, mode);
   uint32_t optional = (mode == NameMapOverlay ? left : left | right) & NAME_MAP_OPTIONAL;
   if (name_map_requires_agreement(mode) && optional) return 0;
   uint32_t role = left & ~NAME_MAP_OPTIONAL;

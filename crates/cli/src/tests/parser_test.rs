@@ -2122,18 +2122,31 @@ fn test_parameter_choices_across_scope_exits() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
-    for (source, expected) in [
+    for (source, parameter_kind, statement_kind) in [
         (
             "type T; fn(int T) { maybe value T; otherwise T(!); end T(j); }",
+            "abstract",
             "declaration",
         ),
         (
             "type T; fn(int T) { T(!); maybe value T; otherwise value T; end T(j); }",
+            "abstract",
             "call",
         ),
         (
             "type T; fn(int T) { maybe value T; { unknown U; } end
              fn(int U) { fn(int T) { fn(int U) { fn(int T) { T(j); T(!); } } } } }",
+            "abstract",
+            "declaration",
+        ),
+        (
+            "type T; fn(int T) { fn(maybe T end) { T(j); } }",
+            "named",
+            "call",
+        ),
+        (
+            "type T; fn(int T) { fn(maybe T otherwise U end) { T(j); T(!); } }",
+            "abstract",
             "declaration",
         ),
     ] {
@@ -2146,13 +2159,13 @@ fn test_parameter_choices_across_scope_exits() {
             root.descendant_for_byte_range(parameter, parameter + 5)
                 .unwrap()
                 .kind(),
-            "abstract"
+            parameter_kind
         );
         assert_eq!(
             root.descendant_for_byte_range(statement, statement + 5)
                 .unwrap()
                 .kind(),
-            expected
+            statement_kind
         );
     }
 
