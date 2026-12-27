@@ -11,6 +11,7 @@
 
 #define INITIAL_LINK_CAPACITY 4
 #define MAX_SPARE_LINK_ARRAYS 3
+#define MAX_SPARE_MERGE_FRAMES 8
 #define LINK_DEDUPLICATION_THRESHOLD 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
@@ -158,6 +159,13 @@ typedef struct {
   uint32_t context, depth;
 } BudgetCandidate;
 
+typedef struct {
+  StackNode *parent;
+  StackLink existing;
+  StackNode *source;
+  unsigned next_link;
+} StackLinkMerge;
+
 struct Stack {
   uint32_t state_count;
   bool has_ambiguous_extras;
@@ -168,6 +176,7 @@ struct Stack {
   StackSliceArray pop_all_slices;
   bool pop_all_started;
   StackNodePool node_pool;
+  Array(StackLinkMerge) merge_path;
   StackNode *base_node;
   SubtreePool *subtree_pool;
   uint64_t recovery_generation;
@@ -350,19 +359,11 @@ static void stack__invalidate_extra_chains(Stack *stack, const StackNode *node) 
 }
 
 typedef struct {
-  StackNode *parent;
-  StackLink existing;
-  StackNode *source;
-  unsigned next_link;
-} StackLinkMerge;
-
-typedef struct {
   const StackNode *existing;
   const StackNode *source;
 } StackNodePair;
 
 typedef struct {
-  Array(StackLinkMerge) path;
   // A hash set of the pairs that several paths can reach. Merging a pair again changes nothing, but the number of paths
   // can double with every ambiguity below the merged heads.
   Array(StackNodePair) pair_slots;
@@ -410,22 +411,22 @@ static void stack_node_append_link(StackNodePool *pool, StackNode *node, StackLi
 }
 
 static void stack_node_add_link(Stack *stack, StackNode *self, StackLink link) {
-  StackLinkMergeState merge = {.path = array_new(), .pair_slots = array_new()};
+  StackLinkMergeState merge = {0};
   for (;;) {
     stack_node_add_one_link(stack, self, link, &merge);
-    while (merge.path.size > 0) {
-      StackLinkMerge *frame = array_back(&merge.path);
+    while (stack->merge_path.size > 0) {
+      StackLinkMerge *frame = array_back(&stack->merge_path);
       if (frame->next_link < stack_node_link_count(frame->source)) {
         self = frame->existing.node;
         link = stack_node_links_const(frame->source)[frame->next_link++];
         break;
       }
       stack_node_finish_merge(frame->parent, frame->existing, stack->subtree_pool, true);
-      merge.path.size--;
+      stack->merge_path.size--;
     }
-    if (merge.path.size == 0) break;
+    if (stack->merge_path.size == 0) break;
   }
-  array_delete(&merge.path);
+  if (stack->merge_path.capacity > MAX_SPARE_MERGE_FRAMES) array_delete(&stack->merge_path);
   array_delete(&merge.pair_slots);
 }
 
@@ -511,7 +512,7 @@ static bool stack_node__try_merge_link(
   }
   if (!same_predecessor && stack_node__start_pair_merge(merge, existing_link->node, link.node)) {
     stack_node_expand_extra_groups(stack, link.node);
-    array_push(&merge->path, ((StackLinkMerge) {.parent = self, .existing = *existing_link, .source = link.node}));
+    array_push(&stack->merge_path, ((StackLinkMerge) {.parent = self, .existing = *existing_link, .source = link.node}));
   } else {
     stack_node_finish_merge(self, *existing_link, subtree_pool, subtree_changed || !same_predecessor);
   }
@@ -1079,6 +1080,7 @@ void wb_ts_stack_delete(Stack *self) {
   }
   array_delete(&self->heads);
   array_delete(&self->budget_candidates);
+  array_delete(&self->merge_path);
   while (self->node_pool.spare_count) ts_free(self->node_pool.spare_links[--self->node_pool.spare_count]);
   while (self->node_pool.head) {
     StackNode *node = self->node_pool.head;
