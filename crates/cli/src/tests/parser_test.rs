@@ -3845,7 +3845,7 @@ fn test_recovery_through_many_nonterminal_extras() {
     let line = "#pragma warning disable x #:x\n";
     let measure = |parser: &mut Parser, count: usize, blocks: usize| {
         let source = format!("{}x;", line.repeat(count)).repeat(blocks);
-        fastest_thread_time_per_run(Duration::from_millis(100), || {
+        warmed_thread_time_per_run(|| {
             let tree = parser.parse(&source).unwrap();
             let root = tree.root_node();
             assert!(root.has_error());
@@ -3860,8 +3860,6 @@ fn test_recovery_through_many_nonterminal_extras() {
         })
     };
     for blocks in [1, 2, 3] {
-        measure(&mut parser, 1000, blocks);
-        measure(&mut parser, 10_000, blocks);
         let small = measure(&mut parser, 1000, blocks);
         let large = measure(&mut parser, 10_000, blocks);
         assert!(
@@ -3869,6 +3867,11 @@ fn test_recovery_through_many_nonterminal_extras() {
             "blocks: {blocks}, small: {small:?}, large: {large:?}"
         );
     }
+}
+
+fn warmed_thread_time_per_run(mut run: impl FnMut()) -> Duration {
+    run();
+    fastest_thread_time_per_run(Duration::from_millis(100), run)
 }
 
 /// The fastest of three per-run averages of the thread CPU time `run` takes. Each average repeats `run`
@@ -9273,7 +9276,7 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                 if has_error {
                     source.insert_str(error_offset, "x ");
                 }
-                fastest_thread_time_per_run(Duration::from_millis(100), || {
+                warmed_thread_time_per_run(|| {
                     let tree = parser.parse(&source).unwrap();
                     let root = tree.root_node();
                     assert_eq!(root.has_error(), has_error);
@@ -9291,7 +9294,6 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                     }
                 })
             };
-            measure(&mut parser, 40);
             let small = measure(&mut parser, 40);
             let large = measure(&mut parser, 160);
             assert!(large < small * 32, "small: {small:?}, large: {large:?}");
