@@ -485,6 +485,7 @@ typedef struct {
   uint16_t role;
   uint16_t next;
   bool only_when_bound;
+  bool repeated_parameter;
 } NameBinding;
 
 static bool name_role_is_identifier(const TSLanguage *language, TSSymbol symbol) {
@@ -535,6 +536,7 @@ static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
     uint32_t before = binding->scope.names;
     binding->scope.names = name_map_put(maps, before, key, binding->role);
     if (!binding->scope.collect_locals) return;
+    binding->repeated_parameter |= (binding->scope.closing_destination >> 16) && name_map_get(maps, binding->scope.locals, key);
     binding->scope.locals = before == binding->scope.locals
                               ? binding->scope.names
                               : name_map_put(maps, binding->scope.locals, key, binding->role);
@@ -690,6 +692,8 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
   }
 }
 
+static void name_role_add_mismatch(TSParser *, MutableSubtree);
+
 // code-gauge-allow functionCognitiveComplexity -- scope events and bindings share the same reduction context
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
                                              const uint16_t *op, bool has_lookahead) {
@@ -712,6 +716,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
     }
     if (*op == NameRoleBind || *op == NameRoleFileBind) name_role_apply_binding(self, node, op, &binding);
   }
+  if (binding.repeated_parameter) name_role_add_mismatch(self, parent);
   name_retire_consumed_captures(self, node, &binding.scope);
   if (memcmp(&original, &binding.scope, sizeof(original))) {
     *id = name_scope_save(self, binding.scope);
@@ -1071,7 +1076,10 @@ static bool name_role_contradicts_reduction(TSParser *self, StackVersion version
 
 static TS_NOINLINE void ts_name_roles_rank_reduction(TSParser *self, StackVersion version,
                                                      MutableSubtree parent, const NameRoleConflict *conflict) {
-  if (!name_role_contradicts_reduction(self, version, parent, conflict)) return;
+  if (name_role_contradicts_reduction(self, version, parent, conflict)) name_role_add_mismatch(self, parent);
+}
+
+static void name_role_add_mismatch(TSParser *self, MutableSubtree parent) {
   TSRoleRank mismatch = wb_ts_rank_save(self->tree_pool.role_store, (TSRoleTuple){.cost = 1});
   parent.ptr->dynamic_precedence = ts_rank_add(self->tree_pool.role_store, parent.ptr->dynamic_precedence, mismatch);
 }
