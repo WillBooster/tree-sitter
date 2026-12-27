@@ -188,6 +188,14 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
     !name_map_equal(&self->name_roles->maps, name_scope_borrow(self, left)->locals, name_scope_borrow(self, right)->locals);
 }
 
+static bool name_scope_distinct_parameters(TSParser *self, const NameScope *x, const NameScope *y) {
+  NameMapPool *maps = &self->name_roles->maps;
+  if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return false;
+  uint32_t a = name_map_merge(maps, x->locals, name_scope_borrow(self, x->parent)->names, NameMapShadowed);
+  uint32_t b = name_map_merge(maps, y->locals, name_scope_borrow(self, y->parent)->names, NameMapShadowed);
+  return !name_map_equal(maps, a, b);
+}
+
 // code-gauge-allow functionCognitiveComplexity -- ancestor agreement and cached parent-pair results are resolved on the same iterative path
 // code-gauge-allow functionNcss -- the descent and unwind must share exact scope-pair identities
 static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, StackRoleJoinMode mode, bool *prefer_local_path) {
@@ -209,7 +217,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, St
     bool different_handoff = require_same_scopes && (
       !name_map_equal(&workspace->maps, x->decisions, y->decisions) ||
       x->closing_destination != y->closing_destination || x->pending_scope != y->pending_scope ||
-      ((x->closing_destination >> 16) && !name_map_equal(&workspace->maps, x->locals, y->locals)) ||
+      (mode == StackRoleJoinAgreement && name_scope_distinct_parameters(self, x, y)) ||
       !name_map_equal(&workspace->maps, x->transferred_names, y->transferred_names) ||
       (x->pending_scope && !name_map_equal(&workspace->maps, x->pending, y->pending))
     );

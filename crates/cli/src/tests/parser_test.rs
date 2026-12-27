@@ -2042,6 +2042,32 @@ fn test_keyword_lookup_with_overlapping_unicode_word_prefixes() {
 }
 
 #[test]
+fn test_unshadowed_parameter_alternatives() {
+    let language = get_test_fixture_language("scoped_name_roles");
+    let source =
+        "type T; fn(int A, int B, int C, int D, int E, int F, int G, int H) { A(j); H(j); }";
+    let ((), bytes) = allocations::record_allocated_bytes(|| {
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let function = root.named_child(1).unwrap();
+        let parameters = function.named_child(0).unwrap();
+        assert_eq!(parameters.named_child_count(), 8);
+        for parameter in parameters.named_children(&mut parameters.walk()) {
+            assert_eq!(parameter.kind(), "named");
+        }
+        let block = function.named_child(1).unwrap();
+        assert_eq!(block.named_child_count(), 2);
+        for statement in block.named_children(&mut block.walk()) {
+            assert_eq!(statement.kind(), "call");
+        }
+    });
+    assert!(bytes < 384 * 1024, "allocated {bytes} bytes");
+}
+
+#[test]
 fn test_nested_parameter_bindings() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
