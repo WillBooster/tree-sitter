@@ -1730,8 +1730,6 @@ static bool stack__completed_role_links(const StackHead *left, const StackHead *
   return true;
 }
 
-static int stack__compare_ranks(const TSNameRoleStore *, TSRoleRank, TSRoleRank);
-
 static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right) {
   StackCapture pair = {0};
   if (!stack__completed_role_links(left, right, &pair)) return 0;
@@ -1740,7 +1738,8 @@ static int stack__preferred_completed_role_path(const Stack *stack, const StackH
   if (first == second) return 0;
   TSRoleTuple l = ts_rank_tuple(store, first), r = ts_rank_tuple(store, second);
   if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) return 0;
-  return stack__compare_ranks(store, first, second);
+  if (ts_rank_better(store, second, first)) return 1;
+  return ts_rank_better(store, first, second) ? -1 : 0;
 }
 
 static bool stack__same_small_subtree(Subtree a, Subtree b);
@@ -1752,9 +1751,8 @@ static int stack__preferred_budget_path(const Stack *stack, const StackHead *lef
   const StackNode *a = left->node, *b = right->node;
   const TSNameRoleStore *store = stack->subtree_pool->role_store;
   TSRoleTuple l = ts_rank_tuple(store, a->dynamic_precedence), r = ts_rank_tuple(store, b->dynamic_precedence);
-  if (prefer_local_path || (l.cost == r.cost && l.capture_fallbacks != r.capture_fallbacks)) {
-    int preference = stack__compare_ranks(store, a->dynamic_precedence, b->dynamic_precedence);
-    if (preference) return preference;
+  if (l.cost != r.cost ? prefer_local_path : l.capture_fallbacks != r.capture_fallbacks) {
+    return ts_rank_better(store, a->dynamic_precedence, b->dynamic_precedence) ? -1 : 1;
   }
   if (left->unconfirmed_recovery || right->unconfirmed_recovery ||
       left->has_unconfirmed_missing_token || right->has_unconfirmed_missing_token || a->error_cost) return 0;
@@ -1772,14 +1770,10 @@ static int stack__preferred_budget_path(const Stack *stack, const StackHead *lef
     if (!stack__best_completed_rank(stack, a, x[0].node, reference, &best[0]) ||
         !stack__best_completed_rank(stack, b, x[0].node, reference, &best[1])) return 0;
     if (ts_rank_tuple(store, best[0]).cost != ts_rank_tuple(store, best[1]).cost) return 0;
-    return stack__compare_ranks(store, best[0], best[1]);
+    if (ts_rank_better(store, best[1], best[0])) return 1;
+    return ts_rank_better(store, best[0], best[1]) ? -1 : 0;
   }
   return 0;
-}
-
-static int stack__compare_ranks(const TSNameRoleStore *store, TSRoleRank first, TSRoleRank second) {
-  if (ts_rank_better(store, second, first)) return 1;
-  return ts_rank_better(store, first, second) ? -1 : 0;
 }
 
 static bool stack__same_list_boundary(Subtree tree, Subtree reference) {
@@ -1852,14 +1846,17 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (merge->role_context == head2->name_role_context_id) return true;
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
-  bool prefer_local_path;
+  StackRolePreference preference = {0};
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
-                             clean ? mode : StackRoleJoinRecovery, &prefer_local_path)) return false;
-  if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
+                             clean ? mode : StackRoleJoinRecovery, &preference)) return false;
+  if (merge->preferred || mode != StackRoleJoinAgreement || !clean) return true;
+  if (preference.parameters) {
     const StackNode *a = head1->node, *b = head2->node;
-    if (prefer_local_path && (a->link_count != 1 || b->link_count != 1 ||
-        !stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node))) return false;
-    merge->preferred = stack__preferred_budget_path(self, head1, head2, prefer_local_path);
+    if (a->link_count != 1 || b->link_count != 1 ||
+        !stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node)) return false;
+    merge->preferred = preference.parameters;
+  } else {
+    merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
   }
   return true;
 }

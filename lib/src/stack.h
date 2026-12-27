@@ -30,9 +30,12 @@ typedef struct {
 } StackSummaryEntry;
 typedef Array(StackSummaryEntry) StackSummary;
 
-// Create a stack.
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
-typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, bool *);
+typedef struct {
+  int parameters;
+  bool local;
+} StackRolePreference;
+typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, StackRolePreference *);
 typedef bool (*StackNameRoleCapturePreference)(void *, uint32_t, uint32_t);
 typedef struct {
   Subtree preferred, fallback;
