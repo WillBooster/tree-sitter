@@ -2545,16 +2545,7 @@ impl Generator {
             } if self.track_extra_callers || self.name_roles.is_some() => {
                 format!("SHIFT_EXTRA_START({state})")
             }
-            ParseAction::Shift { state, .. } => {
-                let mut shift = format!("SHIFT({state})");
-                if role_shifts.snapshot.contains(&state) {
-                    shift.push_str(" | TS_PARSE_ACTION_ROLE_SNAPSHOT");
-                }
-                if role_shifts.guarded.contains(&state) {
-                    shift.push_str(" | TS_PARSE_ACTION_GUARDED_SHIFT");
-                }
-                shift
-            }
+            ParseAction::Shift { state, .. } => role_shifts.packed_shift(state),
             ParseAction::Reduce {
                 symbol,
                 child_count,
