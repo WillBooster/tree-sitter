@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #define INITIAL_LINK_CAPACITY 4
+#define MAX_SPARE_LINK_ARRAYS 3
 #define LINK_DEDUPLICATION_THRESHOLD 8
 #define MAX_PREFERRED_PATH_STEPS 8
 #define MAX_PREFERRED_SUBTREE_NODES 32
@@ -91,6 +92,8 @@ typedef struct {
 
 typedef struct {
   StackNode *head;
+  StackLink *spare_links[MAX_SPARE_LINK_ARRAYS];
+  unsigned spare_count;
   unsigned size;
 } StackNodePool;
 
@@ -193,6 +196,7 @@ static void stack_node_retain(StackNode *self) {
   ts_assert(self->ref_count != 0);
 }
 
+static void stack_node_recycle_links(StackNodePool *, StackNode *);
 static inline void stack_node_recycle(StackNodePool *pool, StackNode *node);
 
 static void stack_node_release(
@@ -216,9 +220,17 @@ static void stack_node_release(
         pending = link.node;
       }
     }
-    if (self->link_count > 1) ts_free(self->overflow.links);
+    if (self->link_count > 1) stack_node_recycle_links(pool, self);
     stack_node_recycle(pool, self);
     self = pending;
+  }
+}
+
+static void stack_node_recycle_links(StackNodePool *pool, StackNode *node) {
+  if (pool->spare_count < MAX_SPARE_LINK_ARRAYS && node->link_count <= INITIAL_LINK_CAPACITY) {
+    pool->spare_links[pool->spare_count++] = node->overflow.links;
+  } else {
+    ts_free(node->overflow.links);
   }
 }
 
@@ -376,13 +388,15 @@ static bool stack_node_same_continuation(const StackNode *left, const StackNode 
     left->after_extra == right->after_extra && left->scanner_state_id == right->scanner_state_id;
 }
 
-static void stack_node_append_link(StackNode *node, StackLink link) {
+static void stack_node_append_link(StackNodePool *pool, StackNode *node, StackLink link) {
   unsigned count = stack_node_link_count(node);
   StackLink *links = stack_node_links(node);
   if (count >= INITIAL_LINK_CAPACITY && (count & (count - 1)) == 0) {
     links = node->overflow.links = ts_realloc(links, 2 * count * sizeof(StackLink));
   } else if (count == 1) {
-    links = ts_malloc(INITIAL_LINK_CAPACITY * sizeof(StackLink));
+    links = pool->spare_count
+      ? pool->spare_links[--pool->spare_count]
+      : ts_malloc(INITIAL_LINK_CAPACITY * sizeof(StackLink));
     links[0] = node->inline_link;
     node->overflow.links = links;
   }
@@ -438,7 +452,7 @@ static void stack_node_add_one_link(
     stack_node_release(competitor->node, &stack->node_pool, subtree_pool);
     *competitor = link;
   } else {
-    stack_node_append_link(self, link);
+    stack_node_append_link(&stack->node_pool, self, link);
     unsigned node_count = stack_link_node_count(link);
     if (node_count > self->node_count) self->node_count = node_count;
   }
@@ -801,7 +815,7 @@ static StackSliceArray stack__iter(
       .path = UINT32_MAX,
     };
     if (include_subtrees && !compact && goal_subtree_count > 0) {
-      array_reserve(&new_iterator.subtrees, (uint32_t)goal_subtree_count);
+      new_iterator.subtrees = wb_ts_subtree_array_new(self->subtree_pool, (uint32_t)goal_subtree_count);
     }
     array_push(&self->iterators, new_iterator);
   }
@@ -857,7 +871,7 @@ static StackSliceArray stack__iter(
       } else if (should_pop) {
         SubtreeArray subtrees = iterator->subtrees;
         if (!should_stop) {
-          wb_ts_subtree_array_copy(subtrees, &subtrees);
+          subtrees = wb_ts_subtree_array_copy(self->subtree_pool, subtrees);
         }
         wb_ts_subtree_array_reverse(&subtrees);
         ts_stack__add_slice(
@@ -891,7 +905,9 @@ static StackSliceArray stack__iter(
           StackIterator current_iterator = *array_get(&self->iterators, i);
           array_push(&self->iterators, current_iterator);
           next_iterator = array_back(&self->iterators);
-          if (!compact) wb_ts_subtree_array_copy(next_iterator->subtrees, &next_iterator->subtrees);
+          if (!compact) {
+            next_iterator->subtrees = wb_ts_subtree_array_copy(self->subtree_pool, next_iterator->subtrees);
+          }
         }
 
         next_iterator->node = link.node;
@@ -1063,6 +1079,7 @@ void wb_ts_stack_delete(Stack *self) {
   }
   array_delete(&self->heads);
   array_delete(&self->budget_candidates);
+  while (self->node_pool.spare_count) ts_free(self->node_pool.spare_links[--self->node_pool.spare_count]);
   while (self->node_pool.head) {
     StackNode *node = self->node_pool.head;
     self->node_pool.head = node->next_free;
@@ -1378,7 +1395,7 @@ static StackSlice stack__allocate_slice(Stack *self, StackNode *head, uint32_t c
     slice.subtrees.contents = (Subtree *)parent - count;
     slice.in_parent = true;
   } else {
-    array_reserve(&slice.subtrees, count);
+    slice.subtrees = wb_ts_subtree_array_new(self->subtree_pool, count);
   }
   slice.subtrees.size = count;
   return slice;
