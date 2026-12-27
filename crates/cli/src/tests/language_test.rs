@@ -55,6 +55,14 @@ fn assert_following_keywords(parser: &mut Parser, language: &tree_sitter::Langua
             "(source_file (statement (identifier)) (statement (comment)) (statement (comment)))"
         );
     }
+    for source in ["[k1]]", "{k1}}"] {
+        let tree = parser.parse(source).unwrap();
+        assert_eq!(
+            tree.root_node().to_sexp(),
+            "(source_file (statement) (ERROR))",
+            "{source}"
+        );
+    }
 }
 
 #[test]
