@@ -2047,16 +2047,22 @@ fn test_nested_parameter_bindings() {
     let mut parser = Parser::new();
     parser.set_language(&language).unwrap();
     let names = ["T", "U", "V"];
-    for mut index in 0..names.len().pow(4) {
+    let cases = (0..names.len().pow(4)).map(|mut index| {
         let [a, b, c, d] = [(); 4].map(|()| {
             let name = names[index % names.len()];
             index /= names.len();
             name
         });
+        [a, b, c, d, "T", "U"]
+    });
+    for [a, b, c, d, e, f] in cases.chain([
+        ["V", "U", "T", "T", "T", "V"],
+        ["V", "U", "T", "T", "T", "T"],
+    ]) {
         let source = format!(
             "type T, U, V;
             fn(int {a}) {{ fn(int {b}) {{ fn(int {c}) {{ fn(int {d}) {{
-              fn(int T) {{ fn(int U) {{ T(j); U(j); }} T(j); }}
+              fn(int {e}) {{ fn(int {f}) {{ {e}(j); {f}(j); }} {e}(j); }}
               T(!); T(j); U(!); U(j);
             }} }} }} }}"
         );
@@ -2064,7 +2070,7 @@ fn test_nested_parameter_bindings() {
         let root = tree.root_node();
         assert!(!root.has_error(), "{source}");
         let mut function = root.named_child(1).unwrap();
-        for (i, name) in [a, b, c, d, "T", "U"].into_iter().enumerate() {
+        for (i, name) in [a, b, c, d, e, f].into_iter().enumerate() {
             let parameters = function.named_child(0).unwrap();
             let parameter = parameters.named_child(0).unwrap();
             let expected = if i >= 4 || name == "V" {

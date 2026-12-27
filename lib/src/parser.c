@@ -3912,8 +3912,7 @@ TSParser *wb_ts_parser_new(void) {
   TSParser *self = ts_calloc(1, sizeof(TSParser));
   wb_ts_lexer_init(&self->lexer);
   wb_ts_lexer_set_progress_callback(&self->lexer, ts_parser__check_lexer_progress, self);
-  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture,
-                               name_scope_shared_depth, name_scope_has_nested_bindings);
+  self->stack = wb_ts_stack_new(&self->tree_pool, self, ts_name_roles_join, name_scope_prefers_capture, name_scope_shared_depth);
   self->accept_version = STACK_VERSION_NONE;
   return self;
 }
