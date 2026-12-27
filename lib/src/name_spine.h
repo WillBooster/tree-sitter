@@ -30,7 +30,7 @@ static void name_spine_save(TSParser *self, uint64_t selector, uint32_t value, u
 }
 
 static const NameSubtreeValue *name_spine_cached(TSParser *, TSNode, TSFieldId);
-static bool name_is_wrapper(const TSLanguage *, Subtree, Subtree);
+static bool name_is_wrapper(const TSTree *, Subtree, Subtree);
 
 static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field, bool create, bool *wrapped) {
   NameRolesWorkspace *workspace = self->name_roles;
@@ -55,7 +55,7 @@ static uint32_t name_spine_spelling(TSParser *self, TSNode node, TSFieldId field
     }
     node = wb_ts_node_unique_direct_field(node, field);
     if (!node.id) break;
-    if (name_is_wrapper(self->language, tree, *(const Subtree *)node.id)) {
+    if (name_is_wrapper(node.tree, tree, *(const Subtree *)node.id)) {
       *wrapped = true;
       wrapper_depth = workspace->spine_nodes.size;
     }
@@ -75,32 +75,56 @@ static const NameSubtreeValue *name_spine_cached(TSParser *self, TSNode node, TS
   return NULL;
 }
 
-static bool name_is_single_identifier(const TSLanguage *, Subtree, uint32_t);
+static bool name_is_single_identifier(const TSLanguage *, Subtree);
+static bool name_is_wrapper_argument(const TSTree *, Subtree);
+static bool name_is_abstract_binding(const TSTree *, Subtree);
 
-static bool name_is_wrapper(const TSLanguage *language, Subtree tree, Subtree declarator) {
+static bool name_is_wrapper(const TSTree *owner, Subtree tree, Subtree declarator) {
   const Subtree *children = ts_subtree_children(tree);
   for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
     Subtree list = children[i];
-    const uint16_t *op = name_role_ops(language, ts_subtree_symbol(list));
+    const uint16_t *op = name_role_ops(owner->language, ts_subtree_symbol(list));
     for (; op && *op; op = name_role_next_op(op)) {
-      if (*op == NameRoleCaptureScope && name_is_single_identifier(language, declarator, 0) &&
-          name_is_single_identifier(language, list, 1)) return true;
+      if (*op == NameRoleCaptureScope && name_is_single_identifier(owner->language, declarator) &&
+          name_is_wrapper_argument(owner, list)) return true;
     }
   }
   return false;
 }
 
-static bool name_is_single_identifier(const TSLanguage *language, Subtree tree, uint32_t delimiters) {
+static bool name_is_single_identifier(const TSLanguage *language, Subtree tree) {
+  while (ts_subtree_child_count(tree) == 1) tree = ts_subtree_children(tree)[0];
+  return name_role_is_identifier(language, ts_subtree_symbol(tree));
+}
+
+static bool name_is_wrapper_argument(const TSTree *owner, Subtree list) {
+  const Subtree *children = ts_subtree_children(list);
+  uint32_t begin = 1, end = ts_subtree_child_count(list);
+  if (end < 3) return false;
+  end--;
+  while (begin < end && ts_subtree_extra(children[begin])) begin++;
+  while (begin < end && ts_subtree_extra(children[end - 1])) end--;
+  if (end != begin + 1) return false;
+  Subtree tree = children[begin];
   while (ts_subtree_child_count(tree)) {
-    const Subtree *children = ts_subtree_children(tree);
-    uint32_t begin = delimiters, end = ts_subtree_child_count(tree) - delimiters;
-    while (begin < end && ts_subtree_extra(children[begin])) begin++;
-    while (begin < end && ts_subtree_extra(children[end - 1])) end--;
-    if (end != begin + 1) return false;
-    tree = children[begin];
-    delimiters = 0;
+    if (ts_subtree_child_count(tree) > 1 && !name_is_abstract_binding(owner, tree)) return false;
+    tree = ts_subtree_children(tree)[0];
   }
-  return !delimiters && name_role_is_identifier(language, ts_subtree_symbol(tree));
+  return name_role_is_identifier(owner->language, ts_subtree_symbol(tree));
+}
+
+static bool name_is_abstract_binding(const TSTree *owner, Subtree tree) {
+  const uint16_t *op = name_role_ops(owner->language, ts_subtree_symbol(tree));
+  while (op && *op && *op != NameRoleBind) op = name_role_next_op(op);
+  if (!op || !*op) return false;
+  TSNode node = wb_ts_node_new(owner, &tree, length_zero(), 0);
+  TSFieldId field = op[3] & NameRoleValueMask;
+  do {
+    node = wb_ts_node_unique_direct_field(node, field);
+    if (!node.id) return true;
+    tree = *(const Subtree *)node.id;
+  } while ((op[3] & NameRoleRepeatField) && ts_subtree_child_count(tree));
+  return !name_role_is_identifier(owner->language, wb_ts_node_symbol(node));
 }
 
 static uint64_t name_scope_attachment(uint16_t instruction, uint16_t kind) {
