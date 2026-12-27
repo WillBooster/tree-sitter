@@ -159,31 +159,35 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   return depth == NAME_SCOPE_EQUAL_DEPTH ? UINT32_MAX : depth;
 }
 
+static bool name_scope_extends_pending(NameMapPool *, uint32_t, const NameScope *);
+
 static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
   TSParser *parser = payload;
   NameScope winner = name_scope_load(parser, preferred), other = name_scope_load(parser, alternative);
   NameMapPool *maps = &parser->name_roles->maps;
-  uint32_t key;
   if ((winner.pending_scope >> 16) && winner.pending != other.pending) {
-    key = name_map_added_key(maps, winner.pending, other.pending);
-    // Compaction can leave different subsets of new names on paths that still compete over a shadowed binding.
-    if (!key) {
-      uint32_t named = name_map_merge(maps, winner.pending, winner.names, NameMapShadowed);
-      uint32_t fallback = name_map_merge(maps, other.pending, other.names, NameMapShadowed);
-      key = name_map_added_key(maps, named, fallback);
-    }
+    uint32_t pending = winner.pending;
     winner.pending = other.pending;
-  } else if ((winner.closing_destination >> 16) && winner.collect_locals) {
-    key = name_map_added_key(maps, winner.locals, other.locals);
-    if (!key) return false;
-    uint32_t role = name_map_get(maps, winner.locals, key);
-    if (!name_map_equal(maps, winner.names, name_map_put(maps, other.names, key, role))) return false;
-    winner.locals = other.locals;
-    winner.names = other.names;
-  } else {
-    return false;
+    return !memcmp(&winner, &other, sizeof(winner)) && name_scope_extends_pending(maps, pending, &other);
   }
-  return key && !name_map_get(maps, other.invalidated, key) && !memcmp(&winner, &other, sizeof(winner));
+  if (!(winner.closing_destination >> 16) || !winner.collect_locals) return false;
+  uint32_t key = name_map_added_key(maps, winner.locals, other.locals);
+  if (!key || name_map_get(maps, other.invalidated, key)) return false;
+  uint32_t role = name_map_get(maps, winner.locals, key);
+  if (!name_map_equal(maps, winner.names, name_map_put(maps, other.names, key, role))) return false;
+  winner.locals = other.locals;
+  winner.names = other.names;
+  return !memcmp(&winner, &other, sizeof(winner));
+}
+
+static bool name_scope_extends_pending(NameMapPool *maps, uint32_t pending, const NameScope *other) {
+  // Compaction can remove intermediate subsets. Compare the full transfer so every retained binding must agree.
+  if (name_map_equal(maps, pending, other->pending)) return false;
+  uint32_t common = name_map_merge(maps, pending, other->pending, NameMapAgreement);
+  if (!name_map_equal(maps, common, other->pending)) return false;
+  uint32_t masked = name_map_merge(maps, pending, other->invalidated, NameMapRestrict);
+  uint32_t other_masked = name_map_merge(maps, other->pending, other->invalidated, NameMapRestrict);
+  return name_map_equal(maps, masked, other_masked);
 }
 
 static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_t left, uint32_t right) {
@@ -199,8 +203,8 @@ static bool name_scope_distinct_parameters(TSParser *self, const NameScope *x, c
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return false;
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return true;
-  uint32_t a = name_map_merge(maps, x->locals, name_scope_borrow(self, x->parent)->names, NameMapShadowed);
-  uint32_t b = name_map_merge(maps, y->locals, name_scope_borrow(self, y->parent)->names, NameMapShadowed);
+  uint32_t a = name_map_merge(maps, x->locals, name_scope_borrow(self, x->parent)->names, NameMapRestrict);
+  uint32_t b = name_map_merge(maps, y->locals, name_scope_borrow(self, y->parent)->names, NameMapRestrict);
   return !name_map_equal(maps, a, b);
 }
 
