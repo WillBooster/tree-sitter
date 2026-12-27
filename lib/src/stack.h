@@ -33,6 +33,7 @@ typedef Array(StackSummaryEntry) StackSummary;
 typedef enum { StackRoleJoinExact, StackRoleJoinAgreement, StackRoleJoinRecovery } StackRoleJoinMode;
 typedef struct {
   int parameters;
+  int ranked;
   bool local;
 } StackRolePreference;
 typedef bool (*StackNameRoleJoin)(void *, uint32_t *, uint32_t, StackRoleJoinMode, StackRolePreference *);

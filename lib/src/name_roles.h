@@ -159,7 +159,7 @@ static uint32_t name_scope_shared_depth(void *payload, uint32_t a, uint32_t b) {
   return depth == NAME_SCOPE_EQUAL_DEPTH ? UINT32_MAX : depth;
 }
 
-static int name_scope_parameter_preference(NameMapPool *, uint32_t, uint32_t, uint32_t, uint32_t);
+static int name_scope_parameter_preference(NameMapPool *, uint32_t, uint32_t, uint32_t, uint32_t, int);
 
 static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32_t alternative) {
   TSParser *parser = payload;
@@ -169,7 +169,7 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
     uint32_t pending = winner.pending;
     winner.pending = other.pending;
     return !memcmp(&winner, &other, sizeof(winner)) &&
-      name_scope_parameter_preference(maps, pending, other.pending, other.invalidated, other.invalidated) < 0;
+      name_scope_parameter_preference(maps, pending, other.pending, other.invalidated, other.invalidated, 0) < 0;
   }
   if (!(winner.closing_destination >> 16) || !winner.collect_locals) return false;
   uint32_t key = name_map_added_key(maps, winner.locals, other.locals);
@@ -182,14 +182,14 @@ static bool name_scope_prefers_capture(void *payload, uint32_t preferred, uint32
 }
 
 static int name_scope_parameter_preference(NameMapPool *maps, uint32_t left, uint32_t right,
-                                           uint32_t protected_left, uint32_t protected_right) {
+                                           uint32_t protected_left, uint32_t protected_right, int fallback) {
   uint32_t common = name_map_merge(maps, left, right, NameMapAgreement);
   bool left_subset = name_map_equal(maps, common, left);
   bool right_subset = name_map_equal(maps, common, right);
-  if (left_subset == right_subset) return 0;
   uint32_t a = name_map_merge(maps, left, protected_left, NameMapRestrict);
   uint32_t b = name_map_merge(maps, right, protected_right, NameMapRestrict);
   if (!name_map_equal(maps, a, b)) return 0;
+  if (left_subset == right_subset) return fallback;
   return left_subset ? 1 : -1;
 }
 
@@ -203,14 +203,14 @@ static bool name_scope_needs_local_path(TSParser *self, uint32_t joined, uint32_
 
 static uint32_t name_scope_enclosing_names(TSParser *, uint32_t);
 
-static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x, const NameScope *y, int *preferred) {
+static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x, const NameScope *y, StackRolePreference *preference) {
   NameMapPool *maps = &self->name_roles->maps;
   if (!(x->closing_destination >> 16) || name_map_equal(maps, x->locals, y->locals)) return true;
   // Equal states inside a nested expression can belong to a call and a declarator in the enclosing scope.
   if (self->name_roles->scope_join_path.size) return false;
-  *preferred = name_scope_parameter_preference(maps, x->locals, y->locals,
-    name_scope_enclosing_names(self, x->parent), name_scope_enclosing_names(self, y->parent));
-  return *preferred != 0;
+  preference->parameters = name_scope_parameter_preference(maps, x->locals, y->locals,
+    name_scope_enclosing_names(self, x->parent), name_scope_enclosing_names(self, y->parent), preference->ranked);
+  return preference->parameters != 0;
 }
 
 static uint32_t name_scope_enclosing_names(TSParser *self, uint32_t parent) {
@@ -240,7 +240,7 @@ static bool ts_name_roles_join(void *payload, uint32_t *left, uint32_t right, St
     bool different_handoff = require_same_scopes && (
       !name_map_equal(&workspace->maps, x->decisions, y->decisions) ||
       x->closing_destination != y->closing_destination || x->pending_scope != y->pending_scope ||
-      (mode == StackRoleJoinAgreement && !name_scope_compatible_parameters(self, x, y, &preference->parameters)) ||
+      (mode == StackRoleJoinAgreement && !name_scope_compatible_parameters(self, x, y, preference)) ||
       !name_map_equal(&workspace->maps, x->transferred_names, y->transferred_names) ||
       (x->pending_scope && !name_map_equal(&workspace->maps, x->pending, y->pending))
     );

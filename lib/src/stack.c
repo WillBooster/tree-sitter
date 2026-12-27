@@ -1839,6 +1839,8 @@ typedef struct {
   int preferred;
 } StackMerge;
 
+static bool stack__compatible_parameter_paths(const StackNode *, const StackNode *);
+
 static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge, StackRoleJoinMode mode) {
   *merge = (StackMerge){.role_context = head1->name_role_context_id};
   if (!stack__same_parse_state(head1, head2)) return false;
@@ -1847,18 +1849,24 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
   merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
   StackRolePreference preference = {0};
+  if (mode == StackRoleJoinAgreement) {
+    preference.ranked = ts_rank_better(self->subtree_pool->role_store,
+      head2->node->dynamic_precedence, head1->node->dynamic_precedence) ? 1 : -1;
+  }
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
                              clean ? mode : StackRoleJoinRecovery, &preference)) return false;
   if (merge->preferred || mode != StackRoleJoinAgreement || !clean) return true;
   if (preference.parameters) {
-    const StackNode *a = head1->node, *b = head2->node;
-    if (a->link_count != 1 || b->link_count != 1 ||
-        !stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node)) return false;
     merge->preferred = preference.parameters;
-  } else {
-    merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
+    return stack__compatible_parameter_paths(head1->node, head2->node);
   }
+  merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
   return true;
+}
+
+static bool stack__compatible_parameter_paths(const StackNode *a, const StackNode *b) {
+  return a->link_count == 1 && b->link_count == 1 &&
+    stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node);
 }
 
 bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
