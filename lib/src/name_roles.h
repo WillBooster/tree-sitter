@@ -1060,7 +1060,7 @@ static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t 
 }
 
 static void name_check_parameter_use(TSParser *, const NameScope *, uint32_t, uint16_t, bool, uint32_t);
-static bool name_parameter_optional(TSParser *, uint32_t, uint32_t);
+static bool name_parameter_optional(TSParser *, uint32_t, uint32_t, bool);
 
 static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subtree child, Length leaf,
                                       const NameRoleConflict *conflict, TSSymbol symbol) {
@@ -1092,8 +1092,9 @@ static void name_check_parameter_use(TSParser *self, const NameScope *scope, uin
   if (!key || workspace->list_pass == NameListsResolving) return;
   const NameScope *owner = name_parameter_owner(self, scope, key);
   if (!owner) return;
-  if ((owner != scope || !rival) && !name_parameter_optional(self, owner->opening_byte, key)) return;
-  if (scope == owner) {
+  bool nested = owner != scope;
+  if ((nested || !rival) && !name_parameter_optional(self, owner->opening_byte, key, nested)) return;
+  if (!nested) {
     name_check_parameter_reuse(self, scope, key, use);
     return;
   }
@@ -1103,14 +1104,21 @@ static void name_check_parameter_use(TSParser *self, const NameScope *scope, uin
   workspace->nested_uses = name_map_put(&workspace->maps, workspace->nested_uses, scope->opening_byte, keys);
 }
 
-static bool name_parameter_optional(TSParser *self, uint32_t opening, uint32_t key) {
+static bool name_parameter_optional(TSParser *self, uint32_t opening, uint32_t key, bool nested) {
+  const TSNameRoleStore *store = self->tree_pool.role_store;
+  TSRoleRank best[2] = {0};
+  bool seen[2] = {false};
   for (uint32_t i = 0; i < wb_ts_stack_version_count(self->stack); i++) {
     const NameScope *other = name_scope_borrow(self, *wb_ts_stack_name_roles(self->stack, i));
     while (other->collect_locals && other->opening_byte > opening) other = name_scope_borrow(self, other->parent);
-    if (other->collect_locals && other->opening_byte == opening &&
-        !name_map_get(&self->name_roles->maps, other->locals, key)) return true;
+    if (!other->collect_locals || other->opening_byte != opening) continue;
+    bool bound = name_map_get(&self->name_roles->maps, other->locals, key) != 0;
+    if (!nested && !bound) return true;
+    TSRoleRank rank = wb_ts_stack_dynamic_precedence(self->stack, i);
+    if (!seen[bound] || ts_rank_better(store, rank, best[bound])) best[bound] = rank;
+    seen[bound] = true;
   }
-  return false;
+  return seen[false] && !ts_rank_better(store, best[true], best[false]);
 }
 
 static bool name_role_contradicts_reduction(TSParser *self, StackVersion version, MutableSubtree parent,
