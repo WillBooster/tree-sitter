@@ -78,7 +78,7 @@ static bool name_scope_compatible_parameters(TSParser *self, const NameScope *x,
   if (self->name_roles->scope_join_path.size) return false;
   uint32_t outer = name_scope_enclosing_names(self, x->parent);
   if (name_parameters_both_unresolved(self->tree_pool.role_store, x->parameter, y->parameter)) return false;
-  uint32_t disputed = name_map_get(maps, self->name_roles->nested_uses, x->opening_byte);
+  uint32_t disputed = name_map_get(maps, self->name_roles->parameter_uses, x->opening_byte);
   if (disputed && !name_map_equal(maps, name_map_merge(maps, x->locals, disputed, NameMapRestrict),
                                   name_map_merge(maps, y->locals, disputed, NameMapRestrict))) return false;
   if (self->name_roles->list_pass == NameListsResolving && name_list_disputed(self, x->opening_byte)) return false;

@@ -1066,20 +1066,20 @@ static void name_check_parameter_use(TSParser *self, const NameScope *scope, uin
   if (!key) return;
   const NameScope *owner = name_parameter_owner(self, scope, key);
   if (!owner) return;
-  if ((owner != scope || !rival) && !name_parameter_optional(self, owner->opening_byte, key)) return;
-  if (scope == owner) {
+  if (scope == owner && rival) {
     name_check_parameter_reuse(self, scope, key, use);
     return;
   }
+  if (!name_parameter_optional(self, owner->opening_byte, key)) return;
   NameMapPool *maps = &workspace->maps;
-  uint32_t uses = name_map_get(maps, workspace->nested_uses, owner->opening_byte);
-  uint32_t first = name_map_get(maps, uses, key);
-  if (first) {
-    if (first != byte) name_check_parameter_reuse(self, owner, key, use);
+  uint32_t uses = name_map_get(maps, workspace->parameter_uses, owner->opening_byte);
+  uint32_t first_rival = name_map_get(maps, uses, key);
+  if (first_rival) {
+    if (rival && first_rival != byte) name_check_parameter_reuse(self, owner, key, use);
     return;
   }
-  uses = name_map_put(maps, uses, key, byte);
-  workspace->nested_uses = name_map_put(maps, workspace->nested_uses, owner->opening_byte, uses);
+  uses = name_map_put(maps, uses, key, rival ? byte : 0);
+  workspace->parameter_uses = name_map_put(maps, workspace->parameter_uses, owner->opening_byte, uses);
 }
 
 static bool name_parameter_optional(TSParser *self, uint32_t opening, uint32_t key) {
