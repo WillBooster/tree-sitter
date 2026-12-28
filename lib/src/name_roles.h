@@ -805,7 +805,7 @@ static void name_confirm_dispute(TSParser *self, TSNode node) {
 }
 
 static void name_role_add_mismatch(TSParser *, MutableSubtree);
-static bool name_check_parameter_use(TSParser *, const NameScope *, Subtree, Length);
+static bool name_parameter_is_annotated(TSParser *, const NameScope *, Subtree, Length);
 
 // code-gauge-allow functionCognitiveComplexity -- scope events and bindings share the same reduction context
 static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion version, MutableSubtree parent,
@@ -828,7 +828,7 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
       name_transfer_scope(self, node, position.bytes, &binding.scope, op);
       continue;
     }
-    if (*op == NameRoleBind) annotated = name_check_parameter_use(self, &original, tree.root, start);
+    if (*op == NameRoleBind) annotated = name_parameter_is_annotated(self, &original, tree.root, start);
     if (*op == NameRoleBind || *op == NameRoleFileBind) name_role_apply_binding(self, node, op, &binding);
   }
   if ((annotated || binding.scope.locals != original.locals) && binding.scope.closing_destination >> 16) {
@@ -845,21 +845,11 @@ static TS_NOINLINE void ts_name_roles_reduce(TSParser *self, StackVersion versio
   }
 }
 
-static uint16_t name_role_use_flags(const TSLanguage *, TSSymbol);
-
-static bool name_check_parameter_use(TSParser *self, const NameScope *scope, Subtree tree, Length start) {
-  if (!(scope->closing_destination >> 16) || (!scope->locals && !scope->file_names)) return false;
+static bool name_parameter_is_annotated(TSParser *self, const NameScope *scope, Subtree tree, Length start) {
+  if (!(scope->closing_destination >> 16) || !scope->file_names) return false;
   TSRoleTuple rank = ts_rank_tuple(self->tree_pool.role_store, ts_subtree_dynamic_precedence(tree));
-  TSSymbol parent = 0;
-  while (ts_subtree_child_count(tree)) {
-    parent = ts_subtree_symbol(tree);
-    tree = ts_subtree_children(tree)[0];
-  }
+  while (ts_subtree_child_count(tree)) tree = ts_subtree_children(tree)[0];
   uint32_t key = name_role_leaf_spelling(self, tree, 0, start, false);
-  uint16_t use = self->language->name_roles[parent] & NameRoleValueMask;
-  if (use && !(name_role_use_flags(self->language, parent) & NameRoleUseFile)) {
-    name_check_parameter_reuse(self, scope, key, use);
-  }
   return key && !rank.cost && rank.score > 0 && name_map_get(&self->name_roles->maps, scope->file_names, key);
 }
 
@@ -1189,9 +1179,19 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   uint16_t known = name_role_for_use(roles, flags);
   if (flags & NameRoleUseRequired) return known != use;
   if (!known || known == NAME_MAP_BOUND_WITHOUT_ROLE || known == use) return false;
-  if (snapshot) return name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, 0);
-  if (name_role_has_rival(self, conflict, ts_subtree_symbol(child), use, known)) return true;
-  if (name_role_can_shadow(self, version, known, flags, ts_subtree_symbol(child))) return false;
+  TSSymbol raw = ts_subtree_symbol(child);
+  if (snapshot) return name_role_has_rival(self, conflict, raw, use, 0);
+  if (name_role_has_rival(self, conflict, raw, use, known)) {
+    const NameScope *scope = name_scope_borrow(self, *wb_ts_stack_name_roles(self->stack, version));
+    uint16_t file_role = roles >> 16;
+    if (scope->locals && !(flags & NameRoleUseFile) &&
+        !(file_role && name_role_has_rival(self, conflict, raw, use, file_role))) {
+      uint32_t key = name_role_key(self, leaf, ts_subtree_size_bytes(child), false);
+      name_check_parameter_reuse(self, scope, key, use);
+    }
+    return true;
+  }
+  if (name_role_can_shadow(self, version, known, flags, raw)) return false;
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
 
