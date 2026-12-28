@@ -675,6 +675,17 @@ static void name_role_apply_binding(TSParser *self, TSNode node, const uint16_t 
   }
 }
 
+static void name_check_nested_role(TSParser *self, StackVersion version, Subtree tree) {
+  uint16_t role = self->language->name_roles[ts_subtree_symbol(tree)] & NameRoleValueMask;
+  if (!role || !ts_subtree_child_count(tree) || ts_subtree_child_count(ts_subtree_children(tree)[0])) return;
+  NameRolesWorkspace *workspace = self->name_roles;
+  uint32_t start = wb_ts_stack_position(self->stack, version).bytes + ts_subtree_padding(tree).bytes;
+  NameMapNode use = name_map_lookup(&workspace->maps, workspace->nested_roles, start);
+  if (use.child[0] != role) return;
+  name_subtree_store(self, wb_ts_node_new(NULL, &tree, length_zero(), 0), NAME_DISPUTED_LIST, use.child[1]);
+  workspace->list_pass = NameListsPending;
+}
+
 static void name_confirm_dispute(TSParser *self, TSNode node) {
   uint32_t id = name_subtree_index(self, node, NAME_DISPUTED_LIST, false);
   if (!id) return;
@@ -1048,7 +1059,7 @@ static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t 
   return !op || *op != NameRoleOpen;
 }
 
-static void name_check_parameter_use(TSParser *, const NameScope *, uint32_t, uint16_t, bool);
+static void name_check_parameter_use(TSParser *, const NameScope *, uint32_t, uint16_t, bool, uint32_t);
 static bool name_parameter_optional(TSParser *, uint32_t, uint32_t);
 
 static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subtree child, Length leaf,
@@ -1069,14 +1080,14 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (scope->collect_locals && !(flags & NameRoleUseFile) &&
       !(file_role && name_role_has_rival(self, conflict, raw, use, file_role))) {
     uint32_t key = name_role_key(self, leaf, ts_subtree_size_bytes(child), false);
-    name_check_parameter_use(self, scope, key, use, rival);
+    name_check_parameter_use(self, scope, key, use, rival, leaf.bytes);
   }
   if (rival) return true;
   if (name_role_can_shadow(self, version, known, flags, raw)) return false;
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
 
-static void name_check_parameter_use(TSParser *self, const NameScope *scope, uint32_t key, uint16_t use, bool rival) {
+static void name_check_parameter_use(TSParser *self, const NameScope *scope, uint32_t key, uint16_t use, bool rival, uint32_t byte) {
   NameRolesWorkspace *workspace = self->name_roles;
   if (!key || workspace->list_pass == NameListsResolving) return;
   const NameScope *owner = name_parameter_owner(self, scope, key);
@@ -1086,6 +1097,7 @@ static void name_check_parameter_use(TSParser *self, const NameScope *scope, uin
     name_check_parameter_reuse(self, scope, key, use);
     return;
   }
+  workspace->nested_roles = name_map_bind(&workspace->maps, workspace->nested_roles, byte, use, owner->opening_byte);
   uint32_t keys = name_map_get(&workspace->maps, workspace->nested_uses, scope->opening_byte);
   keys = name_map_put(&workspace->maps, keys, key, use);
   workspace->nested_uses = name_map_put(&workspace->maps, workspace->nested_uses, scope->opening_byte, keys);

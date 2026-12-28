@@ -194,6 +194,7 @@ typedef struct {
 
 typedef struct {
   Array(NameCapture) alternatives;
+  uint32_t nested_roles;
   uint32_t nested_uses;
   uint32_t reused_names;
   ScannerStateTable disputed_lists;
@@ -2038,6 +2039,9 @@ static TS_NOINLINE void ts_parser__apply_reduced_name_roles(
     parent.ptr->dynamic_precedence = wb_ts_rank_save(self->tree_pool.role_store, rank);
   }
   if (self->tree_pool.has_promoted_identifiers) wb_ts_subtree_compact_identifiers(&self->tree_pool, parent);
+  if (self->name_roles->nested_roles && has_lookahead) {
+    name_check_nested_role(self, slice_version, ts_subtree_from_mut(parent));
+  }
   const uint16_t *op = name_role_ops(self->language, symbol);
   // A live scope capture always references an entry retained in subtree_values until reset.
   if ((op || self->name_roles->subtree_values.size) && !wb_ts_stack_extra_context(self->stack, slice_version)) {
@@ -3812,7 +3816,7 @@ static bool ts_parser__find_disputed_lists(TSParser *self) {
     if (!ts_parser__check_progress(self, NULL, NULL, 1)) return false;
     TSNode node = array_pop(&workspace->spine_nodes);
     Subtree tree = *(const Subtree *)node.id;
-    if (name_role_ops(self->language, ts_subtree_symbol(tree))) name_confirm_dispute(self, node);
+    if (workspace->nested_roles || name_role_ops(self->language, ts_subtree_symbol(tree))) name_confirm_dispute(self, node);
     const Subtree *children = ts_subtree_children(tree);
     for (uint32_t i = 0; i < ts_subtree_child_count(tree); i++) {
       if (ts_subtree_child_count(children[i])) {
@@ -3928,6 +3932,7 @@ static void ts_parser__reset_name_roles(TSParser *self) {
     scanner_state_table_reset(&self->name_roles->scope_pairs);
     array_clear(&self->name_roles->pair_results);
     memset(self->name_roles->cached_scopes, 0, sizeof(self->name_roles->cached_scopes));
+    self->name_roles->nested_roles = 0;
     self->name_roles->nested_uses = 0;
     self->name_roles->reused_names = 0;
     array_clear(&self->name_roles->maps.nodes);
