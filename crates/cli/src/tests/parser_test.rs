@@ -595,19 +595,21 @@ fn compile_languages(name: &str, code: &str) -> Vec<tree_sitter::Language> {
 fn parsers_for_languages(
     languages: impl IntoIterator<Item = tree_sitter::Language>,
 ) -> impl Iterator<Item = Parser> {
-    languages.into_iter().map(|language| {
-        let mut parser = Parser::new();
-        #[cfg(feature = "wasm")]
-        if language.is_wasm() {
-            parser
-                .set_wasm_store(
-                    tree_sitter::WasmStore::new(&super::helpers::fixtures::ENGINE).unwrap(),
-                )
-                .unwrap();
-        }
-        parser.set_language(&language).unwrap();
+    languages
+        .into_iter()
+        .map(|language| parser_for_language(&language))
+}
+
+fn parser_for_language(language: &tree_sitter::Language) -> Parser {
+    let mut parser = Parser::new();
+    #[cfg(feature = "wasm")]
+    if language.is_wasm() {
         parser
-    })
+            .set_wasm_store(tree_sitter::WasmStore::new(&super::helpers::fixtures::ENGINE).unwrap())
+            .unwrap();
+    }
+    parser.set_language(language).unwrap();
+    parser
 }
 
 fn assert_first_named_token(
@@ -2042,6 +2044,32 @@ fn test_keyword_lookup_with_overlapping_unicode_word_prefixes() {
 }
 
 #[test]
+fn test_unshadowed_parameter_alternatives() {
+    let language = get_test_fixture_language("scoped_name_roles");
+    let source =
+        "type T; fn(int A, int B, int C, int D, int E, int F, int G, int H) { A(j); H(j); }";
+    let ((), bytes) = allocations::record_allocated_bytes(|| {
+        let mut parser = Parser::new();
+        parser.set_language(&language).unwrap();
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error());
+        let function = root.named_child(1).unwrap();
+        let parameters = function.named_child(0).unwrap();
+        assert_eq!(parameters.named_child_count(), 8);
+        for parameter in parameters.named_children(&mut parameters.walk()) {
+            assert_eq!(parameter.kind(), "named");
+        }
+        let block = function.named_child(1).unwrap();
+        assert_eq!(block.named_child_count(), 2);
+        for statement in block.named_children(&mut block.walk()) {
+            assert_eq!(statement.kind(), "call");
+        }
+    });
+    assert!(bytes < 384 * 1024, "allocated {bytes} bytes");
+}
+
+#[test]
 fn test_nested_parameter_bindings() {
     let language = get_test_fixture_language("scoped_name_roles");
     let mut parser = Parser::new();
@@ -2130,6 +2158,12 @@ fn test_parameter_choices_across_scope_exits() {
         )
     };
     for (source, parameter_kind, statement_kind) in [
+        ("type T; fn(int T, T) { T(j); }", "abstract", "call"),
+        (
+            "type A, B; fn(int A, int T, int D, int B) { A(!); T(j); D(!); B(!); }",
+            "named",
+            "call",
+        ),
         (
             "type T; fn(int T) { maybe value T; otherwise T(!); end T(j); }",
             "abstract",
@@ -9274,9 +9308,10 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
             ]}
         }
     });
-    for mut parser in parsers_for_grammar(&grammar.to_string()) {
+    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+    for language in compile_languages(&name, &code) {
         for error_position in ["none", "before", "middle", "after"] {
-            let measure = |parser: &mut Parser, count: usize| {
+            let measure = |count: usize| {
                 let mut source = "#a# ".repeat(count);
                 let error_offset = match error_position {
                     "before" => 0,
@@ -9287,7 +9322,8 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                 if has_error {
                     source.insert_str(error_offset, "x ");
                 }
-                fastest_thread_time_per_run(Duration::from_millis(100), || {
+                let ((), bytes) = allocations::record_allocated_bytes(|| {
+                    let mut parser = parser_for_language(&language);
                     let tree = parser.parse(&source).unwrap();
                     let root = tree.root_node();
                     assert_eq!(root.has_error(), has_error);
@@ -9303,11 +9339,15 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                             index * 4 + usize::from(has_error && index * 4 >= error_offset) * 2;
                         assert_eq!(comment.byte_range(), start..start + 3);
                     }
-                })
+                });
+                bytes
             };
-            let small = measure(&mut parser, 40);
-            let large = measure(&mut parser, 160);
-            assert!(large < small * 32, "small: {small:?}, large: {large:?}");
+            let small = measure(40);
+            let large = measure(160);
+            assert!(
+                large < small * 32,
+                "{error_position}: 40 comments allocated {small} bytes, 160 allocated {large}"
+            );
         }
     }
 

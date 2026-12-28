@@ -322,3 +322,18 @@ apply B;
   (branch_if) (define name: (name)) (branch_else) (define_alias name: (name)) (branch_end)
   (branch_end) (invocation (macro_name (name)))
   (branch_if) (define_alias name: (name)) (branch_end) (ordinary (plain_name (name))))
+
+===================
+Later type use disambiguates an earlier unnamed parameter
+===================
+fn(int A, int B, int C, I T, T X) { T(!); }
+---
+(document
+  (function
+    parameters: (parameters
+      (named name: (name))
+      (named name: (name))
+      (named name: (name))
+      (typed (value_use (name)) (unnamed (name)))
+      (typed (type_use (name)) name: (name)))
+    (block (declaration (type_use (name)) (type_argument)))))

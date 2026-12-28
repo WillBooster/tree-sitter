@@ -186,7 +186,7 @@ struct Stack {
   Array(ExtraChain) extra_chains;
   void *name_role_payload;
   StackNameRoleJoin join_name_roles;
-  StackNameRoleCapturePreference prefers_capture;
+  StackNameRoleCapturePreference capture_preference;
   StackRoleSharedDepth shared_depth;
   StackPackCapture pack_capture;
   Array(BudgetCandidate) budget_candidates;
@@ -1054,14 +1054,14 @@ static void stack__clear_pop_all(Stack *self) {
 }
 
 Stack *wb_ts_stack_new(SubtreePool *subtree_pool, void *payload, StackNameRoleJoin join_name_roles,
-                       StackNameRoleCapturePreference prefers_capture, StackRoleSharedDepth shared_depth, StackPackCapture pack_capture) {
+                       StackNameRoleCapturePreference capture_preference, StackRoleSharedDepth shared_depth, StackPackCapture pack_capture) {
   Stack *self = ts_calloc(1, sizeof(Stack));
   array_reserve(&self->heads, 4);
 
   self->subtree_pool = subtree_pool;
   self->name_role_payload = payload;
   self->join_name_roles = join_name_roles;
-  self->prefers_capture = prefers_capture;
+  self->capture_preference = capture_preference;
   self->shared_depth = shared_depth;
   self->pack_capture = pack_capture;
   self->base_node = &self->node_pool.nodes[0];
@@ -1730,12 +1730,15 @@ static bool stack__completed_role_links(const StackHead *left, const StackHead *
   return true;
 }
 
-static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right) {
+static int stack__preferred_completed_role_path(const Stack *stack, const StackHead *left, const StackHead *right, bool *tied) {
   StackCapture pair = {0};
   if (!stack__completed_role_links(left, right, &pair)) return 0;
   const TSNameRoleStore *store = stack->subtree_pool->role_store;
   TSRoleRank first = ts_subtree_dynamic_precedence(pair.preferred), second = ts_subtree_dynamic_precedence(pair.fallback);
-  if (first == second) return 0;
+  if (first == second) {
+    *tied = true;
+    return 0;
+  }
   TSRoleTuple l = ts_rank_tuple(store, first), r = ts_rank_tuple(store, second);
   if (l.cost != r.cost || l.capture_fallbacks != r.capture_fallbacks) return 0;
   if (ts_rank_better(store, second, first)) return 1;
@@ -1837,7 +1840,10 @@ static bool stack__same_parse_state(const StackHead *head1, const StackHead *hea
 typedef struct {
   uint32_t role_context;
   int preferred;
+  bool tied;
 } StackMerge;
+
+static int stack__preferred_parameters(const StackNode *, const StackNode *, StackParameterChoice);
 
 static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2, StackMerge *merge, StackRoleJoinMode mode) {
   *merge = (StackMerge){.role_context = head1->name_role_context_id};
@@ -1845,14 +1851,25 @@ static bool stack__prepare_merge(Stack *self, StackHead *head1, StackHead *head2
   if (mode == StackRoleJoinExact && head1->capture_fallback != head2->capture_fallback) return false;
   if (merge->role_context == head2->name_role_context_id) return true;
   bool clean = head1->node->state != ERROR_STATE && !head1->node->error_cost;
-  merge->preferred = stack__preferred_completed_role_path(self, head1, head2);
-  bool prefer_local_path;
+  merge->preferred = stack__preferred_completed_role_path(self, head1, head2, &merge->tied);
+  StackRolePreference preference = {0};
   if (!self->join_name_roles(self->name_role_payload, &merge->role_context, head2->name_role_context_id,
-                             clean ? mode : StackRoleJoinRecovery, &prefer_local_path)) return false;
-  if (!merge->preferred && mode == StackRoleJoinAgreement && clean) {
-    merge->preferred = stack__preferred_budget_path(self, head1, head2, prefer_local_path);
+                             clean ? mode : StackRoleJoinRecovery, &preference)) return false;
+  if (merge->preferred || mode != StackRoleJoinAgreement || !clean) return true;
+  if (preference.parameters) {
+    merge->preferred = stack__preferred_parameters(head1->node, head2->node, preference.parameters);
+    return merge->preferred != 0;
   }
+  merge->preferred = stack__preferred_budget_path(self, head1, head2, preference.local);
   return true;
+}
+
+static int stack__preferred_parameters(const StackNode *a, const StackNode *b,
+                                       StackParameterChoice choice) {
+  if (a->link_count != 1 || b->link_count != 1 ||
+      !stack_node__can_merge_predecessors(a->inline_link.node, b->inline_link.node)) return 0;
+  if (choice == StackParametersRight) return 1;
+  return choice == StackParametersLeft || a->dynamic_precedence == b->dynamic_precedence ? -1 : 0;
 }
 
 bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion version2) {
@@ -1935,12 +1952,10 @@ bool wb_ts_stack_merge(Stack *self, StackVersion version1, StackVersion version2
   StackMerge merge;
   if (!stack__prepare_merge(self, left, right, &merge, StackRoleJoinExact) &&
       !stack__pack_capture(self, left, right, &merge)) {
-    if (merge.preferred && left->node->state != ERROR_STATE) {
-      StackHead *winner = merge.preferred > 0 ? right : left;
-      StackHead *alternative = merge.preferred > 0 ? left : right;
-      if (self->prefers_capture(self->name_role_payload, winner->name_role_context_id, alternative->name_role_context_id)) {
-        alternative->capture_fallback = true;
-      }
+    if ((merge.preferred || merge.tied) && left->node->state != ERROR_STATE) {
+      int choice = self->capture_preference(self->name_role_payload, left->name_role_context_id,
+                                            right->name_role_context_id, merge.preferred);
+      if (choice) (choice > 0 ? left : right)->capture_fallback = true;
     }
     return false;
   }
