@@ -444,6 +444,7 @@ static void name_role_bind_file(TSParser *self, uint32_t key, NameBinding *bindi
 }
 
 static uint16_t name_check_parameter_reuse(TSParser *, const NameScope *, uint32_t, uint16_t);
+static void name_record_parameter_use(NameMapPool *, uint32_t *, uint32_t, uint32_t);
 
 static void name_role_bind(TSParser *self, uint32_t key, NameBinding *binding) {
   if (!key) return;
@@ -480,11 +481,15 @@ static uint16_t name_check_parameter_reuse(TSParser *self, const NameScope *scop
   uint16_t role = name_map_role(name_map_lookup(maps, names, key), name_map_get(maps, scope->decisions, key));
   if (role && role != NAME_MAP_BOUND_WITHOUT_ROLE && !name_map_get(maps, scope->invalidated, key)) return role;
   if (use && workspace->list_pass != NameListsResolving) {
-    uint32_t keys = name_map_get(maps, workspace->reused_names, scope->opening_byte);
-    keys = name_map_put(maps, keys, key, 1);
-    workspace->reused_names = name_map_put(maps, workspace->reused_names, scope->opening_byte, keys);
+    name_record_parameter_use(maps, &workspace->reused_names, scope->opening_byte, key);
   }
   return 0;
+}
+
+static void name_record_parameter_use(NameMapPool *maps, uint32_t *lists, uint32_t opening, uint32_t key) {
+  uint32_t keys = name_map_get(maps, *lists, opening);
+  keys = name_map_put(maps, keys, key, 1);
+  *lists = name_map_put(maps, *lists, opening, keys);
 }
 
 enum { NameSpineThreshold = 32 };
@@ -1033,7 +1038,7 @@ static bool name_role_can_shadow(TSParser *self, StackVersion version, uint16_t 
   return !op || *op != NameRoleOpen;
 }
 
-static void name_check_parameter_use(TSParser *, const NameScope *, uint32_t, uint16_t, bool, uint32_t);
+static void name_check_parameter_use(TSParser *, const NameScope *, uint32_t, uint16_t, bool);
 static bool name_parameter_optional(TSParser *, uint32_t, uint32_t);
 
 static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subtree child, Length leaf,
@@ -1054,32 +1059,23 @@ static bool name_role_contradicts_use(TSParser *self, StackVersion version, Subt
   if (scope->collect_locals && !(flags & NameRoleUseFile) &&
       !(file_role && name_role_has_rival(self, conflict, raw, use, file_role))) {
     uint32_t key = name_role_key(self, leaf, ts_subtree_size_bytes(child), false);
-    name_check_parameter_use(self, scope, key, use, rival, leaf.bytes);
+    name_check_parameter_use(self, scope, key, use, rival);
   }
   if (rival) return true;
   if (name_role_can_shadow(self, version, known, flags, raw)) return false;
   return !name_role_has_unbound_alternative(self, version, child, leaf, flags);
 }
 
-static void name_check_parameter_use(TSParser *self, const NameScope *scope, uint32_t key, uint16_t use, bool rival, uint32_t byte) {
+static void name_check_parameter_use(TSParser *self, const NameScope *scope, uint32_t key, uint16_t use, bool rival) {
   NameRolesWorkspace *workspace = self->name_roles;
   if (!key) return;
   const NameScope *owner = name_parameter_owner(self, scope, key);
   if (!owner) return;
   if (scope == owner && rival) {
     name_check_parameter_reuse(self, scope, key, use);
-    return;
+  } else if (name_parameter_optional(self, owner->opening_byte, key)) {
+    name_record_parameter_use(&workspace->maps, &workspace->parameter_uses, owner->opening_byte, key);
   }
-  if (!name_parameter_optional(self, owner->opening_byte, key)) return;
-  NameMapPool *maps = &workspace->maps;
-  uint32_t uses = name_map_get(maps, workspace->parameter_uses, owner->opening_byte);
-  uint32_t first_rival = name_map_get(maps, uses, key);
-  if (first_rival) {
-    if (rival && first_rival != byte) name_check_parameter_reuse(self, owner, key, use);
-    return;
-  }
-  uses = name_map_put(maps, uses, key, rival ? byte : 0);
-  workspace->parameter_uses = name_map_put(maps, workspace->parameter_uses, owner->opening_byte, uses);
 }
 
 static bool name_parameter_optional(TSParser *self, uint32_t opening, uint32_t key) {
