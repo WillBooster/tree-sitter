@@ -595,19 +595,21 @@ fn compile_languages(name: &str, code: &str) -> Vec<tree_sitter::Language> {
 fn parsers_for_languages(
     languages: impl IntoIterator<Item = tree_sitter::Language>,
 ) -> impl Iterator<Item = Parser> {
-    languages.into_iter().map(|language| {
-        let mut parser = Parser::new();
-        #[cfg(feature = "wasm")]
-        if language.is_wasm() {
-            parser
-                .set_wasm_store(
-                    tree_sitter::WasmStore::new(&super::helpers::fixtures::ENGINE).unwrap(),
-                )
-                .unwrap();
-        }
-        parser.set_language(&language).unwrap();
+    languages
+        .into_iter()
+        .map(|language| parser_for_language(&language))
+}
+
+fn parser_for_language(language: &tree_sitter::Language) -> Parser {
+    let mut parser = Parser::new();
+    #[cfg(feature = "wasm")]
+    if language.is_wasm() {
         parser
-    })
+            .set_wasm_store(tree_sitter::WasmStore::new(&super::helpers::fixtures::ENGINE).unwrap())
+            .unwrap();
+    }
+    parser.set_language(language).unwrap();
+    parser
 }
 
 fn assert_first_named_token(
@@ -9306,9 +9308,10 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
             ]}
         }
     });
-    for mut parser in parsers_for_grammar(&grammar.to_string()) {
+    let (name, code) = generate_parser(&grammar.to_string()).unwrap();
+    for language in compile_languages(&name, &code) {
         for error_position in ["none", "before", "middle", "after"] {
-            let measure = |parser: &mut Parser, count: usize| {
+            let measure = |count: usize| {
                 let mut source = "#a# ".repeat(count);
                 let error_offset = match error_position {
                     "before" => 0,
@@ -9319,7 +9322,8 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                 if has_error {
                     source.insert_str(error_offset, "x ");
                 }
-                fastest_thread_time_per_run(Duration::from_millis(100), || {
+                let ((), bytes) = allocations::record_allocated_bytes(|| {
+                    let mut parser = parser_for_language(&language);
                     let tree = parser.parse(&source).unwrap();
                     let root = tree.root_node();
                     assert_eq!(root.has_error(), has_error);
@@ -9335,11 +9339,15 @@ fn test_adjacent_required_and_extra_comments_scale_quadratically() {
                             index * 4 + usize::from(has_error && index * 4 >= error_offset) * 2;
                         assert_eq!(comment.byte_range(), start..start + 3);
                     }
-                })
+                });
+                bytes
             };
-            let small = measure(&mut parser, 40);
-            let large = measure(&mut parser, 160);
-            assert!(large < small * 32, "small: {small:?}, large: {large:?}");
+            let small = measure(40);
+            let large = measure(160);
+            assert!(
+                large < small * 32,
+                "{error_position}: 40 comments allocated {small} bytes, 160 allocated {large}"
+            );
         }
     }
 
