@@ -1338,16 +1338,21 @@ impl Generator {
 
     fn add_integer_array<T: std::fmt::Display>(&mut self, declaration: &str, values: &[T]) {
         add_line!(self, "{declaration} = {{");
+        self.add_integer_rows(values);
+        add_line!(self, "}};\n");
+    }
+
+    fn add_integer_rows<T: std::fmt::Display>(&mut self, values: &[T]) {
         indent!(self);
         for chunk in values.chunks(16) {
             add_whitespace!(self);
-            for value in chunk {
-                add!(self, "{value}, ");
+            add!(self, "{},", chunk[0]);
+            for value in &chunk[1..] {
+                add!(self, " {value},");
             }
             add!(self, "\n");
         }
         dedent!(self);
-        add_line!(self, "}};\n");
     }
 
     // code-gauge-allow functionNcss -- chooses between flat and 2D reserved-word tables and emits the smaller representation
@@ -2430,15 +2435,7 @@ impl Generator {
 
     fn add_small_parse_row(&mut self, row: &SmallParseRow) {
         add_line!(self, "[{}] =", row.index);
-        indent!(self);
-        for chunk in row.values.chunks(16) {
-            add_whitespace!(self);
-            for value in chunk {
-                add!(self, "{value}, ");
-            }
-            add!(self, "\n");
-        }
-        dedent!(self);
+        self.add_integer_rows(&row.values);
     }
 
     fn small_state_groups(
@@ -3083,6 +3080,16 @@ fn profitable<T: Eq + std::hash::Hash>(savings: FxHashMap<T, isize>) -> FxHashSe
 #[cfg(test)]
 mod tests {
     use super::{Generator, SMALL_STATE_BITMAP_FLAG, SMALL_STATE_PAIR_FLAG, Symbol, SymbolType};
+
+    #[test]
+    fn integer_rows_end_at_the_last_comma() {
+        let mut generator = Generator::default();
+        generator.add_integer_rows(&[1; 17]);
+        assert_eq!(
+            generator.buffer,
+            "  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,\n  1,\n"
+        );
+    }
 
     #[test]
     fn short_pair_rows_share_a_bitmap_only_when_it_pays_for_the_header() {
