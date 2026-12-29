@@ -21,6 +21,14 @@
 #define MAX_ITERATOR_COUNT 64
 #define MAX_EXTRA_CHAIN_COUNT 64
 
+#if defined __wasm__
+#define forceinline TS_SPEED_INLINE
+#elif defined _WIN32 && !defined __GNUC__
+#define forceinline static __forceinline
+#else
+#define forceinline static inline __attribute__((always_inline))
+#endif
+
 _Static_assert(
   INITIAL_LINK_CAPACITY >= 2 && (INITIAL_LINK_CAPACITY & (INITIAL_LINK_CAPACITY - 1)) == 0,
   "Stack link capacity must grow from a power of two"
@@ -62,15 +70,15 @@ struct StackNode {
 _Static_assert(sizeof(StackNode) == 56, "a single-link stack node must fit in 56 bytes");
 #endif
 
-TS_SPEED_INLINE unsigned stack_node_link_count(const StackNode *self) {
+forceinline unsigned stack_node_link_count(const StackNode *self) {
   return self->link_count == UINT8_MAX ? self->overflow.count : self->link_count;
 }
 
-TS_SPEED_INLINE StackLink *stack_node_links(StackNode *self) {
+forceinline StackLink *stack_node_links(StackNode *self) {
   return self->link_count > 1 ? self->overflow.links : &self->inline_link;
 }
 
-TS_SPEED_INLINE const StackLink *stack_node_links_const(const StackNode *self) {
+forceinline const StackLink *stack_node_links_const(const StackNode *self) {
   return self->link_count > 1 ? self->overflow.links : &self->inline_link;
 }
 
@@ -257,7 +265,7 @@ static bool stack_node_is_inline(const StackNodePool *pool, const StackNode *nod
   return (uintptr_t)node - (uintptr_t)pool->nodes < sizeof(pool->nodes);
 }
 
-TS_SPEED_INLINE uint32_t stack__subtree_node_count(Subtree subtree) {
+forceinline uint32_t stack__subtree_node_count(Subtree subtree) {
   uint32_t count = ts_subtree_visible_descendant_count(subtree);
   if (ts_subtree_visible(subtree)) count++;
 
@@ -277,9 +285,9 @@ static StackNode *stack_node_alloc(StackNodePool *pool) {
   return node;
 }
 
-TS_SPEED_INLINE void stack_node_add_subtree(StackNode *, Subtree, TSNameRoleStore *);
+forceinline void stack_node_add_subtree(StackNode *, Subtree, TSNameRoleStore *);
 
-TS_SPEED_INLINE StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
+forceinline StackNode *stack_node_new(StackNode *previous_node, Subtree subtree, TSStateId state, uint32_t extra_context_id,
                                       StackNodePool *pool, TSNameRoleStore *store) {
   StackNode *node = stack_node_alloc(pool);
   node->position = previous_node->position;
@@ -298,7 +306,7 @@ TS_SPEED_INLINE StackNode *stack_node_new(StackNode *previous_node, Subtree subt
   return node;
 }
 
-TS_SPEED_INLINE void stack_node_add_subtree(StackNode *node, Subtree subtree, TSNameRoleStore *store) {
+forceinline void stack_node_add_subtree(StackNode *node, Subtree subtree, TSNameRoleStore *store) {
   Length size = ts_subtree_total_size(subtree);
   bool external = ts_subtree_has_external_tokens(subtree);
   if (external) node->scanner_state_id = ts_subtree_scanner_state_id(subtree);
@@ -324,7 +332,7 @@ static bool stack__subtree_is_equivalent(const TSLanguage *language, Subtree lef
     wb_ts_subtree_unshared_child_count(left, language) == wb_ts_subtree_unshared_child_count(right, language);
 }
 
-TS_SPEED_INLINE bool stack__same_byte_lengths(Subtree left, Subtree right) {
+forceinline bool stack__same_byte_lengths(Subtree left, Subtree right) {
   return ts_subtree_padding_bytes(left) == ts_subtree_padding_bytes(right) &&
     ts_subtree_size_bytes(left) == ts_subtree_size_bytes(right);
 }
@@ -1371,7 +1379,7 @@ void wb_ts_stack_record_ambiguous_extra(Stack *self) {
   self->has_ambiguous_extras = true;
 }
 
-TS_SPEED_INLINE StackAction pop_count_callback(void *payload, const StackIterator *iterator) {
+forceinline StackAction pop_count_callback(void *payload, const StackIterator *iterator) {
   return iterator->subtree_count == *(unsigned *)payload
     ? StackActionPop | StackActionStop
     : StackActionNone;
@@ -1502,7 +1510,7 @@ static StackNode *stack__recycle_popped_links(
   return node;
 }
 
-TS_SPEED_INLINE StackAction pop_error_callback(void *payload, const StackIterator *iterator) {
+forceinline StackAction pop_error_callback(void *payload, const StackIterator *iterator) {
   if (iterator->subtrees.size == 0) return StackActionNone;
   bool *found_error = payload;
   if (*found_error || !ts_subtree_is_error(*array_get(&iterator->subtrees, 0))) return StackActionStop;
@@ -1529,7 +1537,7 @@ SubtreeArray wb_ts_stack_pop_error(Stack *self, StackVersion version) {
   return (SubtreeArray) {.size = 0};
 }
 
-TS_SPEED_INLINE StackAction pop_all_callback(void *payload, const StackIterator *iterator) {
+forceinline StackAction pop_all_callback(void *payload, const StackIterator *iterator) {
   (void)payload;
   return iterator->node->link_count == 0 ? StackActionPop : StackActionNone;
 }
@@ -1561,7 +1569,7 @@ typedef struct {
   unsigned guard_node_limit;
 } SummarizeStackSession;
 
-TS_SPEED_INLINE StackAction summarize_stack_callback(void *payload, const StackIterator *iterator) {
+forceinline StackAction summarize_stack_callback(void *payload, const StackIterator *iterator) {
   SummarizeStackSession *session = payload;
   TSStateId state = iterator->node->state;
   unsigned depth = iterator->subtree_count;
@@ -2301,6 +2309,8 @@ bool wb_ts_stack_print_dot_graph(Stack *self, const TSLanguage *language, FILE *
   array_delete(&visited_nodes);
   return true;
 }
+
+#undef forceinline
 
 static void stack_node_expand_extra_groups(Stack *stack, StackNode *node) {
   StackLink *links = stack_node_links(node);
