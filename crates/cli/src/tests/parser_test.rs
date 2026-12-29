@@ -10155,6 +10155,46 @@ fn test_empty_external_tokens_close_deep_nesting_at_one_position() {
 }
 
 #[test]
+fn test_recovery_does_not_extend_a_repeat_before_a_rejected_name() {
+    let grammar = serde_json::json!({
+        "name": "guarded_repeat",
+        "extras": [{"type": "PATTERN", "value": "\\s"}],
+        "name_roles": {
+            "identifiers": ["identifier"],
+            "uses": {"suffix": "suffix"},
+            "guardedUses": ["suffix"],
+            "bindings": [{"rule": "definition", "field": "name", "role": "suffix"}]
+        },
+        "rules": {
+            "source_file": {"type": "SEQ", "members": [
+                {"type": "CHOICE", "members": [{"type": "SYMBOL", "name": "definition"}, {"type": "BLANK"}]},
+                {"type": "REPEAT1", "content": {"type": "STRING", "value": "*"}},
+                {"type": "SYMBOL", "name": "suffix"},
+                {"type": "STRING", "value": ";"}
+            ]},
+            "definition": {"type": "SEQ", "members": [
+                {"type": "STRING", "value": "#"},
+                {"type": "FIELD", "name": "name", "content": {"type": "SYMBOL", "name": "identifier"}}
+            ]},
+            "suffix": {"type": "SYMBOL", "name": "identifier"},
+            "identifier": {"type": "PATTERN", "value": "[a-z]+"}
+        }
+    });
+    let input = format!("* x{};", "\n".repeat(100));
+    for mut parser in parsers_for_grammar(&grammar.to_string()) {
+        let tree = parser
+            .parse_with_options(
+                &mut |offset, _| &input.as_bytes()[offset..],
+                Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
+            )
+            .expect("a rejected name must not cause repeated missing '*' insertions");
+        assert!(tree.root_node().has_error());
+        assert_eq!(tree.root_node().end_byte(), input.len());
+        assert!(!parser.parse("#x ** x;").unwrap().root_node().has_error());
+    }
+}
+
+#[test]
 fn test_recovery_does_not_repeat_zero_width_constructs() {
     // At the start of the second line, the scanner returns `<<` where a statement begins, but a word
     // there after a missing word. Inserting a missing word and then a missing newline returns to the

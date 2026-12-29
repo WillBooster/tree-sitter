@@ -2992,9 +2992,6 @@ static bool ts_parser__only_starts_construct(TSParser *self, TSSymbol symbol, co
   return true;
 }
 
-// A missing token after which every version derived from it is back in a state that the version was already in at
-// this byte, after an earlier missing token or error, consumes no input and only adds cost. Such a version would lex
-// the same lookahead again, and recovery would insert the same zero-width construct at every error, without bound.
 static bool ts_parser__reduce_after_missing_token(
   TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
 ) {
@@ -3004,12 +3001,21 @@ static bool ts_parser__reduce_after_missing_token(
       self, version, wb_ts_stack_node_count_since_error(self->stack, version), MAX_SUMMARY_DEPTH
     )
   )) return false;
-  for (StackVersion v = version_with_missing_tree; v < wb_ts_stack_version_count(self->stack); v++) {
-    if (!wb_ts_stack_was_in_state_at_position(
-      self->stack, version, wb_ts_stack_state(self->stack, v), MAX_SUMMARY_DEPTH
-    )) return true;
+  TSStateId initial_state = wb_ts_stack_state(self->stack, version);
+  bool advanced = false;
+  for (StackVersion v = version_with_missing_tree; v < wb_ts_stack_version_count(self->stack);) {
+    TSStateId state = wb_ts_stack_state(self->stack, v);
+    // A repetition can absorb the missing token, leaving no zero-width link for the history
+    // check to find. At EOF, reducing nested constructs can legitimately repeat a state.
+    if (!any_lookahead && lookahead != ts_builtin_sym_end && state == initial_state &&
+        wb_ts_stack_position(self->stack, version).bytes == wb_ts_stack_position(self->stack, v).bytes) {
+      wb_ts_stack_remove_version(self->stack, v);
+      continue;
+    }
+    if (!advanced) advanced = !wb_ts_stack_was_in_state_at_position(self->stack, version, state, MAX_SUMMARY_DEPTH);
+    v++;
   }
-  return false;
+  return advanced;
 }
 
 // Follows the reductions for the lookahead in the parse table only, from `node` in its own `state`, or else as if a token
