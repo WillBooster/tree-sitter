@@ -1017,19 +1017,16 @@ bool wb_ts_lexer_set_included_ranges(
     return false;
   }
 
+  const TSRange *previous = self->included_ranges;
   if (count == 1 && (ranges == &wb_ts_default_range || memcmp(ranges, &wb_ts_default_range, sizeof(TSRange)) == 0)) {
-    if (self->included_ranges != &wb_ts_default_range) {
-      ts_free((void *)self->included_ranges);
-      self->included_ranges = &wb_ts_default_range;
-    }
+    self->included_ranges = &wb_ts_default_range;
   } else {
     size_t size = count * sizeof(TSRange);
-    TSRange *allocated = self->included_ranges == &wb_ts_default_range
-      ? ts_malloc(size)
-      : ts_realloc((void *)self->included_ranges, size);
+    TSRange *allocated = ts_malloc(size);
     memcpy(allocated, ranges, size);
     self->included_ranges = allocated;
   }
+  if (previous != &wb_ts_default_range) ts_free((void *)previous);
   self->included_range_count = count;
   self->track_columns = self->included_ranges != &wb_ts_default_range;
   wb_ts_lexer_clear_dead_ends(self);
