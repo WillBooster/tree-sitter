@@ -192,7 +192,9 @@ unsigned wb_ts_stack_node_count_since_recovery(const Stack *self, StackVersion v
 // yet.
 bool wb_ts_stack_has_unconfirmed_missing_token(const Stack *self, StackVersion version);
 
-void wb_ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version, bool value);
+void wb_ts_stack_confirm_missing_token(Stack *self, StackVersion version);
+bool wb_ts_stack_inserted_missing_token_here(const Stack *self, StackVersion version);
+void wb_ts_stack_record_missing_token(Stack *self, StackVersion version, bool unconfirmed);
 
 TSRoleRank wb_ts_stack_dynamic_precedence(Stack *self, StackVersion version);
 

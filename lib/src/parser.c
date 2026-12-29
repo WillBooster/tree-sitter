@@ -253,8 +253,6 @@ struct TSParser {
   uint32_t end_scan_code_units;
   uint32_t budgeted_position;
   uint32_t budgeted_range_index;
-  // Where the last missing token was inserted. UINT32_MAX if there is none.
-  uint32_t missing_token_byte;
   TokenCache token_cache;
   struct {
     uint32_t byte;
@@ -2079,7 +2077,7 @@ static TS_NOINLINE void ts_parser__confirm_recovered_children(
   for (uint32_t i = 0; i < children->size; i++) {
     Subtree child = *array_get(children, i);
     if (ts_subtree_missing(child)) {
-      wb_ts_stack_set_unconfirmed_missing_token(self->stack, version, false);
+      wb_ts_stack_confirm_missing_token(self->stack, version);
     }
     // A recovered expression can reduce while its enclosing block remains unfinished.
     if (normal_reduction && wb_ts_stack_state(self->stack, version) == 1 && ts_subtree_error_cost(child) > 0) {
@@ -2837,6 +2835,7 @@ static bool ts_parser__insert_missing_token_completing_input(
   return false;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- keep the priority of completion passes across competing versions in one place
 static bool ts_parser__try_insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2845,13 +2844,15 @@ static bool ts_parser__try_insert_missing_token(
   Subtree lookahead,
   bool at_end
 ) {
-  // At the end of input, a missing token only needs some token to be able to follow it, so that
-  // nested constructs are closed one missing token at a time.
+  // A reduction can absorb a missing token and return to an earlier state with no
+  // zero-width link left in the stack. Only nested completion at EOF can repeat.
+  bool inserted_here = wb_ts_stack_inserted_missing_token_here(self->stack, version);
+  if (inserted_here && !at_end) return false;
   Length position = wb_ts_stack_position(self->stack, version);
   MissingTokenFollower follower = at_end ? FollowedByAnyTokenAfterClosing : FollowedByLookahead;
   // The last pass is for an unfinished construct that needs one of the tokens that the first pass skips, such as the
   // body of `if (a)`. After another missing token, it would add useless statements instead of closing constructs.
-  unsigned pass_count = at_end && self->missing_token_byte != position.bytes ? 3 : 2;
+  unsigned pass_count = at_end && !inserted_here ? 3 : 2;
   for (unsigned pass = 0; pass < pass_count; pass++) {
     if (pass == 2) follower = FollowedByAnyToken;
     for (StackVersion v = version; v < version_count;) {
@@ -2881,6 +2882,8 @@ static bool ts_parser__reduce_after_missing_token(
   TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
 );
 
+// code-gauge-allow functionCognitiveComplexity -- the ordered token search shares lookahead and dry-run state across candidates
+// code-gauge-allow functionNcss -- keep speculative version creation and cleanup together
 static bool ts_parser__insert_missing_token(
   TSParser *self,
   StackVersion version,
@@ -2931,7 +2934,7 @@ static bool ts_parser__insert_missing_token(
       self->stack, version_with_missing_tree,
       missing_tree, token.state
     );
-    wb_ts_stack_set_unconfirmed_missing_token(self->stack, version_with_missing_tree, !require_reduction);
+    wb_ts_stack_record_missing_token(self->stack, version_with_missing_tree, !require_reduction);
 
     if (ts_parser__reduce_after_missing_token(
       self, version, version_with_missing_tree, dry_run.lookahead, any_lookahead
@@ -2941,7 +2944,6 @@ static bool ts_parser__insert_missing_token(
         SYM_NAME(token.symbol),
         wb_ts_stack_state(self->stack, version_with_missing_tree)
       );
-      self->missing_token_byte = position.bytes;
       return true;
     }
     // The missing token did not help. Discard every version derived from it, including versions
@@ -2992,9 +2994,6 @@ static bool ts_parser__only_starts_construct(TSParser *self, TSSymbol symbol, co
   return true;
 }
 
-// A missing token after which every version derived from it is back in a state that the version was already in at
-// this byte, after an earlier missing token or error, consumes no input and only adds cost. Such a version would lex
-// the same lookahead again, and recovery would insert the same zero-width construct at every error, without bound.
 static bool ts_parser__reduce_after_missing_token(
   TSParser *self, StackVersion version, StackVersion version_with_missing_tree, TSSymbol lookahead, bool any_lookahead
 ) {
@@ -4207,7 +4206,6 @@ parse:
     self->budgeted_range_index = 0;
     self->pending_reductions_byte = UINT32_MAX;
     self->end_scan_code_units = 0;
-    self->missing_token_byte = UINT32_MAX;
     ts_parser__external_scanner_create(self);
     if (self->has_scanner_error) goto exit;
     LOG("new_parse");
