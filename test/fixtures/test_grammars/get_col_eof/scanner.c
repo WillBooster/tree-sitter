@@ -18,17 +18,20 @@ void tree_sitter_get_col_eof_external_scanner_deserialize(void *scanner,
 bool tree_sitter_get_col_eof_external_scanner_scan(void *scanner,
                                                    TSLexer *lexer,
                                                    const bool *valid_symbols) {
-  if (lexer->eof(lexer)) {
+  if (!valid_symbols[CHAR] || lexer->eof(lexer)) {
     return false;
   }
 
-  if (valid_symbols[CHAR]) {
-    lexer->advance(lexer, false);
-    lexer->get_column(lexer);
-    lexer->result_symbol = CHAR;
-    lexer->mark_end(lexer);
-    return true;
+  lexer->advance(lexer, false);
+  uint32_t column = lexer->get_column(lexer);
+  if (lexer->eof(lexer)) {
+    for (unsigned i = 0; i < 1024; i++) {
+      lexer->advance(lexer, false);
+      if (lexer->get_column(lexer) != column || !lexer->eof(lexer)) return false;
+    }
   }
 
-  return false;
+  lexer->result_symbol = CHAR;
+  lexer->mark_end(lexer);
+  return true;
 }
