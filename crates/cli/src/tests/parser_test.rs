@@ -24,8 +24,8 @@ use crate::tests::{
 
 #[test]
 fn test_parsing_with_wide_action_offsets() {
-    for token_count in [260, 390] {
-        let grammar = build_aliased_conflict_grammar(85, token_count);
+    for token_count in [185, 275] {
+        let grammar = build_aliased_conflict_grammar(120, token_count);
         let (name, code) = generate_parser(&grammar).unwrap();
         assert!(code.contains("TS_LANGUAGE_FLAG_WIDE_ACTIONS"));
         let language = get_test_language(&name, &code, None);
@@ -76,7 +76,10 @@ fn build_aliased_conflict_grammar(branch_count: usize, token_count: usize) -> St
             .collect::<Vec<_>>();
         rules.insert(
             name.clone(),
-            serde_json::json!({"type": "CHOICE", "members": members}),
+            serde_json::json!({
+                "type": "PREC_DYNAMIC", "value": 1,
+                "content": {"type": "CHOICE", "members": members}
+            }),
         );
     }
     serde_json::json!({
@@ -1161,7 +1164,7 @@ fn test_simple_parse_allocation_budget() {
         parser.set_language(&language).unwrap();
         assert!(!parser.parse("[1, 2]").unwrap().root_node().has_error());
     });
-    assert!(bytes < 48 * 1024, "allocated {bytes} bytes");
+    assert!(bytes < 32 * 1024, "allocated {bytes} bytes");
 }
 
 #[test]
@@ -1174,7 +1177,6 @@ fn test_parser_that_never_parses_allocates_no_table_cache() {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
     });
-    // The allowance is smaller than the parse-table cache, which a parser that only holds a language must not allocate.
     assert!(
         with_language < without_language + 16 * 1024,
         "without language: {without_language} bytes, with language: {with_language} bytes"
@@ -1857,9 +1859,19 @@ fn test_languages_with_other_abi_versions_are_rejected() {
         .find(|line| line.starts_with("#define LANGUAGE_VERSION "))
         .unwrap();
     let mut parser = Parser::new();
+    let mut legacy = grammar;
+    for rule in ["program", "statement"] {
+        let content = legacy["rules"][rule].take();
+        legacy["rules"][rule] = serde_json::json!({
+            "type": "PREC_DYNAMIC", "value": 1, "content": content
+        });
+    }
+    let (_, records) = generate_parser(&legacy.to_string()).unwrap();
+    assert!(records.contains("REDUCE_RECORD("));
+    assert!(!records.contains("REDUCE_INLINE("));
     let earliest = get_test_language_with_header(
         &name,
-        &code.replace(
+        &records.replace(
             define,
             &format!("#define LANGUAGE_VERSION {MIN_COMPATIBLE_LANGUAGE_VERSION}\n"),
         ),

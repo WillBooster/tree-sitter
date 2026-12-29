@@ -2502,15 +2502,10 @@ impl Generator {
         parse_table_entries: Vec<(u32, ActionListId)>,
         reduce_records_start: u32,
     ) -> RenderResult<()> {
-        let list_limit = if self.wide_actions {
-            u16::MAX as usize
+        let (list_limit, record_limit) = if self.wide_actions {
+            (u16::MAX as usize, 0xfffff)
         } else {
-            MAX_ACTION_LIST_OFFSET
-        };
-        let record_limit = if self.wide_actions {
-            0xfffff
-        } else {
-            MAX_REDUCE_RECORD_OFFSET
+            (MAX_ACTION_LIST_OFFSET, MAX_REDUCE_RECORD_OFFSET)
         };
         if let Some(&(max_list_offset, _)) = parse_table_entries.last()
             && max_list_offset as usize > list_limit
@@ -2520,16 +2515,7 @@ impl Generator {
                 list_limit,
             ));
         }
-        let reduce_records = self.reduce_records(&parse_table_entries, reduce_records_start);
-        if let Some((_, &max_record_offset)) = reduce_records.last()
-            && max_record_offset as usize > record_limit
-        {
-            return Err(RenderError::ReduceRecordOffset(
-                max_record_offset as usize,
-                record_limit,
-            ));
-        }
-
+        let mut reduce_records = ReduceRecords::default();
         let role_shifts = self.add_name_role_table(&parse_table_entries)?;
         add_line!(self, "static const uint32_t ts_parse_actions[] = {{");
         indent!(self);
@@ -2540,7 +2526,14 @@ impl Generator {
             }
             let actions = actions
                 .iter()
-                .map(|action| self.packed_parse_action(action, &reduce_records, &role_shifts))
+                .map(|action| {
+                    self.packed_parse_action(
+                        action,
+                        &mut reduce_records,
+                        reduce_records_start,
+                        &role_shifts,
+                    )
+                })
                 .collect::<Vec<_>>();
             add_line!(
                 self,
@@ -2555,6 +2548,16 @@ impl Generator {
                 actions.join(", ")
             );
         }
+        if let Some((_, &max_record_offset)) = reduce_records.last()
+            && max_record_offset as usize > record_limit
+        {
+            dedent!(self);
+            return Err(RenderError::ReduceRecordOffset(
+                max_record_offset as usize,
+                record_limit,
+            ));
+        }
+
         for ((symbol, child_count, dynamic_precedence, production_id), index) in reduce_records {
             add_line!(
                 self,
@@ -2568,37 +2571,11 @@ impl Generator {
         Ok(())
     }
 
-    /// Assigns each distinct reduction a two-word record after the action lists.
-    fn reduce_records(
-        &self,
-        parse_table_entries: &[(u32, ActionListId)],
-        start: u32,
-    ) -> ReduceRecords {
-        let mut records = ReduceRecords::default();
-        for &(_, id) in parse_table_entries {
-            for action in self.parse_table.action_lists.get(id) {
-                if let ParseAction::Reduce {
-                    symbol,
-                    child_count,
-                    dynamic_precedence,
-                    production_id,
-                    ..
-                } = *action
-                {
-                    let next = start + 2 * records.len() as u32;
-                    records
-                        .entry((symbol, child_count, dynamic_precedence, production_id))
-                        .or_insert(next);
-                }
-            }
-        }
-        records
-    }
-
     fn packed_parse_action(
         &self,
         action: &ParseAction,
-        reduce_records: &ReduceRecords,
+        reduce_records: &mut ReduceRecords,
+        start: u32,
         role_shifts: &name_roles::NameRoleShifts,
     ) -> String {
         match *action {
@@ -2619,9 +2596,22 @@ impl Generator {
                 production_id,
                 is_extra,
             } => {
+                if !is_extra
+                    && dynamic_precedence == 0
+                    && self.symbol_order[&symbol] < 1024
+                    && child_count < 8
+                    && production_id < 128
+                {
+                    return format!(
+                        "REDUCE_INLINE({}, {child_count}, {production_id})",
+                        self.symbol_ids[&symbol]
+                    );
+                }
+                let next = start + 2 * reduce_records.len() as u32;
+                let record = reduce_records
+                    .entry((symbol, child_count, dynamic_precedence, production_id))
+                    .or_insert(next);
                 let action = if is_extra { "REDUCE_EXTRA" } else { "REDUCE" };
-                let record =
-                    reduce_records[&(symbol, child_count, dynamic_precedence, production_id)];
                 let suffix = if self.wide_actions { "_WIDE" } else { "" };
                 format!("{action}{suffix}({record})")
             }
@@ -3083,7 +3073,43 @@ fn profitable<T: Eq + std::hash::Hash>(savings: FxHashMap<T, isize>) -> FxHashSe
 
 #[cfg(test)]
 mod tests {
-    use super::{Generator, SMALL_STATE_BITMAP_FLAG, SMALL_STATE_PAIR_FLAG, Symbol, SymbolType};
+    use super::{
+        Generator, ParseAction, ReduceRecords, SMALL_STATE_BITMAP_FLAG, SMALL_STATE_PAIR_FLAG,
+        Symbol, SymbolType,
+    };
+
+    #[test]
+    fn reductions_inline_only_when_all_fields_fit() {
+        let mut generator = Generator::default();
+        let symbol = Symbol::non_terminal(0);
+        generator.symbol_ids.insert(symbol, "sym_rule".into());
+        let mut records = ReduceRecords::default();
+        let mut pack = |id, child_count, production_id, dynamic_precedence, is_extra| {
+            generator.symbol_order.insert(symbol, id);
+            generator.packed_parse_action(
+                &ParseAction::Reduce {
+                    symbol,
+                    child_count,
+                    production_id,
+                    dynamic_precedence,
+                    is_extra,
+                },
+                &mut records,
+                10,
+                &super::name_roles::NameRoleShifts::default(),
+            )
+        };
+        assert_eq!(
+            pack(1023, 7, 127, 0, false),
+            "REDUCE_INLINE(sym_rule, 7, 127)"
+        );
+        assert_eq!(pack(1024, 7, 127, 0, false), "REDUCE(10)");
+        assert_eq!(pack(1, 8, 0, 0, false), "REDUCE(12)");
+        assert_eq!(pack(1, 0, 128, 0, false), "REDUCE(14)");
+        assert_eq!(pack(1, 0, 0, -1, false), "REDUCE(16)");
+        assert_eq!(pack(1, 0, 0, -1, true), "REDUCE_EXTRA(16)");
+        assert_eq!(pack(1, 0, 0, 0, true), "REDUCE_EXTRA(18)");
+    }
 
     #[test]
     fn integer_rows_end_at_the_last_comma() {
