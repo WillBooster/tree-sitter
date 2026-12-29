@@ -172,6 +172,7 @@ fn run(dir: &Path, cache_dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("TREE_SITTER_LIBDIR", cache_dir)
+        .env("XDG_CACHE_HOME", cache_dir.with_file_name("xdg-cache"))
         .output()
         .unwrap();
     assert!(
