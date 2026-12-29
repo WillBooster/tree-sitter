@@ -16,9 +16,7 @@ use std::{
 use build_parse_table::BuildTableResult;
 pub use build_parse_table::ParseTableBuilderError;
 use log::{debug, info};
-use rustc_hash::FxHashMap;
-#[cfg(feature = "load")]
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use self::{
     build_lex_table::build_lex_table,
