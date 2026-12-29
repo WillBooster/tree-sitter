@@ -2327,6 +2327,7 @@ static bool ts_parser__collect_recovery_actions(
   const uint32_t *previous_actions = NULL;
   while (ts_lookahead_iterator__next(&iter)) {
     if (iter.symbol == ts_builtin_sym_end || iter.symbol >= self->language->token_count) continue;
+    ts_lookahead_iterator__skip_action_group(&iter);
     if (iter.actions == previous_actions) continue;
     previous_actions = iter.actions;
     if (ts_parser__process_candidate_recovery_actions(self, iter.actions, iter.action_count))
@@ -3133,7 +3134,7 @@ static unsigned ts_parser__repeated_reduction_limit(
 
 static MissingToken ts_parser__next_missing_token(TSParser *self, LookaheadIterator *iter, uint32_t *cursor) {
   // The first successful insertion wins. Grouped rows need the numeric scan to preserve that order.
-  if (ts_lookahead_iterator__is_ordered(iter)) {
+  if (!ts_lookahead_iterator__is_grouped(iter)) {
     TSStateId next = ts_lookahead_iterator__next_shift(iter);
     return (MissingToken){iter->symbol, next};
   }
