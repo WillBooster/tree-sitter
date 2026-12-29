@@ -120,7 +120,6 @@ static const unsigned OP_COUNT_PER_PARSER_CALLBACK_CHECK = 100;
 typedef struct {
   uint32_t hash;
   uint32_t offset;
-  uint32_t length;
   uint32_t left;
   uint32_t right;
   uint32_t level;
@@ -650,9 +649,10 @@ static const char *scanner_state_table_get(
     *length = 0;
     return NULL;
   }
-  ScannerStateEntry entry = self->entries.contents[id - 1];
-  *length = entry.length;
-  return self->bytes.contents + entry.offset;
+  uint32_t offset = self->entries.contents[id - 1].offset;
+  uint32_t end = id < self->entries.size ? self->entries.contents[id].offset : self->bytes.size;
+  *length = end - offset;
+  return self->bytes.contents + offset;
 }
 
 static bool ts_parser__external_scanner_scan(
@@ -1402,7 +1402,6 @@ static uint32_t scanner_state_table_lookup(
   array_push(&self->entries, ((ScannerStateEntry) {
     .hash = hash,
     .offset = offset,
-    .length = length,
     .left = 0,
     .right = 0,
     .level = 1,
@@ -1436,7 +1435,8 @@ static void scanner_state_bucket_insert(ScannerStateTable *self, uint32_t new_id
     self->buckets.contents[slot] = new_id;
     return;
   }
-  const char *target_data = self->bytes.contents + target->offset;
+  uint32_t length;
+  const char *target_data = scanner_state_table_get(self, new_id, &length);
   uint32_t path[64];
   uint8_t go_right[64];
   uint32_t depth = 0;
@@ -1445,7 +1445,7 @@ static void scanner_state_bucket_insert(ScannerStateTable *self, uint32_t new_id
     ts_assert(depth < 64);
     path[depth] = cur;
     bool right = scanner_state_compare_key(
-      self, cur, target->hash, target_data, target->length
+      self, cur, target->hash, target_data, length
     ) > 0;
     go_right[depth] = (uint8_t)right;
     depth++;
@@ -1470,8 +1470,10 @@ static int scanner_state_compare_key(
 ) {
   const ScannerStateEntry *entry = &self->entries.contents[entry_id - 1];
   if (hash != entry->hash) return hash < entry->hash ? -1 : 1;
-  if (length != entry->length) return length < entry->length ? -1 : 1;
-  return memcmp(data, self->bytes.contents + entry->offset, length);
+  uint32_t entry_length;
+  const char *entry_data = scanner_state_table_get(self, entry_id, &entry_length);
+  if (length != entry_length) return length < entry_length ? -1 : 1;
+  return memcmp(data, entry_data, length);
 }
 
 static uint32_t scanner_state_aa_skew(ScannerStateEntry *entries, uint32_t node) {
