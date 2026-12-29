@@ -30,6 +30,7 @@ wasm = [ "tree-sitter/wasm" ]
 
 [dependencies]
 cc.workspace = true
+dunce = "1.0.5"
 etcetera.workspace = true
 libloading.workspace = true
 log.workspace = true

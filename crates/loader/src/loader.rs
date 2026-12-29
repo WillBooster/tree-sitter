@@ -964,9 +964,7 @@ impl Loader {
         if config.output_path.is_some() {
             return self.load_parser(config);
         }
-        let source = config
-            .src_path
-            .canonicalize()
+        let source = dunce::canonicalize(config.src_path)
             .map_err(|e| LoaderError::IO(IoError::new(e, Some(config.src_path))))?;
         let resolve = |path: &Path| match path.strip_prefix(config.src_path) {
             Ok(relative) => source.join(relative),
