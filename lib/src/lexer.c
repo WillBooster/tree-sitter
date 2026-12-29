@@ -1017,24 +1017,16 @@ bool wb_ts_lexer_set_included_ranges(
     return false;
   }
 
+  const TSRange *previous = self->included_ranges;
   if (count == 1 && (ranges == &wb_ts_default_range || memcmp(ranges, &wb_ts_default_range, sizeof(TSRange)) == 0)) {
-    if (self->included_ranges != &wb_ts_default_range) {
-      ts_free((void *)self->included_ranges);
-      self->included_ranges = &wb_ts_default_range;
-    }
+    self->included_ranges = &wb_ts_default_range;
   } else {
     size_t size = count * sizeof(TSRange);
-    TSRange *allocated = (TSRange *)self->included_ranges;
-    if (allocated == &wb_ts_default_range) {
-      allocated = ts_malloc(size);
-    } else if (count > self->included_range_count) {
-      allocated = ts_realloc(allocated, size);
-    }
-    // A caller can pass back a slice of the current ranges. Move it before shrinking the buffer.
-    memmove(allocated, ranges, size);
-    if (count < self->included_range_count) allocated = ts_realloc(allocated, size);
+    TSRange *allocated = ts_malloc(size);
+    memcpy(allocated, ranges, size);
     self->included_ranges = allocated;
   }
+  if (previous != &wb_ts_default_range) ts_free((void *)previous);
   self->included_range_count = count;
   self->track_columns = self->included_ranges != &wb_ts_default_range;
   wb_ts_lexer_clear_dead_ends(self);
