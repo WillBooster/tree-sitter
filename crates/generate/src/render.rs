@@ -1671,8 +1671,6 @@ impl Generator {
         Ok((non_empty_goto_states, dir_words, goto_map_index, next_index))
     }
 
-    /// Encodes the terminal rows (half 0) or the goto rows (half 1) in the order of the states, then again with chosen
-    /// bases, and returns the smallest result.
     fn smallest_rows(
         &self,
         groups: &[[SmallStateGroups; 2]],
@@ -1697,7 +1695,13 @@ impl Generator {
         let choices = self.choose_bases(groups, hot, half, &dictionaries);
         plan = dictionaries.set_plan.take();
         drop(dictionaries);
-        for roles in choices {
+        // The first pass in state order measures sharing opportunities but cannot use them yet.
+        let retry_state_order = matches!(&plan, Some(SetPlan::Share { sets, bitmaps })
+            if !sets.is_empty() || !bitmaps.is_empty());
+        for roles in choices
+            .into_iter()
+            .chain(retry_state_order.then_some(any_role))
+        {
             let (based, dictionaries) =
                 self.encode_small_rows(groups, half, hot, &roles, next_index, plan)?;
             plan = dictionaries.set_plan;
