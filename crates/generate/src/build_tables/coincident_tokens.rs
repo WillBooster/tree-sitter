@@ -65,7 +65,7 @@ impl CoincidentTokenIndex {
         self.has_pair(&self.row_bits, a, b)
     }
 
-    fn has_pair(&self, rows: &[u64], a: Symbol, b: Symbol) -> bool {
+    const fn has_pair(&self, rows: &[u64], a: Symbol, b: Symbol) -> bool {
         let word = a.index as usize * self.row_words + b.index as usize / 64;
         rows[word] & (1u64 << (b.index % 64)) != 0
     }
