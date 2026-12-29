@@ -276,6 +276,8 @@ fn compute_variable_info_fixed_point(
     result
 }
 
+// code-gauge-allow functionParameterCount -- both passes share the grammar tables and inherited field map
+// code-gauge-allow functionNcss -- each production accumulates field and child quantities together before union
 fn propagate_variable_info(
     syntax_grammar: &SyntaxGrammar,
     inlines: &InlinedProductionMap,
@@ -344,17 +346,15 @@ fn propagate_variable_info(
                             .entry(field_name)
                             .or_insert_with(ChildQuantity::zero);
 
-                        // Inherit the types and quantities of hidden children associated with
-                        // fields.
-                        if child_is_hidden && child_symbol.is_non_terminal() {
+                        if !child_is_hidden {
+                            production_field_quantity.append(ChildQuantity::one());
+                        } else if child_symbol.is_non_terminal() {
                             let child_variable_info = &result[child_symbol.index as usize];
                             did_change |= extend_sorted(
                                 &mut field_info.types,
                                 &child_variable_info.children.types,
                             );
                             production_field_quantity.append(child_variable_info.children.quantity);
-                        } else {
-                            production_field_quantity.append(ChildQuantity::one());
                         }
                     }
                     // Maintain the set of named children without fields within this variable.
@@ -2772,6 +2772,38 @@ mod tests {
                 ),
             }
         );
+    }
+
+    #[test]
+    fn hidden_external_does_not_make_an_inlined_field_required() {
+        let mut pool = RulePool::default();
+        let statement = pool.intern("statement");
+        let optional = pool.intern("_optional");
+        let value = pool.intern("value");
+        let reference = pool.named_symbol(optional);
+        let root = field(&mut pool, "value", reference);
+        let end = named(&mut pool, "_end");
+        let word = string(&mut pool, "word");
+        let choice = pool.choice(&[word, end]);
+        let nodes = get_node_types(InputGrammar {
+            variables: vec![
+                Variable {
+                    name: statement,
+                    root,
+                },
+                Variable {
+                    name: optional,
+                    root: choice,
+                },
+            ],
+            external_roots: vec![end],
+            inline_names: vec![optional],
+            pool,
+            ..Default::default()
+        })
+        .unwrap();
+        let node = nodes.iter().find(|node| node.kind == statement).unwrap();
+        assert!(!node.fields.as_ref().unwrap()[&value].required);
     }
 
     #[test]
