@@ -404,8 +404,18 @@ static inline LookaheadIterator ts_language_lookaheads(
   return result;
 }
 
-static inline bool ts_lookahead_iterator__is_ordered(const LookaheadIterator *self) {
-  return !self->is_small_state || self->is_block_state || self->descriptor || self->is_bitmap_state || self->is_pair_state;
+static inline bool ts_lookahead_iterator__is_grouped(const LookaheadIterator *self) {
+  return self->is_small_state && !self->is_block_state && !self->descriptor && !self->is_bitmap_state && !self->is_pair_state;
+}
+
+static inline void ts_lookahead_iterator__skip_action_group(LookaheadIterator *self) {
+  if (!ts_lookahead_iterator__is_grouped(self)) return;
+  if (self->is_set_state) {
+    self->set_bits = 0;
+    self->set_data = self->group_end;
+  } else {
+    self->data = self->group_end - 1;
+  }
 }
 
 static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self);
