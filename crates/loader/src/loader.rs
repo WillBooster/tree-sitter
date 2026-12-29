@@ -4,6 +4,8 @@
 
 #[cfg(unix)]
 use std::fmt::Write as _;
+#[cfg(feature = "wasm")]
+use std::sync::Mutex;
 use std::{
     collections::HashMap,
     env, fs,
@@ -12,7 +14,6 @@ use std::{
     mem,
     path::{Path, PathBuf},
     process::Command,
-    sync::Mutex,
     time::SystemTime,
 };
 
@@ -27,8 +28,6 @@ use thiserror::Error;
 use tree_sitter::Language;
 #[cfg(feature = "wasm")]
 use tree_sitter::WasmError;
-
-static WASM_TOOL_LOCK: Mutex<()> = Mutex::new(());
 
 const WASI_SDK_VERSION: &str = include_str!("../wasi-sdk-version").trim_ascii();
 const BINARYEN_VERSION: &str = include_str!("../binaryen-version").trim_ascii();
@@ -1008,29 +1007,9 @@ impl Loader {
         paths_to_check.extend_from_slice(config.external_files.unwrap_or_default());
         let recompile = force_recompile || needs_recompile(&output_path, &paths_to_check)?;
 
-        let lock_hash = path_hash(&output_path);
-        let mut lock_path = etcetera::choose_base_strategy()?.cache_dir();
-        lock_path.push(format!(
-            "tree-sitter{slash}lock{slash}{name}-{lock_hash:x}.lock",
-            slash = std::path::MAIN_SEPARATOR,
-            name = config.name
-        ));
-
         if recompile {
-            let parent_path = lock_path.parent().unwrap();
-            fs::create_dir_all(parent_path)
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(parent_path))))?;
-            // Keep the lock file: unlinking it can split waiters across different inodes.
-            let lock_file = fs::File::options()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(&lock_path)
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(&lock_path))))?;
-            lock_file
-                .lock()
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(&lock_path))))?;
+            let lock_hash = path_hash(&output_path);
+            let _parser_lock = lock_cache(&format!("{}-{lock_hash:x}.lock", config.name))?;
 
             if force_recompile || needs_recompile(&output_path, &paths_to_check)? {
                 #[cfg(feature = "wasm")]
@@ -1301,7 +1280,7 @@ impl Loader {
         scanner_filename: Option<&Path>,
         output_path: &Path,
     ) -> LoaderResult<()> {
-        let tool_lock = WASM_TOOL_LOCK.lock().expect("Wasm tool mutex poisoned");
+        let tool_lock = lock_cache("wasm-tools.lock")?;
         let clang_exe = Self::ensure_wasi_sdk_exists()?;
         let wasm_opt_exe = Self::ensure_binaryen_exists()?;
         drop(tool_lock);
@@ -1854,6 +1833,25 @@ fn path_hash(path: &Path) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     path.hash(&mut hasher);
     hasher.finish()
+}
+
+fn lock_cache(name: &str) -> LoaderResult<fs::File> {
+    let dir = etcetera::choose_base_strategy()?
+        .cache_dir()
+        .join("tree-sitter/lock");
+    fs::create_dir_all(&dir).map_err(|e| LoaderError::IO(IoError::new(e, Some(&dir))))?;
+    let path = dir.join(name);
+    // Keep the lock file: unlinking it can split waiters across different inodes.
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|e| LoaderError::IO(IoError::new(e, Some(&path))))?;
+    file.lock()
+        .map_err(|e| LoaderError::IO(IoError::new(e, Some(&path))))?;
+    Ok(file)
 }
 
 fn needs_recompile(lib_path: &Path, paths_to_check: &[PathBuf]) -> LoaderResult<bool> {
