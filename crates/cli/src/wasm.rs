@@ -10,9 +10,7 @@ use tree_sitter_loader::Loader;
 use wasmparser::Parser;
 
 pub fn load_language_wasm_file(language_dir: &Path) -> Result<(String, Vec<u8>)> {
-    let grammar_name = get_grammar_name(language_dir)
-        .with_context(|| "Failed to get Wasm filename")
-        .unwrap();
+    let grammar_name = get_grammar_name(language_dir).context("Failed to get Wasm filename")?;
     let wasm_filename = format!("tree-sitter-{grammar_name}.wasm");
     let contents = fs::read(language_dir.join(&wasm_filename)).with_context(|| {
         format!("Failed to read {wasm_filename}. Run `tree-sitter build --wasm` first.")
@@ -21,21 +19,7 @@ pub fn load_language_wasm_file(language_dir: &Path) -> Result<(String, Vec<u8>)>
 }
 
 pub fn get_grammar_name(language_dir: &Path) -> Result<String> {
-    let src_dir = language_dir.join("src");
-    let grammar_json_path = src_dir.join("grammar.json");
-    let grammar_json = fs::read_to_string(&grammar_json_path).with_context(|| {
-        format!(
-            "Failed to read grammar file {}",
-            grammar_json_path.display()
-        )
-    })?;
-    let grammar: GrammarJSON = serde_json::from_str(&grammar_json).with_context(|| {
-        format!(
-            "Failed to parse grammar file {}",
-            grammar_json_path.display()
-        )
-    })?;
-    Ok(grammar.name)
+    read_grammar_name(&language_dir.join("src/grammar.json"))
 }
 
 pub fn compile_language_to_wasm(
@@ -44,8 +28,7 @@ pub fn compile_language_to_wasm(
     output_dir: &Path,
     output_file: Option<PathBuf>,
 ) -> Result<()> {
-    let grammar_name = get_grammar_name(language_dir)
-        .or_else(|_| load_grammar_file(&language_dir.join("grammar.js"), None))?;
+    let grammar_name = build_grammar_name(language_dir)?;
     let output_filename =
         output_file.unwrap_or_else(|| output_dir.join(format!("tree-sitter-{grammar_name}.wasm")));
     let src_path = language_dir.join("src");
@@ -59,14 +42,11 @@ pub fn compile_language_to_wasm(
         &output_filename,
     )?;
 
-    // Exit with an error if the external scanner uses symbols from the
-    // C or C++ standard libraries that aren't available to Wasm parsers.
     let stdlib_symbols = wasm_stdlib_symbols().collect::<Vec<_>>();
     let dylink_symbols = [
         "__indirect_function_table",
         "__memory_base",
         "__stack_pointer",
-        "__table_base",
         "__table_base",
         "memory",
     ];
@@ -83,18 +63,16 @@ pub fn compile_language_to_wasm(
     let wasm_bytes = fs::read(&output_filename)?;
     let parser = Parser::new(0);
     for payload in parser.parse_all(&wasm_bytes) {
-        if let wasmparser::Payload::ImportSection(reader) = payload? {
-            for imports in reader {
-                for import in imports? {
-                    let (_, import) = import?;
-                    let name = import.name;
-                    if !builtin_symbols.contains(&name)
-                        && !stdlib_symbols.contains(&name)
-                        && !dylink_symbols.contains(&name)
-                    {
-                        missing_symbols.push(name);
-                    }
-                }
+        let wasmparser::Payload::ImportSection(reader) = payload? else {
+            continue;
+        };
+        for import in reader.into_imports() {
+            let name = import?.name;
+            if !builtin_symbols.contains(&name)
+                && !stdlib_symbols.contains(&name)
+                && !dylink_symbols.contains(&name)
+            {
+                missing_symbols.push(name);
             }
         }
     }
@@ -116,4 +94,31 @@ pub fn compile_language_to_wasm(
     }
 
     Ok(())
+}
+
+fn build_grammar_name(language_dir: &Path) -> Result<String> {
+    get_grammar_name(language_dir).or_else(|_| read_grammar_name(&language_dir.join("grammar.js")))
+}
+
+fn read_grammar_name(path: &Path) -> Result<String> {
+    let json = load_grammar_file(path, None)?;
+    let grammar: GrammarJSON = serde_json::from_str(&json)
+        .with_context(|| format!("Failed to parse grammar file {}", path.display()))?;
+    Ok(grammar.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wasm_build_uses_the_declared_name_without_generated_json() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("grammar.js"),
+            "module.exports = grammar({name: 'words', rules: {word: () => /[a-z]+/}});",
+        )
+        .unwrap();
+        assert_eq!(build_grammar_name(dir.path()).unwrap(), "words");
+    }
 }
