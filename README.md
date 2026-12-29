@@ -208,9 +208,9 @@ A scanner that passes over long stretches of input can read them without a call 
 UTF-8, 2 for UTF-16) in the host's byte order, and `lexer->advance_units(lexer, n, line_feeds, tail)` consumes the first
 `n` of those `count` units, each of which must be an ASCII character; `line_feeds` is the number of `\n` among them and
 `tail` the number of units after the last `\n`, which is not read when there is none. The address of the units may be
-unaligned, so read a 2-byte unit with `memcpy`. The units and `count` hold until the next call of `advance`,
-`advance_units`, `get_column` or `get_display_column`, each of which may read the input again; peek again after one of
-them.
+unaligned, so read a 2-byte unit with `memcpy`. The units and `count` are valid only within the current scan. Read or
+copy any units you need before calling `advance`, `advance_units`, `scan_block_comment`, `get_column` or
+`get_display_column`. Each can invalidate the view, so peek again afterward.
 
 `count` only bounds the view: the scanner checks that each unit it consumes is ASCII. It leaves out the last code unit
 of a chunk and of an included range, and it is 0 wherever the lexer cannot hand out units, so a scanner keeps its path
