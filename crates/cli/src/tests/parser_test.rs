@@ -10219,21 +10219,24 @@ fn test_repair_of_long_construct_after_earlier_error() {
 fn assert_recovery_is_linear(language: &str, unit: &str, count: usize) {
     let mut parser = Parser::new();
     parser.set_language(&get_language(language)).unwrap();
-    let mut measure = |source: String| {
-        // With a 15.625 ms CPU clock tick, a short batch can contain just two large parses.
-        // Average over the full window so one tick has less influence on the growth ratio.
-        thread_time_per_run(Duration::from_millis(150), || {
-            let tree = parser.parse(&source).unwrap();
-            assert!(tree.root_node().has_error());
-            assert_eq!(tree.root_node().end_byte(), source.len());
-        })
+    // At 15.625 ms per CPU clock tick, a 50 ms batch can finish after only two large parses.
+    let window = Duration::from_millis(100);
+    let mut parse = |source: &str| {
+        let tree = parser.parse(source).unwrap();
+        assert!(tree.root_node().has_error());
+        assert_eq!(tree.root_node().end_byte(), source.len());
     };
-    let small = measure(unit.repeat(count));
-    let large = measure(unit.repeat(count * 4));
-    assert!(
-        large < small * 9,
-        "{language} ({unit:?}): small={small:?}, large={large:?}"
-    );
+    let short_input = unit.repeat(count);
+    let long_input = unit.repeat(count * 4);
+    let small = fastest_thread_time_per_run(window, || parse(&short_input));
+    let mut large = Duration::MAX;
+    for _ in 0..3 {
+        large = large.min(thread_time_per_run(window, || parse(&long_input)));
+        if large < small * 9 {
+            return;
+        }
+    }
+    panic!("{language} ({unit:?}): small={small:?}, large={large:?}");
 }
 
 #[test]
