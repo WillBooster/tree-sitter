@@ -1447,29 +1447,47 @@ impl Loader {
         env_var: &str,
         download: impl FnOnce(&str) -> (String, String),
     ) -> LoaderResult<PathBuf> {
-        if let Some(tool_path) = env::var_os(env_var) {
-            let tool_dir = PathBuf::from(tool_path).join("bin");
-            for exe in possible_exes {
-                let tool_exe = tool_dir.join(exe);
-                if tool_exe.exists() {
-                    return Ok(tool_exe);
-                }
-            }
-
-            Err(LoaderError::WasmTool(WasmToolError {
-                exe: tool_name,
-                toolchain,
-                tool_dir: tool_dir.to_string_lossy().to_string(),
-                possible_executables: possible_exes.to_vec(),
-                download: false,
-            }))?;
+        let executable = |root: &Path| {
+            let bin = root.join("bin");
+            possible_exes
+                .iter()
+                .map(|exe| bin.join(exe))
+                .find(|path| path.is_file())
+        };
+        if let Some(path) = env::var_os(env_var) {
+            let root = PathBuf::from(path);
+            return executable(&root).ok_or_else(|| {
+                LoaderError::WasmTool(WasmToolError {
+                    exe: tool_name,
+                    toolchain,
+                    tool_dir: root.join("bin").to_string_lossy().to_string(),
+                    possible_executables: possible_exes.to_vec(),
+                    download: false,
+                })
+            });
         }
 
+        let root = etcetera::choose_base_strategy()?
+            .cache_dir()
+            .join("tree-sitter")
+            .join(toolchain);
+        let installed = || {
+            let cached_version = fs::read_to_string(root.join(".version")).ok()?;
+            (cached_version.trim() == version)
+                .then(|| executable(&root))
+                .flatten()
+        };
+        if let Some(path) = installed() {
+            return Ok(path);
+        }
         let _lock = lock_cache("wasm-tools.lock")?;
-        if let Some(path) = Self::get_existing_tool(toolchain, version, possible_exes)? {
+        if let Some(path) = installed() {
             return Ok(path);
         }
         let (filename, url) = download(ARCH_OS?);
+        if root.exists() {
+            fs::remove_dir_all(&root).map_err(|e| LoaderError::IO(IoError::new(e, Some(&root))))?;
+        }
         Self::download_tool(
             tool_name,
             toolchain,
@@ -1478,43 +1496,6 @@ impl Loader {
             &url,
             possible_exes,
         )
-    }
-
-    fn get_existing_tool(
-        toolchain: &str,
-        version: &str,
-        possible_exes: &[&str],
-    ) -> LoaderResult<Option<PathBuf>> {
-        let cache_dir = etcetera::choose_base_strategy()?
-            .cache_dir()
-            .join("tree-sitter");
-        let toolchain_dir = cache_dir.join(toolchain);
-        let version_file = toolchain_dir.join(".version");
-
-        // If a cached toolchain exists but the version doesn't match, remove it
-        if toolchain_dir.exists() {
-            let cached_version =
-                fs::read_to_string(&version_file).unwrap_or_else(|_| "unknown".to_string());
-            if cached_version.trim() != version {
-                info!(
-                    "Cached {toolchain} version ({}) doesn't match expected version ({version}), re-downloading",
-                    cached_version.trim(),
-                );
-                fs::remove_dir_all(&toolchain_dir).ok();
-                return Ok(None);
-            }
-        }
-
-        let tool_dir = toolchain_dir.join("bin");
-
-        for exe in possible_exes {
-            let tool_exe = tool_dir.join(exe);
-            if tool_exe.exists() {
-                return Ok(Some(tool_exe));
-            }
-        }
-
-        Ok(None)
     }
 
     fn download_tool(
