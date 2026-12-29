@@ -1303,10 +1303,8 @@ impl Loader {
         scanner_filename: Option<&Path>,
         output_path: &Path,
     ) -> LoaderResult<()> {
-        let tool_lock = lock_cache("wasm-tools.lock")?;
         let clang_exe = Self::ensure_wasi_sdk_exists()?;
         let wasm_opt_exe = Self::ensure_binaryen_exists()?;
-        drop(tool_lock);
 
         let temp_output = temp_path(output_path);
         let temp_output_str = temp_output.to_str().unwrap();
@@ -1387,102 +1385,74 @@ impl Loader {
         Ok(())
     }
 
-    /// This ensures that wasi-sdk is available, downloading and extracting it if necessary,
-    /// and returns the path to the `clang` executable.
-    ///
-    /// If `TREE_SITTER_WASI_SDK_PATH` is set, it will use that path to look for the clang executable.
-    fn ensure_wasi_sdk_exists() -> LoaderResult<PathBuf> {
+    pub fn ensure_wasi_sdk_exists() -> LoaderResult<PathBuf> {
         let possible_executables = if cfg!(windows) {
-            vec![
+            [
                 "clang.exe",
                 "wasm32-unknown-wasi-clang.exe",
                 "wasm32-wasi-clang.exe",
             ]
         } else {
-            vec!["clang", "wasm32-unknown-wasi-clang", "wasm32-wasi-clang"]
+            ["clang", "wasm32-unknown-wasi-clang", "wasm32-wasi-clang"]
         };
-
-        if let Some(path) = Self::get_existing_tool(
+        Self::ensure_tool(
             "clang",
             "wasi-sdk",
             WASI_SDK_VERSION,
             &possible_executables,
             "TREE_SITTER_WASI_SDK_PATH",
-        )? {
-            return Ok(path);
-        }
-
-        let arch_os = ARCH_OS?;
-        let sdk_filename = format!("wasi-sdk-{WASI_SDK_VERSION}-{arch_os}.tar.gz");
-        let wasi_sdk_major_version = WASI_SDK_VERSION
-            .trim_end_matches(char::is_numeric) // trim minor version...
-            .trim_end_matches('.'); // ...and '.' separator
-        let sdk_url = format!(
-            "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-{wasi_sdk_major_version}/{sdk_filename}",
-        );
-        Self::download_tool(
-            "clang",
-            "wasi-sdk",
-            WASI_SDK_VERSION,
-            &sdk_filename,
-            &sdk_url,
-            &possible_executables,
+            |arch_os| {
+                let filename = format!("wasi-sdk-{WASI_SDK_VERSION}-{arch_os}.tar.gz");
+                let major = WASI_SDK_VERSION.split('.').next().unwrap();
+                let url = format!(
+                    "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-{major}/{filename}"
+                );
+                (filename, url)
+            },
         )
     }
 
-    /// This ensures that binaryen is available, downloading and extracting it if necessary,
-    /// and returns the path to the `wasm-opt` executable.
-    ///
-    /// If `TREE_SITTER_BINARYEN_PATH` is set, it will use that path to look for the wasm-opt executable.
-    fn ensure_binaryen_exists() -> LoaderResult<PathBuf> {
+    pub fn ensure_binaryen_exists() -> LoaderResult<PathBuf> {
         let possible_executables = if cfg!(windows) {
-            vec![
+            [
                 "wasm-opt.exe",
                 "wasm32-unknown-wasm-opt.exe",
                 "wasm32-wasm-opt.exe",
             ]
         } else {
-            vec!["wasm-opt", "wasm32-unknown-wasm-opt", "wasm32-wasm-opt"]
+            ["wasm-opt", "wasm32-unknown-wasm-opt", "wasm32-wasm-opt"]
         };
-        if let Some(path) = Self::get_existing_tool(
+        Self::ensure_tool(
             "wasm-opt",
             "binaryen",
             BINARYEN_VERSION,
             &possible_executables,
             "TREE_SITTER_BINARYEN_PATH",
-        )? {
-            return Ok(path);
-        }
-
-        let arch_os = ARCH_OS?.replace("arm64-linux", "aarch64-linux");
-        let binaryen_filename = format!("binaryen-version_{BINARYEN_VERSION}-{arch_os}.tar.gz");
-        let binaryen_url = format!(
-            "https://github.com/WebAssembly/binaryen/releases/download/version_{BINARYEN_VERSION}/{binaryen_filename}"
-        );
-        Self::download_tool(
-            "wasm-opt",
-            "binaryen",
-            BINARYEN_VERSION,
-            &binaryen_filename,
-            &binaryen_url,
-            &possible_executables,
+            |arch_os| {
+                let arch = arch_os.replace("arm64-linux", "aarch64-linux");
+                let filename = format!("binaryen-version_{BINARYEN_VERSION}-{arch}.tar.gz");
+                let url = format!(
+                    "https://github.com/WebAssembly/binaryen/releases/download/version_{BINARYEN_VERSION}/{filename}"
+                );
+                (filename, url)
+            },
         )
     }
 
-    fn get_existing_tool(
+    fn ensure_tool(
         tool_name: &'static str,
         toolchain: &'static str,
         version: &str,
         possible_exes: &[&'static str],
         env_var: &str,
-    ) -> LoaderResult<Option<PathBuf>> {
-        if let Ok(tool_path) = std::env::var(env_var) {
+        download: impl FnOnce(&str) -> (String, String),
+    ) -> LoaderResult<PathBuf> {
+        if let Some(tool_path) = env::var_os(env_var) {
             let tool_dir = PathBuf::from(tool_path).join("bin");
-
             for exe in possible_exes {
                 let tool_exe = tool_dir.join(exe);
                 if tool_exe.exists() {
-                    return Ok(Some(tool_exe));
+                    return Ok(tool_exe);
                 }
             }
 
@@ -1495,16 +1465,29 @@ impl Loader {
             }))?;
         }
 
+        let _lock = lock_cache("wasm-tools.lock")?;
+        if let Some(path) = Self::get_existing_tool(toolchain, version, possible_exes)? {
+            return Ok(path);
+        }
+        let (filename, url) = download(ARCH_OS?);
+        Self::download_tool(
+            tool_name,
+            toolchain,
+            version,
+            &filename,
+            &url,
+            possible_exes,
+        )
+    }
+
+    fn get_existing_tool(
+        toolchain: &str,
+        version: &str,
+        possible_exes: &[&str],
+    ) -> LoaderResult<Option<PathBuf>> {
         let cache_dir = etcetera::choose_base_strategy()?
             .cache_dir()
             .join("tree-sitter");
-        fs::create_dir_all(&cache_dir).map_err(|error| {
-            LoaderError::IO(IoError {
-                error,
-                path: Some(cache_dir.clone()),
-            })
-        })?;
-
         let toolchain_dir = cache_dir.join(toolchain);
         let version_file = toolchain_dir.join(".version");
 
