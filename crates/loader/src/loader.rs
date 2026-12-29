@@ -1454,28 +1454,32 @@ impl Loader {
                 .map(|exe| bin.join(exe))
                 .find(|path| path.is_file())
         };
-        if let Some(path) = env::var_os(env_var) {
-            let root = PathBuf::from(path);
-            return executable(&root).ok_or_else(|| {
+        let require_executable = |root: &Path, download| {
+            executable(root).ok_or_else(|| {
                 LoaderError::WasmTool(WasmToolError {
                     exe: tool_name,
                     toolchain,
                     tool_dir: root.join("bin").to_string_lossy().to_string(),
                     possible_executables: possible_exes.to_vec(),
-                    download: false,
+                    download,
                 })
-            });
+            })
+        };
+        if let Some(path) = env::var_os(env_var) {
+            return require_executable(Path::new(&path), false);
         }
 
         let root = etcetera::choose_base_strategy()?
             .cache_dir()
             .join("tree-sitter")
             .join(toolchain);
+        let marker = root.join(".version");
         let installed = || {
-            let cached_version = fs::read_to_string(root.join(".version")).ok()?;
-            (cached_version.trim() == version)
-                .then(|| executable(&root))
-                .flatten()
+            let cached_version = fs::read_to_string(&marker).ok()?;
+            if cached_version.trim() != version {
+                return None;
+            }
+            executable(&root)
         };
         if let Some(path) = installed() {
             return Ok(path);
@@ -1488,43 +1492,24 @@ impl Loader {
         if root.exists() {
             fs::remove_dir_all(&root).map_err(|e| LoaderError::IO(IoError::new(e, Some(&root))))?;
         }
-        Self::download_tool(
-            tool_name,
-            toolchain,
-            version,
-            &filename,
-            &url,
-            possible_exes,
-        )
+        Self::download_tool(tool_name, &root, &filename, &url)?;
+        let path = require_executable(&root, true)?;
+        fs::write(&marker, version).map_err(|e| LoaderError::IO(IoError::new(e, Some(&marker))))?;
+        Ok(path)
     }
 
     fn download_tool(
         tool_name: &'static str,
-        toolchain: &'static str,
-        version: &str,
+        tool_dir: &Path,
         filename: &str,
         url: &str,
-        possible_exes: &[&'static str],
-    ) -> LoaderResult<PathBuf> {
-        let cache_dir = etcetera::choose_base_strategy()?
-            .cache_dir()
-            .join("tree-sitter");
-        let tool_dir = cache_dir.join(toolchain);
-
-        fs::create_dir_all(&tool_dir).map_err(|error| {
-            LoaderError::IO(IoError {
-                error,
-                path: Some(tool_dir.clone()),
-            })
-        })?;
-
+    ) -> LoaderResult<()> {
+        fs::create_dir_all(tool_dir)
+            .map_err(|e| LoaderError::IO(IoError::new(e, Some(tool_dir))))?;
         info!("Downloading {tool_name} from {url}...");
-        let temp_tar_dir = tempfile::tempdir_in(&cache_dir).map_err(|e| {
-            LoaderError::IO(IoError {
-                error: e,
-                path: Some(cache_dir.clone()),
-            })
-        })?;
+        let cache_dir = tool_dir.parent().unwrap();
+        let temp_tar_dir = tempfile::tempdir_in(cache_dir)
+            .map_err(|e| LoaderError::IO(IoError::new(e, Some(cache_dir))))?;
         let temp_tar_path = temp_tar_dir.path().join(filename);
 
         let status = Command::new("curl")
@@ -1544,24 +1529,7 @@ impl Loader {
         }
 
         info!("Extracting {tool_name} to {}...", tool_dir.display());
-        Self::extract_tar_gz_with_strip(&temp_tar_path, &tool_dir)?;
-
-        fs::write(tool_dir.join(".version"), version).ok();
-
-        for exe in possible_exes {
-            let tool_exe = tool_dir.join("bin").join(exe);
-            if tool_exe.exists() {
-                return Ok(tool_exe);
-            }
-        }
-
-        Err(LoaderError::WasmTool(WasmToolError {
-            exe: tool_name,
-            toolchain,
-            tool_dir: tool_dir.to_string_lossy().to_string(),
-            possible_executables: possible_exes.to_vec(),
-            download: true,
-        }))?
+        Self::extract_tar_gz_with_strip(&temp_tar_path, tool_dir)
     }
 
     #[must_use]
