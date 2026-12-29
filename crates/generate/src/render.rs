@@ -3096,7 +3096,7 @@ mod tests {
                 },
                 &mut records,
                 10,
-                &Default::default(),
+                &super::name_roles::NameRoleShifts::default(),
             )
         };
         assert_eq!(
