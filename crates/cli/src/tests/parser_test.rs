@@ -8326,18 +8326,31 @@ fn test_external_scanner_units_match_characters() {
         }
     });
     let (_, parser_code) = generate_parser(&grammar.to_string()).unwrap();
-    let [mut required, mut parsers @ ..] = ["2", "1", "0"].map(|read_units| {
-        let name = format!("scanner_units_{read_units}");
-        let mut parser = Parser::new();
-        parser
-            .set_language(&get_test_language_with_scanner(
+    let check = |load: fn(&str, &str, Option<&std::path::Path>) -> tree_sitter::Language| {
+        let parsers = ["2", "1", "0"].map(|read_units| {
+            let name = format!("scanner_units_{read_units}");
+            let fixture = tempfile::tempdir().unwrap();
+            std::fs::write(
+                fixture.path().join("scanner.c"),
+                UNIT_SCANNER
+                    .replace("READ_UNITS", read_units)
+                    .replace("GRAMMAR", &name),
+            )
+            .unwrap();
+            parser_for_language(&load(
                 &name,
                 &parser_code.replace("scanner_units", &name),
-                &UNIT_SCANNER.replace("READ_UNITS", read_units),
+                Some(fixture.path()),
             ))
-            .unwrap();
-        parser
-    });
+        });
+        assert_scanner_units_match_characters(parsers);
+    };
+    check(get_test_language);
+    #[cfg(feature = "wasm")]
+    check(super::helpers::fixtures::get_test_language_wasm_with_scanner);
+}
+
+fn assert_scanner_units_match_characters([mut required, mut parsers @ ..]: [Parser; 3]) {
     // Contiguous ASCII in UTF-8 and in UTF-16 of the host's byte order is handed out in units, all but the last one.
     let ascii = "abc def\nghi";
     let native: Vec<u16> = ascii.encode_utf16().collect();
@@ -8369,7 +8382,7 @@ fn test_external_scanner_units_match_characters() {
     let long = format!(
         "{}\n{}X\n\n{}",
         "ab ".repeat(40),
-        "c".repeat(70),
+        "c".repeat(2050),
         "de\n".repeat(30)
     );
     for source in [

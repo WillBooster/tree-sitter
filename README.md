@@ -208,14 +208,15 @@ A scanner that passes over long stretches of input can read them without a call 
 UTF-8, 2 for UTF-16) in the host's byte order, and `lexer->advance_units(lexer, n, line_feeds, tail)` consumes the first
 `n` of those `count` units, each of which must be an ASCII character; `line_feeds` is the number of `\n` among them and
 `tail` the number of units after the last `\n`, which is not read when there is none. The address of the units may be
-unaligned, so read a 2-byte unit with `memcpy`. The units and `count` hold until the next call of `advance`,
-`advance_units`, `get_column` or `get_display_column`, each of which may read the input again; peek again after one of
-them.
+unaligned, so read a 2-byte unit with `memcpy`. The units and `count` are valid only within the current scan. Read or
+copy any units you need before calling `advance`, `advance_units`, `scan_block_comment`, `get_column` or
+`get_display_column`. Each can invalidate the view, so peek again afterward.
 
 `count` only bounds the view: the scanner checks that each unit it consumes is ASCII. It leaves out the last code unit
 of a chunk and of an included range, and it is 0 wherever the lexer cannot hand out units, so a scanner keeps its path
 that reads `lexer->lookahead` and calls `advance`: at that last unit, in an encoding other than UTF-8 and UTF-16 in the
-host's byte order, while a logger is set, and in a parser that the native library loads from Wasm.
+host's byte order, or while a logger is set. For a Wasm grammar loaded by the native library, each peek copies up to
+1,024 bytes into the scanner's serialization buffer. Longer runs require another peek after advancing.
 
 Scanners can call these functions starting with language ABI `0x5742000e`.
 
