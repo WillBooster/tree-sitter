@@ -2,10 +2,7 @@ use std::{
     cell::Cell,
     collections::HashMap,
     ops::ControlFlow,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{self, Duration},
 };
@@ -8572,13 +8569,19 @@ fn test_parsing_get_column_after_empty_included_range() {
 }
 
 #[test]
-fn test_parsing_get_column_at_eof() {
+fn test_parsing_get_column_at_and_past_eof() {
     let mut parser = Parser::new();
     parser
         .set_language(&get_test_fixture_language("get_col_eof"))
         .unwrap();
 
-    parser.parse("a").unwrap();
+    for source in ["a", "\nHello"] {
+        let tree = parser.parse(source).unwrap();
+        let root = tree.root_node();
+        assert!(!root.has_error(), "{}", root.to_sexp());
+        assert_eq!(root.named_child_count(), source.len());
+        assert_eq!(root.end_byte(), source.len());
+    }
 }
 
 #[test]
@@ -9144,49 +9147,6 @@ fn test_parse_options_reborrow() {
     assert_eq!(tree2.root_node().child(0).unwrap().kind(), "function_item");
 
     assert!(parse_count.load(Ordering::SeqCst) > 0);
-}
-
-#[test]
-fn test_grammar_that_should_hang_and_not_segfault() {
-    fn hang_test() {
-        let test_grammar_dir = fixtures_dir()
-            .join("test_grammars")
-            .join("get_col_should_hang_not_crash");
-
-        let grammar_json = load_grammar_file(&test_grammar_dir.join("grammar.js"), None)
-            .expect("Failed to load grammar file");
-
-        let (parser_name, parser_code) =
-            generate_parser(grammar_json.as_str()).expect("Failed to generate parser");
-
-        let language =
-            get_test_language(&parser_name, &parser_code, Some(test_grammar_dir.as_path()));
-
-        let mut parser = Parser::new();
-        parser
-            .set_language(&language)
-            .expect("Failed to set parser language");
-
-        let code_that_should_hang = "\nHello";
-
-        parser
-            .parse(code_that_should_hang)
-            .expect("Parse operation completed unexpectedly");
-    }
-
-    let timeout = Duration::from_millis(500);
-    let (tx, rx) = mpsc::channel();
-
-    thread::spawn(move || tx.send(std::panic::catch_unwind(hang_test)));
-
-    match rx.recv_timeout(timeout) {
-        Ok(Ok(())) => panic!("The test completed rather than hanging"),
-        Ok(Err(panic_info)) => panic!("The test panicked unexpectedly: {panic_info:?}"),
-        Err(mpsc::RecvTimeoutError::Timeout) => {} // Expected
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            panic!("The test thread disconnected unexpectedly")
-        }
-    }
 }
 
 #[test]
