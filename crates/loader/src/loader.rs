@@ -962,6 +962,8 @@ impl Loader {
         self.load_language_at_path_with_name(config)
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- both compilation backends share the cache checks around the file lock
+    // code-gauge-allow functionNcss -- keep the lock lifetime visible from the second timestamp check through compilation
     pub fn load_language_at_path_with_name(
         &self,
         mut config: CompileConfig,
@@ -987,7 +989,6 @@ impl Loader {
         }
 
         let force_recompile = self.force_rebuild || config.output_path.is_some();
-        let mut recompile = force_recompile;
 
         let output_path = config.output_path.unwrap_or_else(|| {
             let mut path = self.parser_lib_path.join(lib_name);
@@ -1000,26 +1001,11 @@ impl Loader {
         });
         config.output_path = Some(output_path.clone());
 
-        let parser_path = config.src_path.join("parser.c");
         config.scanner_path = self.get_scanner_path(config.src_path);
-
-        let mut paths_to_check = vec![parser_path];
-
-        if let Some(scanner_path) = config.scanner_path.as_ref() {
-            paths_to_check.push(scanner_path.clone());
-        }
-
-        paths_to_check.extend(
-            config
-                .external_files
-                .unwrap_or_default()
-                .iter()
-                .map(|p| config.src_path.join(p)),
-        );
-
-        if !recompile {
-            recompile = needs_recompile(&output_path, &paths_to_check)?;
-        }
+        let mut paths_to_check = vec![config.src_path.join("parser.c")];
+        paths_to_check.extend_from_slice(config.scanner_path.as_slice());
+        paths_to_check.extend_from_slice(config.external_files.unwrap_or_default());
+        let recompile = force_recompile || needs_recompile(&output_path, &paths_to_check)?;
 
         // Create a unique lock path based on the output path hash to prevent
         // interference when multiple processes build the same grammar (by name)
