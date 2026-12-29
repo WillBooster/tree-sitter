@@ -3006,8 +3006,8 @@ static bool ts_parser__reduce_after_missing_token(
   for (StackVersion v = version_with_missing_tree; v < wb_ts_stack_version_count(self->stack);) {
     TSStateId state = wb_ts_stack_state(self->stack, v);
     // A repetition can absorb the missing token, leaving no zero-width link for the history
-    // check to find. At EOF, reducing nested constructs can legitimately repeat a state.
-    if (!any_lookahead && lookahead != ts_builtin_sym_end && state == initial_state &&
+    // check to find. With any lookahead, closing nested constructs can repeat a state.
+    if (!any_lookahead && state == initial_state &&
         wb_ts_stack_position(self->stack, version).bytes == wb_ts_stack_position(self->stack, v).bytes) {
       wb_ts_stack_remove_version(self->stack, v);
       continue;
