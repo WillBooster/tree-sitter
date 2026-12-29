@@ -8326,11 +8326,7 @@ fn test_external_scanner_units_match_characters() {
         }
     });
     let (_, parser_code) = generate_parser(&grammar.to_string()).unwrap();
-    for load in [
-        get_test_language,
-        #[cfg(feature = "wasm")]
-        super::helpers::fixtures::get_test_language_wasm_with_scanner,
-    ] {
+    let check = |load: fn(&str, &str, Option<&std::path::Path>) -> tree_sitter::Language| {
         let parsers = ["2", "1", "0"].map(|read_units| {
             let name = format!("scanner_units_{read_units}");
             let fixture = tempfile::tempdir().unwrap();
@@ -8348,7 +8344,10 @@ fn test_external_scanner_units_match_characters() {
             ))
         });
         assert_scanner_units_match_characters(parsers);
-    }
+    };
+    check(get_test_language);
+    #[cfg(feature = "wasm")]
+    check(super::helpers::fixtures::get_test_language_wasm_with_scanner);
 }
 
 fn assert_scanner_units_match_characters([mut required, mut parsers @ ..]: [Parser; 3]) {
