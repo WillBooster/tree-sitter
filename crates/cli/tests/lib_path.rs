@@ -131,6 +131,11 @@ fn cached_parsers_distinguish_checkouts_of_the_same_grammar() {
     let cache = root.path().join("cache");
     let letters = root.path().join("letters");
     let digits = root.path().join("digits");
+    fs::write(
+        root.path().join("config.json"),
+        r#"{"parser-directories":[]}"#,
+    )
+    .unwrap();
     for (dir, pattern, input) in [(&letters, "[a-z]+", "abc"), (&digits, "[0-9]+", "123")] {
         fs::create_dir_all(dir.join("src")).unwrap();
         let mut grammar: serde_json::Value = serde_json::from_str(GRAMMAR_JSON).unwrap();
@@ -141,7 +146,11 @@ fn cached_parsers_distinguish_checkouts_of_the_same_grammar() {
         run(dir, &cache, &["generate", "src/grammar.json"]);
     }
     for dir in [&letters, &digits, &letters] {
-        run(dir, &cache, &["parse", "input.words"]);
+        run(
+            dir,
+            &cache,
+            &["parse", "--config-path", "../config.json", "input.words"],
+        );
     }
 }
 
