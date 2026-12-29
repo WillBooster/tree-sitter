@@ -3916,25 +3916,24 @@ fn test_recovery_through_many_nonterminal_extras() {
     }
 }
 
-/// The fastest of three per-run averages of the thread CPU time `run` takes. Each average repeats `run`
-/// until `window` elapses, so that it spans many ticks of a coarse thread clock (15.625 ms on Windows),
-/// and thread CPU time excludes the time a loaded machine leaves the thread descheduled.
 fn fastest_thread_time_per_run(window: Duration, mut run: impl FnMut()) -> Duration {
-    let mut fastest = Duration::MAX;
-    for _ in 0..3 {
-        let started = cpu_time::ThreadTime::now();
-        let mut samples = 0;
-        let elapsed = loop {
-            run();
-            samples += 1;
-            let elapsed = started.elapsed();
-            if elapsed >= window {
-                break elapsed;
-            }
-        };
-        fastest = fastest.min(elapsed / samples);
+    (0..3)
+        .map(|_| thread_time_per_run(window, &mut run))
+        .min()
+        .unwrap()
+}
+
+fn thread_time_per_run(window: Duration, mut run: impl FnMut()) -> Duration {
+    let started = cpu_time::ThreadTime::now();
+    let mut samples = 0;
+    loop {
+        run();
+        samples += 1;
+        let elapsed = started.elapsed();
+        if elapsed >= window {
+            return elapsed / samples;
+        }
     }
-    fastest
 }
 
 #[test]
@@ -10221,7 +10220,9 @@ fn assert_recovery_is_linear(language: &str, unit: &str, count: usize) {
     let mut parser = Parser::new();
     parser.set_language(&get_language(language)).unwrap();
     let mut measure = |source: String| {
-        fastest_thread_time_per_run(Duration::from_millis(50), || {
+        // With a 15.625 ms CPU clock tick, a short batch can contain just two large parses.
+        // Average over the full window so one tick has less influence on the growth ratio.
+        thread_time_per_run(Duration::from_millis(150), || {
             let tree = parser.parse(&source).unwrap();
             assert!(tree.root_node().has_error());
             assert_eq!(tree.root_node().end_byte(), source.len());
