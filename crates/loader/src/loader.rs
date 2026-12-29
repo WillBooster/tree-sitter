@@ -968,37 +968,38 @@ impl Loader {
         &self,
         mut config: CompileConfig,
     ) -> LoaderResult<Language> {
-        let mut lib_name = config.name.clone();
-        if let Some(optimization) = self.optimization_level {
-            lib_name.push_str(optimization.flag());
-        }
         let language_fn_name = format!("tree_sitter_{}", config.name.replace('-', "_"));
-        if self.debug_build {
-            lib_name.push_str(".debug._");
-        }
+        config.sanitize |= self.sanitize_build;
+        let force_recompile = self.force_rebuild || config.output_path.is_some();
+        #[cfg(feature = "wasm")]
+        let compile_wasm = self.wasm_store.lock().unwrap().is_some();
+        #[cfg(not(feature = "wasm"))]
+        let compile_wasm = false;
 
-        if self.sanitize_build {
-            lib_name.push_str(".sanitize._");
-            config.sanitize = true;
-        }
-
-        if config.output_path.is_none() {
+        let output_path = if let Some(path) = config.output_path {
+            path
+        } else {
+            let source = config
+                .src_path
+                .canonicalize()
+                .map_err(|e| LoaderError::IO(IoError::new(e, Some(config.src_path))))?;
             fs::create_dir_all(&self.parser_lib_path).map_err(|e| {
                 LoaderError::IO(IoError::new(e, Some(self.parser_lib_path.as_path())))
             })?;
-        }
-
-        let force_recompile = self.force_rebuild || config.output_path.is_some();
-
-        let output_path = config.output_path.unwrap_or_else(|| {
-            let mut path = self.parser_lib_path.join(lib_name);
-            path.set_extension(env::consts::DLL_EXTENSION);
-            #[cfg(feature = "wasm")]
-            if self.wasm_store.lock().unwrap().is_some() {
-                path.set_extension("wasm");
-            }
-            path
-        });
+            let extension = if compile_wasm {
+                "wasm"
+            } else {
+                env::consts::DLL_EXTENSION
+            };
+            self.parser_lib_path.join(format!(
+                "{}{}{}{}-{:x}.{extension}",
+                config.name,
+                self.optimization_level.map_or("", OptimizationLevel::flag),
+                if self.debug_build { ".debug" } else { "" },
+                if config.sanitize { ".sanitize" } else { "" },
+                path_hash(&source),
+            ))
+        };
         config.output_path = Some(output_path.clone());
 
         config.scanner_path = self.get_scanner_path(config.src_path);
@@ -1007,18 +1008,10 @@ impl Loader {
         paths_to_check.extend_from_slice(config.external_files.unwrap_or_default());
         let recompile = force_recompile || needs_recompile(&output_path, &paths_to_check)?;
 
-        // Create a unique lock path based on the output path hash to prevent
-        // interference when multiple processes build the same grammar (by name)
-        // to different output locations
-        let lock_hash = {
-            let mut hasher = std::hash::DefaultHasher::new();
-            output_path.hash(&mut hasher);
-            format!("{:x}", hasher.finish())
-        };
-
+        let lock_hash = path_hash(&output_path);
         let mut lock_path = etcetera::choose_base_strategy()?.cache_dir();
         lock_path.push(format!(
-            "tree-sitter{slash}lock{slash}{name}-{lock_hash}.lock",
+            "tree-sitter{slash}lock{slash}{name}-{lock_hash:x}.lock",
             slash = std::path::MAIN_SEPARATOR,
             name = config.name
         ));
@@ -1040,15 +1033,6 @@ impl Loader {
                 .map_err(|e| LoaderError::IO(IoError::new(e, Some(&lock_path))))?;
 
             if force_recompile || needs_recompile(&output_path, &paths_to_check)? {
-                let compile_wasm;
-                #[cfg(feature = "wasm")]
-                {
-                    compile_wasm = self.wasm_store.lock().unwrap().is_some();
-                }
-                #[cfg(not(feature = "wasm"))]
-                {
-                    compile_wasm = false;
-                };
                 #[cfg(feature = "wasm")]
                 if compile_wasm {
                     self.compile_parser_to_wasm(
@@ -1864,6 +1848,12 @@ impl Loader {
         let path = src_path.join("scanner.c");
         path.exists().then_some(path)
     }
+}
+
+fn path_hash(path: &Path) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn needs_recompile(lib_path: &Path, paths_to_check: &[PathBuf]) -> LoaderResult<bool> {

@@ -126,6 +126,26 @@ fn test_commands_with_lib_path_leave_the_parser_cache_alone() {
 }
 
 #[test]
+fn cached_parsers_distinguish_checkouts_of_the_same_grammar() {
+    let root = tempfile::tempdir().unwrap();
+    let cache = root.path().join("cache");
+    let letters = root.path().join("letters");
+    let digits = root.path().join("digits");
+    for (dir, pattern, input) in [(&letters, "[a-z]+", "abc"), (&digits, "[0-9]+", "123")] {
+        fs::create_dir_all(dir.join("src")).unwrap();
+        let mut grammar: serde_json::Value = serde_json::from_str(GRAMMAR_JSON).unwrap();
+        grammar["rules"]["word"]["value"] = pattern.into();
+        fs::write(dir.join("src/grammar.json"), grammar.to_string()).unwrap();
+        fs::write(dir.join("tree-sitter.json"), TREE_SITTER_JSON).unwrap();
+        fs::write(dir.join("input.words"), input).unwrap();
+        run(dir, &cache, &["generate", "src/grammar.json"]);
+    }
+    for dir in [&letters, &digits, &letters] {
+        run(dir, &cache, &["parse", "input.words"]);
+    }
+}
+
+#[test]
 fn relative_parser_directories_track_external_files_in_the_cache() {
     let temp_dir = tempfile::tempdir().unwrap();
     let root = temp_dir.path();
@@ -147,7 +167,12 @@ fn relative_parser_directories_track_external_files_in_the_cache() {
     let args = ["parse", "--config-path", "config.json", "input.words"];
     let parse = || run(root, &cache, &args);
     parse();
-    let library = cache.join(format!("words.{DLL_EXTENSION}"));
+    let library = fs::read_dir(&cache)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
     let modified = || fs::metadata(&library).unwrap().modified().unwrap();
     let advance = |path: &Path, after: SystemTime| {
         fs::File::options()
