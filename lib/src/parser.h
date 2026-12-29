@@ -152,7 +152,7 @@ typedef struct {
 // All other reductions, including extra returns, store a record offset in bits 8-23 for narrow
 // actions or 4-23 for wide actions. The two record words hold the symbol and child count, then
 // the dynamic precedence and production id.
-// The first word holds the action count in bits 25-31. An empty list is a single zero word.
+// An action list stores its count in bits 25-31 of its first word. An empty list is a single zero word.
 // Narrow actions use terminal cell bits 0-14 for the list offset and bit 15 for reuse.
 // Wide actions use the entire cell for the offset and bit 24 of the first action for reuse.
 #define TS_WIDE_ACTION_ABI 0x5742000fu
