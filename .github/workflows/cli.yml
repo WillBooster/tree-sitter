@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      uploaded: ${{ steps.assets.outputs.uploaded }}
     steps:
       - id: tag
         run: |
@@ -41,6 +42,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_TAG: ${{ inputs.tag }}
+      - id: assets
+        if: steps.tag.outputs.tag
+        run: |
+          uploaded=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '[.assets[] | select(.state == "uploaded") | .name]')
+          echo "uploaded=$uploaded" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
       # The registry has listed a version up to 11 minutes after the Release workflow published it and created the
       # release, so this waits here instead of in the four builds that need it.
       - if: steps.tag.outputs.tag
@@ -77,3 +87,4 @@ jobs:
       runner: ${{ matrix.runner }}
       platform: ${{ matrix.platform }}
       tag: ${{ needs.release.outputs.tag }}
+      published: ${{ contains(fromJSON(needs.release.outputs.uploaded), format('tree-sitter-cli-{0}.tar.gz', matrix.platform)) }}
