@@ -1746,10 +1746,10 @@ lib.c:scanner_state_aa_skew
 # Num Counters:
 4
 # Counter Values:
-124341
-56677
-61866
-56677
+124390
+56605
+61810
+56605
 
 lib.c:scanner_state_aa_split
 # Func Hash:
@@ -1757,11 +1757,11 @@ lib.c:scanner_state_aa_split
 # Num Counters:
 5
 # Counter Values:
-124341
-124341
-21433
-24566
-21433
+124390
+124390
+21425
+24559
+21425
 
 lib.c:scanner_state_bucket_insert
 # Func Hash:
@@ -1770,11 +1770,11 @@ lib.c:scanner_state_bucket_insert
 6
 # Counter Values:
 322202
-217544
-124341
-65201
-124341
-65201
+217532
+124390
+65303
+124390
+65303
 
 lib.c:scanner_state_compare_key
 # Func Hash:
@@ -1782,9 +1782,9 @@ lib.c:scanner_state_compare_key
 # Num Counters:
 5
 # Counter Values:
-791639
-364040
-143306
+791590
+363991
+143005
 0
 0
 
@@ -1812,9 +1812,9 @@ lib.c:scanner_state_table_get
 # Num Counters:
 3
 # Counter Values:
-4705075
+4705087
 1283791
-1934738
+1934792
 
 lib.c:scanner_state_table_grow
 # Func Hash:
@@ -1841,9 +1841,9 @@ lib.c:scanner_state_table_lookup
 104882
 818
 663479
-667298
+667200
 427599
-84166
+83918
 84952
 4564
 0
@@ -3025,9 +3025,9 @@ lib.c:ts_calloc_default
 # Num Counters:
 4
 # Counter Values:
-823
+841
 0
-823
+841
 0
 
 lib.c:ts_decode_utf16
@@ -3099,6 +3099,31 @@ lib.c:ts_dry_run_memo_clear
 228460
 228460
 0
+
+lib.c:ts_dry_run_memo_grow
+# Func Hash:
+57478649554001
+# Num Counters:
+4
+# Counter Values:
+47
+18
+288
+216
+
+lib.c:ts_dry_run_memo_slot
+# Func Hash:
+17281322459573806041
+# Num Counters:
+7
+# Counter Values:
+200459
+102676
+98555
+98555
+98555
+101381
+98555
 
 lib.c:ts_format__write
 # Func Hash:
@@ -7062,18 +7087,13 @@ lib.c:ts_parser__dry_run_consumes_lookahead
 
 lib.c:ts_parser__dry_run_state
 # Func Hash:
-16926206732465962622
+13909251324108396423
 # Num Counters:
-9
+4
 # Counter Values:
 200243
-29
+47
 0
-98844
-98555
-98555
-98555
-98738
 98555
 
 lib.c:ts_parser__empty_token_at_end

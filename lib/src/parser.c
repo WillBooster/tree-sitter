@@ -89,8 +89,8 @@ static const unsigned MAX_DRY_RUN_STEPS = 512;
 // Bounds the code units that recovery reads after the last token of the input. It closes nested constructs one at a
 // time, and a scanner can read all trailing whitespace again for each of them.
 static const uint32_t MAX_END_SCAN_CODE_UNITS = 1 << 20;
+#define DRY_RUN_MEMO_INITIAL_SIZE 16
 #define DRY_RUN_MEMO_SIZE 1024
-static const unsigned DRY_RUN_MEMO_LIMIT = DRY_RUN_MEMO_SIZE * 3 / 4;
 // A version that closes a long nested construct in vain, while another version continues it, would build all its trees at
 // every token. Shorter chains are cheaper to build than to check.
 static const unsigned MIN_REDUCTIONS_BEFORE_DRY_RUN = 16;
@@ -232,7 +232,8 @@ typedef struct {
 typedef struct {
   DryRunState *entries;
   uint32_t generation;
-  uint32_t size;
+  uint16_t capacity;
+  uint16_t size;
 } DryRunMemo;
 
 struct TSParser {
@@ -2721,6 +2722,8 @@ typedef struct {
   bool rebinds_names;
 } DryRun;
 
+static void ts_dry_run_memo_grow(DryRunMemo *memo);
+static DryRunState *ts_dry_run_memo_slot(DryRunMemo *memo, const DryRunState *key);
 static void ts_dry_run_memo_clear(DryRunMemo *self);
 static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node);
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state);
@@ -3046,16 +3049,38 @@ static bool ts_parser__dry_run_consumes_lookahead(TSParser *self, DryRun *run, c
 
 static bool ts_parser__dry_run_state(TSParser *self, DryRun *run, const StackNode *node, TSStateId state) {
   DryRunMemo *memo = &self->dry_run_memo;
-  if (!memo->entries) memo->entries = ts_calloc(DRY_RUN_MEMO_SIZE, sizeof(*memo->entries));
-  if (memo->size == DRY_RUN_MEMO_LIMIT) ts_dry_run_memo_clear(memo);
-  uint32_t slot = ((uint32_t)((uintptr_t)node >> 4) ^ state) * 0x9E3779B1u >> 16;
-  DryRunState *rejected;
-  while ((rejected = &memo->entries[slot++ % DRY_RUN_MEMO_SIZE])->generation == memo->generation) {
-    if (rejected->node == node && rejected->state == state && rejected->rebinds_names == run->rebinds_names) return false;
+  if (memo->size == memo->capacity * 3 / 4) {
+    if (memo->capacity == DRY_RUN_MEMO_SIZE) ts_dry_run_memo_clear(memo);
+    else ts_dry_run_memo_grow(memo);
   }
-  *rejected = (DryRunState) {node, memo->generation, state, run->rebinds_names};
+  DryRunState key = {node, memo->generation, state, run->rebinds_names};
+  DryRunState *entry = ts_dry_run_memo_slot(memo, &key);
+  if (entry->generation == memo->generation) return false;
+  *entry = key;
   memo->size++;
   return ts_parser__dry_run_actions(self, run, node, state, false);
+}
+
+static void ts_dry_run_memo_grow(DryRunMemo *memo) {
+  DryRunState *old = memo->entries;
+  uint32_t capacity = memo->capacity;
+  memo->capacity = capacity ? DRY_RUN_MEMO_SIZE : DRY_RUN_MEMO_INITIAL_SIZE;
+  memo->entries = ts_calloc(memo->capacity, sizeof(*memo->entries));
+  for (uint32_t i = 0; i < capacity; i++) {
+    if (old[i].generation == memo->generation) {
+      *ts_dry_run_memo_slot(memo, &old[i]) = old[i];
+    }
+  }
+  ts_free(old);
+}
+
+static DryRunState *ts_dry_run_memo_slot(DryRunMemo *memo, const DryRunState *key) {
+  uint32_t slot = ((uint32_t)((uintptr_t)key->node >> 4) ^ key->state) * 0x9E3779B1u >> 16;
+  DryRunState *entry;
+  while ((entry = &memo->entries[slot++ & (memo->capacity - 1)])->generation == memo->generation) {
+    if (entry->node == key->node && entry->state == key->state && entry->rebinds_names == key->rebinds_names) break;
+  }
+  return entry;
 }
 
 static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackNode *node, TSStateId state, bool from_node) {
@@ -3089,7 +3114,7 @@ static bool ts_parser__dry_run_actions(TSParser *self, DryRun *run, const StackN
 static void ts_dry_run_memo_clear(DryRunMemo *self) {
   self->size = 0;
   if (++self->generation) return;
-  if (self->entries) memset(self->entries, 0, DRY_RUN_MEMO_SIZE * sizeof(*self->entries));
+  if (self->entries) memset(self->entries, 0, self->capacity * sizeof(*self->entries));
   self->generation = 1;
 }
 

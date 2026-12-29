@@ -1159,12 +1159,15 @@ fn test_recovery_after_malformed_declarator() {
 #[test]
 fn test_simple_parse_allocation_budget() {
     let language = get_language("json");
-    let ((), bytes) = allocations::record_allocated_bytes(|| {
-        let mut parser = Parser::new();
-        parser.set_language(&language).unwrap();
-        assert!(!parser.parse("[1, 2]").unwrap().root_node().has_error());
-    });
-    assert!(bytes < 32 * 1024, "allocated {bytes} bytes");
+    for (source, has_error) in [("[1, 2]", false), ("[1, 2", true)] {
+        let ((), bytes) = allocations::record_allocated_bytes(|| {
+            let mut parser = Parser::new();
+            parser.set_language(&language).unwrap();
+            let tree = parser.parse(source).unwrap();
+            assert_eq!(tree.root_node().has_error(), has_error);
+        });
+        assert!(bytes < 32 * 1024, "{source}: allocated {bytes} bytes");
+    }
 }
 
 #[test]
@@ -9774,7 +9777,7 @@ fn test_external_scanner_state_interning_and_reset_scaling() {
 
     let language = get_language("bash");
     let measure_small_heredocs = |parser: &mut Parser| {
-        fastest_thread_time_per_run(Duration::from_millis(100), || {
+        fastest_thread_time_per_run(Duration::from_millis(50), || {
             for snippet in ["cat <<EOF\nhi\nEOF\n", "cat <<END\nx\nEND\n"] {
                 let tree = parser.parse(snippet).unwrap();
                 let root = tree.root_node();
@@ -9795,7 +9798,7 @@ fn test_external_scanner_state_interning_and_reset_scaling() {
         for index in 0..count {
             writeln!(source, "cat <<EOF_{index}\nhello\nEOF_{index}").unwrap();
         }
-        fastest_thread_time_per_run(Duration::from_millis(200), || {
+        fastest_thread_time_per_run(Duration::from_millis(100), || {
             assert!(!warm_parser.parse(&source).unwrap().root_node().has_error());
         })
     };
