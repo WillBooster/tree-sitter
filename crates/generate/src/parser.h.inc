@@ -147,13 +147,14 @@ typedef struct {
 // 0-2. On shifts, bit 3 marks an extra, bit 4 opens an extra context, bit 5 snapshots the leading identifier's role,
 // bit 6 checks the sole guarded reduction in the destination state before shifting, and bit 7
 // marks shifts whose snapshots and guards read only file roles.
-// On reductions, bit 3 selects an inline symbol (bits 4-13), child count (14-16) and production id
-// (17-23) with zero dynamic precedence. Otherwise bits 8-23 hold the record index or shift destination.
-// The first word of a list also holds its action count in bits 25-31; an empty list is a single zero word.
-// Terminal parse-table cells store the action list index in bits 0-14 and `reusable` in bit 15. A reduce record
-// is two words: the symbol and child count, then the dynamic precedence and production id.
-// ABI 0x5742000f uses the full terminal cell as a list offset, bit 24 of the first
-// action for reuse, and bits 4-23 of a reduction for its record offset.
+// Shift destinations occupy bits 8-23. Only ordinary reductions can set bit 3 to inline a symbol
+// (bits 4-13), child count (14-16) and production id (17-23) with zero dynamic precedence.
+// All other reductions, including extra returns, store a record offset in bits 8-23 for narrow
+// actions or 4-23 for wide actions. The two record words hold the symbol and child count, then
+// the dynamic precedence and production id.
+// The first word holds the action count in bits 25-31. An empty list is a single zero word.
+// Narrow actions use terminal cell bits 0-14 for the list offset and bit 15 for reuse.
+// Wide actions use the entire cell for the offset and bit 24 of the first action for reuse.
 #define TS_WIDE_ACTION_ABI 0x5742000fu
 #define TS_NAME_ROLES_ABI 0x57420014u
 #define TS_EXTRA_RETURN_ABI 0x57420010u
