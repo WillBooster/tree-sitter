@@ -5979,7 +5979,7 @@ fn test_reusing_included_ranges() {
         let mut count = 0;
         // The Rust getter copies the ranges. Only the C API exposes the parser's own list.
         unsafe {
-            let current = ffi::ts_parser_included_ranges(raw, &mut count);
+            let current = ffi::ts_parser_included_ranges(raw, &raw mut count);
             parser = Parser::from_raw(raw);
             assert_eq!(count, 3);
             assert!(ffi::ts_parser_set_included_ranges(
