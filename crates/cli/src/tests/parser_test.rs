@@ -10168,9 +10168,21 @@ fn test_recovery_does_not_extend_a_repeat_before_a_rejected_name() {
         "rules": {
             "source_file": {"type": "SEQ", "members": [
                 {"type": "CHOICE", "members": [{"type": "SYMBOL", "name": "definition"}, {"type": "BLANK"}]},
-                {"type": "REPEAT1", "content": {"type": "STRING", "value": "*"}},
+                {"type": "CHOICE", "members": [
+                    {"type": "REPEAT1", "content": {"type": "STRING", "value": "*"}},
+                    {"type": "SYMBOL", "name": "even"},
+                    {"type": "SYMBOL", "name": "odd"}
+                ]},
                 {"type": "SYMBOL", "name": "suffix"},
                 {"type": "STRING", "value": ";"}
+            ]},
+            "even": {"type": "CHOICE", "members": [
+                {"type": "STRING", "value": "%"},
+                {"type": "SEQ", "members": [{"type": "SYMBOL", "name": "odd"}, {"type": "STRING", "value": "+"}]}
+            ]},
+            "odd": {"type": "SEQ", "members": [
+                {"type": "SYMBOL", "name": "even"},
+                {"type": "STRING", "value": "-"}
             ]},
             "definition": {"type": "SEQ", "members": [
                 {"type": "STRING", "value": "#"},
@@ -10180,17 +10192,21 @@ fn test_recovery_does_not_extend_a_repeat_before_a_rejected_name() {
             "identifier": {"type": "PATTERN", "value": "[a-z]+"}
         }
     });
-    let input = format!("* x{};", "\n".repeat(100));
     for mut parser in parsers_for_grammar(&grammar.to_string()) {
-        let tree = parser
-            .parse_with_options(
-                &mut |offset, _| &input.as_bytes()[offset..],
-                Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
-            )
-            .expect("a rejected name must not cause repeated missing '*' insertions");
-        assert!(tree.root_node().has_error());
-        assert_eq!(tree.root_node().end_byte(), input.len());
-        assert!(!parser.parse("#x ** x;").unwrap().root_node().has_error());
+        for prefix in ["*", "%"] {
+            let input = format!("{prefix} x{};", "\n".repeat(100));
+            let tree = parser
+                .parse_with_options(
+                    &mut |offset, _| &input.as_bytes()[offset..],
+                    Some(ParseOptions::new().progress_callback(&mut |_| ControlFlow::Break(()))),
+                )
+                .expect("a rejected name must not cause repeated missing token insertions");
+            assert!(tree.root_node().has_error());
+            assert_eq!(tree.root_node().end_byte(), input.len());
+        }
+        for valid in ["#x ** x;", "#x %-+ x;"] {
+            assert!(!parser.parse(valid).unwrap().root_node().has_error());
+        }
     }
 }
 

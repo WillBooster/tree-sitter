@@ -118,13 +118,14 @@ typedef struct {
   unsigned node_count_at_last_error;
   uint32_t extra_context_id;
   uint32_t name_role_context_id;
-  uint32_t counted_reduction_position;
+  uint32_t recovery_position;
   LookaheadToken lookahead_when_paused;
   uint64_t unconfirmed_recovery;
   unsigned node_count_at_recovery;
   bool capture_fallback;
   uint8_t counted_reductions;
   bool has_unconfirmed_missing_token : 1;
+  bool inserted_missing_token : 1;
   bool recovering_rejected_guard : 1;
   bool guarded_recovery_history : 1;
   uint8_t status;
@@ -613,7 +614,8 @@ static StackVersion ts_stack__add_version(
     .node_count_at_recovery = original->node_count_at_recovery,
     .recovering_rejected_guard = original->recovering_rejected_guard,
     .guarded_recovery_history = original->guarded_recovery_history,
-    .counted_reduction_position = original->counted_reduction_position,
+    .recovery_position = original->recovery_position,
+    .inserted_missing_token = original->inserted_missing_token,
     .counted_reductions = original->counted_reductions,
   };
   array_push(&self->heads, head);
@@ -1287,8 +1289,13 @@ bool wb_ts_stack_has_unconfirmed_missing_token(const Stack *self, StackVersion v
   return array_get(&self->heads, version)->has_unconfirmed_missing_token;
 }
 
-void wb_ts_stack_set_unconfirmed_missing_token(Stack *self, StackVersion version, bool value) {
-  array_get(&self->heads, version)->has_unconfirmed_missing_token = value;
+void wb_ts_stack_confirm_missing_token(Stack *self, StackVersion version) {
+  array_get(&self->heads, version)->has_unconfirmed_missing_token = false;
+}
+
+bool wb_ts_stack_inserted_missing_token_here(const Stack *self, StackVersion version) {
+  const StackHead *head = array_get(&self->heads, version);
+  return head->inserted_missing_token && head->recovery_position == head->node->position.bytes;
 }
 
 unsigned wb_ts_stack_node_count_since_error(const Stack *self, StackVersion version) {
@@ -1342,15 +1349,28 @@ void wb_ts_stack_push(
   head->node = new_node;
 }
 
+static void stack_head_update_recovery_position(StackHead *head);
+
+void wb_ts_stack_record_missing_token(Stack *self, StackVersion version, bool unconfirmed) {
+  StackHead *head = array_get(&self->heads, version);
+  stack_head_update_recovery_position(head);
+  head->inserted_missing_token = true;
+  head->has_unconfirmed_missing_token = unconfirmed;
+}
+
 unsigned wb_ts_stack_count_reduction(Stack *self, StackVersion version) {
   StackHead *head = array_get(&self->heads, version);
-  uint32_t position = head->node->position.bytes;
-  if (position != head->counted_reduction_position) {
-    head->counted_reduction_position = position;
-    head->counted_reductions = 0;
-  }
+  stack_head_update_recovery_position(head);
   if (head->counted_reductions < UINT8_MAX) head->counted_reductions++;
   return head->counted_reductions;
+}
+
+static void stack_head_update_recovery_position(StackHead *head) {
+  uint32_t position = head->node->position.bytes;
+  if (position == head->recovery_position) return;
+  head->recovery_position = position;
+  head->counted_reductions = 0;
+  head->inserted_missing_token = false;
 }
 
 void wb_ts_stack_record_ambiguous_extra(Stack *self) {
@@ -1877,6 +1897,7 @@ bool wb_ts_stack_can_merge(Stack *self, StackVersion version1, StackVersion vers
   return stack__prepare_merge(self, array_get(&self->heads, version1), array_get(&self->heads, version2), &merge, StackRoleJoinExact);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- recovery and name-role flags must follow the version retained by this merge
 static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersion version2,
                                   StackMerge merge, StackVersion *discarded) {
   StackHead *head1 = array_get(&self->heads, version1);
@@ -1889,6 +1910,10 @@ static bool stack__merge_prepared(Stack *self, StackVersion version1, StackVersi
   }
   head1->name_role_context_id = merge.role_context;
   head1->capture_fallback &= head2->capture_fallback;
+  if (wb_ts_stack_inserted_missing_token_here(self, version2)) {
+    stack_head_update_recovery_position(head1);
+    head1->inserted_missing_token = true;
+  }
   stack_node_expand_extra_groups(self, head1->node);
   stack_node_expand_extra_groups(self, head2->node);
   head1->guarded_recovery_history |= wb_ts_stack_has_guarded_history(self, version2);
