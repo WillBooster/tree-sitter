@@ -4,6 +4,8 @@
 
 #[cfg(unix)]
 use std::fmt::Write as _;
+#[cfg(feature = "wasm")]
+use std::sync::Mutex;
 use std::{
     collections::HashMap,
     env, fs,
@@ -12,7 +14,6 @@ use std::{
     mem,
     path::{Path, PathBuf},
     process::Command,
-    sync::Mutex,
     time::SystemTime,
 };
 
@@ -27,8 +28,6 @@ use thiserror::Error;
 use tree_sitter::Language;
 #[cfg(feature = "wasm")]
 use tree_sitter::WasmError;
-
-static WASM_TOOL_LOCK: Mutex<()> = Mutex::new(());
 
 const WASI_SDK_VERSION: &str = include_str!("../wasi-sdk-version").trim_ascii();
 const BINARYEN_VERSION: &str = include_str!("../binaryen-version").trim_ascii();
@@ -957,98 +956,83 @@ impl Loader {
     }
 
     pub fn load_language_at_path(&self, mut config: CompileConfig) -> LoaderResult<Language> {
-        let grammar_path = config.src_path.join("grammar.json");
-        config.name = Self::grammar_json_name(&grammar_path)?;
+        config.name.clear();
         self.load_language_at_path_with_name(config)
+    }
+
+    pub fn load_language_at_path_with_name(&self, config: CompileConfig) -> LoaderResult<Language> {
+        if config.output_path.is_some() {
+            return self.load_parser(config);
+        }
+        let source = dunce::canonicalize(config.src_path)
+            .map_err(|e| LoaderError::IO(IoError::new(e, Some(config.src_path))))?;
+        let resolve = |path: &Path| match path.strip_prefix(config.src_path) {
+            Ok(relative) => source.join(relative),
+            Err(_) => path.to_owned(),
+        };
+        let headers: Vec<_> = config.header_paths.iter().map(|p| resolve(p)).collect();
+        let externals: Vec<_> = config
+            .external_files
+            .unwrap_or_default()
+            .iter()
+            .map(|p| resolve(p))
+            .collect();
+        self.load_parser(CompileConfig {
+            src_path: &source,
+            parser_path: resolve(&config.parser_path),
+            header_paths: headers.iter().map(PathBuf::as_path).collect(),
+            external_files: Some(&externals),
+            ..config
+        })
     }
 
     // code-gauge-allow functionCognitiveComplexity -- both compilation backends share the cache checks around the file lock
     // code-gauge-allow functionNcss -- keep the lock lifetime visible from the second timestamp check through compilation
-    pub fn load_language_at_path_with_name(
-        &self,
-        mut config: CompileConfig,
-    ) -> LoaderResult<Language> {
-        let mut lib_name = config.name.clone();
-        if let Some(optimization) = self.optimization_level {
-            lib_name.push_str(optimization.flag());
+    fn load_parser(&self, mut config: CompileConfig) -> LoaderResult<Language> {
+        if config.name.is_empty() {
+            config.name = Self::grammar_json_name(&config.src_path.join("grammar.json"))?;
         }
         let language_fn_name = format!("tree_sitter_{}", config.name.replace('-', "_"));
-        if self.debug_build {
-            lib_name.push_str(".debug._");
-        }
+        config.sanitize |= self.sanitize_build;
+        let force_recompile = self.force_rebuild || config.output_path.is_some();
+        #[cfg(feature = "wasm")]
+        let compile_wasm = self.wasm_store.lock().unwrap().is_some();
+        #[cfg(not(feature = "wasm"))]
+        let compile_wasm = false;
 
-        if self.sanitize_build {
-            lib_name.push_str(".sanitize._");
-            config.sanitize = true;
-        }
-
-        if config.output_path.is_none() {
+        let output_path = if let Some(path) = config.output_path {
+            path
+        } else {
             fs::create_dir_all(&self.parser_lib_path).map_err(|e| {
                 LoaderError::IO(IoError::new(e, Some(self.parser_lib_path.as_path())))
             })?;
-        }
-
-        let force_recompile = self.force_rebuild || config.output_path.is_some();
-
-        let output_path = config.output_path.unwrap_or_else(|| {
-            let mut path = self.parser_lib_path.join(lib_name);
-            path.set_extension(env::consts::DLL_EXTENSION);
-            #[cfg(feature = "wasm")]
-            if self.wasm_store.lock().unwrap().is_some() {
-                path.set_extension("wasm");
-            }
-            path
-        });
+            let extension = if compile_wasm {
+                "wasm"
+            } else {
+                env::consts::DLL_EXTENSION
+            };
+            self.parser_lib_path.join(format!(
+                "{}{}{}{}-{:x}.{extension}",
+                config.name,
+                self.optimization_level.map_or("", OptimizationLevel::flag),
+                if self.debug_build { ".debug" } else { "" },
+                if config.sanitize { ".sanitize" } else { "" },
+                path_hash(config.src_path),
+            ))
+        };
         config.output_path = Some(output_path.clone());
 
         config.scanner_path = self.get_scanner_path(config.src_path);
-        let mut paths_to_check = vec![config.src_path.join("parser.c")];
+        let mut paths_to_check = vec![config.parser_path.clone()];
         paths_to_check.extend_from_slice(config.scanner_path.as_slice());
         paths_to_check.extend_from_slice(config.external_files.unwrap_or_default());
         let recompile = force_recompile || needs_recompile(&output_path, &paths_to_check)?;
 
-        // Create a unique lock path based on the output path hash to prevent
-        // interference when multiple processes build the same grammar (by name)
-        // to different output locations
-        let lock_hash = {
-            let mut hasher = std::hash::DefaultHasher::new();
-            output_path.hash(&mut hasher);
-            format!("{:x}", hasher.finish())
-        };
-
-        let mut lock_path = etcetera::choose_base_strategy()?.cache_dir();
-        lock_path.push(format!(
-            "tree-sitter{slash}lock{slash}{name}-{lock_hash}.lock",
-            slash = std::path::MAIN_SEPARATOR,
-            name = config.name
-        ));
-
         if recompile {
-            let parent_path = lock_path.parent().unwrap();
-            fs::create_dir_all(parent_path)
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(parent_path))))?;
-            // Keep the lock file: unlinking it can split waiters across different inodes.
-            let lock_file = fs::File::options()
-                .create(true)
-                .truncate(false)
-                .read(true)
-                .write(true)
-                .open(&lock_path)
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(&lock_path))))?;
-            lock_file
-                .lock()
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(&lock_path))))?;
+            let lock_hash = path_hash(&output_path);
+            let _parser_lock = lock_cache(&format!("{}-{lock_hash:x}.lock", config.name))?;
 
             if force_recompile || needs_recompile(&output_path, &paths_to_check)? {
-                let compile_wasm;
-                #[cfg(feature = "wasm")]
-                {
-                    compile_wasm = self.wasm_store.lock().unwrap().is_some();
-                }
-                #[cfg(not(feature = "wasm"))]
-                {
-                    compile_wasm = false;
-                };
                 #[cfg(feature = "wasm")]
                 if compile_wasm {
                     self.compile_parser_to_wasm(
@@ -1317,10 +1301,8 @@ impl Loader {
         scanner_filename: Option<&Path>,
         output_path: &Path,
     ) -> LoaderResult<()> {
-        let tool_lock = WASM_TOOL_LOCK.lock().expect("Wasm tool mutex poisoned");
         let clang_exe = Self::ensure_wasi_sdk_exists()?;
         let wasm_opt_exe = Self::ensure_binaryen_exists()?;
-        drop(tool_lock);
 
         let temp_output = temp_path(output_path);
         let temp_output_str = temp_output.to_str().unwrap();
@@ -1401,180 +1383,131 @@ impl Loader {
         Ok(())
     }
 
-    /// This ensures that wasi-sdk is available, downloading and extracting it if necessary,
-    /// and returns the path to the `clang` executable.
-    ///
-    /// If `TREE_SITTER_WASI_SDK_PATH` is set, it will use that path to look for the clang executable.
-    fn ensure_wasi_sdk_exists() -> LoaderResult<PathBuf> {
+    pub fn ensure_wasi_sdk_exists() -> LoaderResult<PathBuf> {
         let possible_executables = if cfg!(windows) {
-            vec![
+            [
                 "clang.exe",
                 "wasm32-unknown-wasi-clang.exe",
                 "wasm32-wasi-clang.exe",
             ]
         } else {
-            vec!["clang", "wasm32-unknown-wasi-clang", "wasm32-wasi-clang"]
+            ["clang", "wasm32-unknown-wasi-clang", "wasm32-wasi-clang"]
         };
-
-        if let Some(path) = Self::get_existing_tool(
+        Self::ensure_tool(
             "clang",
             "wasi-sdk",
             WASI_SDK_VERSION,
             &possible_executables,
             "TREE_SITTER_WASI_SDK_PATH",
-        )? {
-            return Ok(path);
-        }
-
-        let arch_os = ARCH_OS?;
-        let sdk_filename = format!("wasi-sdk-{WASI_SDK_VERSION}-{arch_os}.tar.gz");
-        let wasi_sdk_major_version = WASI_SDK_VERSION
-            .trim_end_matches(char::is_numeric) // trim minor version...
-            .trim_end_matches('.'); // ...and '.' separator
-        let sdk_url = format!(
-            "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-{wasi_sdk_major_version}/{sdk_filename}",
-        );
-        Self::download_tool(
-            "clang",
-            "wasi-sdk",
-            WASI_SDK_VERSION,
-            &sdk_filename,
-            &sdk_url,
-            &possible_executables,
+            |arch_os| {
+                let filename = format!("wasi-sdk-{WASI_SDK_VERSION}-{arch_os}.tar.gz");
+                let major = WASI_SDK_VERSION.split('.').next().unwrap();
+                let url = format!(
+                    "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-{major}/{filename}"
+                );
+                (filename, url)
+            },
         )
     }
 
-    /// This ensures that binaryen is available, downloading and extracting it if necessary,
-    /// and returns the path to the `wasm-opt` executable.
-    ///
-    /// If `TREE_SITTER_BINARYEN_PATH` is set, it will use that path to look for the wasm-opt executable.
-    fn ensure_binaryen_exists() -> LoaderResult<PathBuf> {
+    pub fn ensure_binaryen_exists() -> LoaderResult<PathBuf> {
         let possible_executables = if cfg!(windows) {
-            vec![
+            [
                 "wasm-opt.exe",
                 "wasm32-unknown-wasm-opt.exe",
                 "wasm32-wasm-opt.exe",
             ]
         } else {
-            vec!["wasm-opt", "wasm32-unknown-wasm-opt", "wasm32-wasm-opt"]
+            ["wasm-opt", "wasm32-unknown-wasm-opt", "wasm32-wasm-opt"]
         };
-        if let Some(path) = Self::get_existing_tool(
+        Self::ensure_tool(
             "wasm-opt",
             "binaryen",
             BINARYEN_VERSION,
             &possible_executables,
             "TREE_SITTER_BINARYEN_PATH",
-        )? {
-            return Ok(path);
-        }
-
-        let arch_os = ARCH_OS?.replace("arm64-linux", "aarch64-linux");
-        let binaryen_filename = format!("binaryen-version_{BINARYEN_VERSION}-{arch_os}.tar.gz");
-        let binaryen_url = format!(
-            "https://github.com/WebAssembly/binaryen/releases/download/version_{BINARYEN_VERSION}/{binaryen_filename}"
-        );
-        Self::download_tool(
-            "wasm-opt",
-            "binaryen",
-            BINARYEN_VERSION,
-            &binaryen_filename,
-            &binaryen_url,
-            &possible_executables,
+            |arch_os| {
+                let arch = arch_os.replace("arm64-linux", "aarch64-linux");
+                let filename = format!("binaryen-version_{BINARYEN_VERSION}-{arch}.tar.gz");
+                let url = format!(
+                    "https://github.com/WebAssembly/binaryen/releases/download/version_{BINARYEN_VERSION}/{filename}"
+                );
+                (filename, url)
+            },
         )
     }
 
-    fn get_existing_tool(
+    fn ensure_tool(
         tool_name: &'static str,
         toolchain: &'static str,
         version: &str,
         possible_exes: &[&'static str],
         env_var: &str,
-    ) -> LoaderResult<Option<PathBuf>> {
-        if let Ok(tool_path) = std::env::var(env_var) {
-            let tool_dir = PathBuf::from(tool_path).join("bin");
-
-            for exe in possible_exes {
-                let tool_exe = tool_dir.join(exe);
-                if tool_exe.exists() {
-                    return Ok(Some(tool_exe));
-                }
-            }
-
-            Err(LoaderError::WasmTool(WasmToolError {
-                exe: tool_name,
-                toolchain,
-                tool_dir: tool_dir.to_string_lossy().to_string(),
-                possible_executables: possible_exes.to_vec(),
-                download: false,
-            }))?;
-        }
-
-        let cache_dir = etcetera::choose_base_strategy()?
-            .cache_dir()
-            .join("tree-sitter");
-        fs::create_dir_all(&cache_dir).map_err(|error| {
-            LoaderError::IO(IoError {
-                error,
-                path: Some(cache_dir.clone()),
+        download: impl FnOnce(&str) -> (String, String),
+    ) -> LoaderResult<PathBuf> {
+        let executable = |root: &Path| {
+            let bin = root.join("bin");
+            possible_exes
+                .iter()
+                .map(|exe| bin.join(exe))
+                .find(|path| path.is_file())
+        };
+        let require_executable = |root: &Path, download| {
+            executable(root).ok_or_else(|| {
+                LoaderError::WasmTool(WasmToolError {
+                    exe: tool_name,
+                    toolchain,
+                    tool_dir: root.join("bin").to_string_lossy().to_string(),
+                    possible_executables: possible_exes.to_vec(),
+                    download,
+                })
             })
-        })?;
+        };
+        if let Some(path) = env::var_os(env_var) {
+            return require_executable(Path::new(&path), false);
+        }
 
-        let toolchain_dir = cache_dir.join(toolchain);
-        let version_file = toolchain_dir.join(".version");
-
-        // If a cached toolchain exists but the version doesn't match, remove it
-        if toolchain_dir.exists() {
-            let cached_version =
-                fs::read_to_string(&version_file).unwrap_or_else(|_| "unknown".to_string());
+        let root = etcetera::choose_base_strategy()?
+            .cache_dir()
+            .join("tree-sitter")
+            .join(toolchain);
+        let marker = root.join(".version");
+        let installed = || {
+            let cached_version = fs::read_to_string(&marker).ok()?;
             if cached_version.trim() != version {
-                info!(
-                    "Cached {toolchain} version ({}) doesn't match expected version ({version}), re-downloading",
-                    cached_version.trim(),
-                );
-                fs::remove_dir_all(&toolchain_dir).ok();
-                return Ok(None);
+                return None;
             }
+            executable(&root)
+        };
+        if let Some(path) = installed() {
+            return Ok(path);
         }
-
-        let tool_dir = toolchain_dir.join("bin");
-
-        for exe in possible_exes {
-            let tool_exe = tool_dir.join(exe);
-            if tool_exe.exists() {
-                return Ok(Some(tool_exe));
-            }
+        let _lock = lock_cache("wasm-tools.lock")?;
+        if let Some(path) = installed() {
+            return Ok(path);
         }
-
-        Ok(None)
+        let (filename, url) = download(ARCH_OS?);
+        if root.exists() {
+            fs::remove_dir_all(&root).map_err(|e| LoaderError::IO(IoError::new(e, Some(&root))))?;
+        }
+        Self::download_tool(tool_name, &root, &filename, &url)?;
+        let path = require_executable(&root, true)?;
+        fs::write(&marker, version).map_err(|e| LoaderError::IO(IoError::new(e, Some(&marker))))?;
+        Ok(path)
     }
 
     fn download_tool(
         tool_name: &'static str,
-        toolchain: &'static str,
-        version: &str,
+        tool_dir: &Path,
         filename: &str,
         url: &str,
-        possible_exes: &[&'static str],
-    ) -> LoaderResult<PathBuf> {
-        let cache_dir = etcetera::choose_base_strategy()?
-            .cache_dir()
-            .join("tree-sitter");
-        let tool_dir = cache_dir.join(toolchain);
-
-        fs::create_dir_all(&tool_dir).map_err(|error| {
-            LoaderError::IO(IoError {
-                error,
-                path: Some(tool_dir.clone()),
-            })
-        })?;
-
+    ) -> LoaderResult<()> {
+        fs::create_dir_all(tool_dir)
+            .map_err(|e| LoaderError::IO(IoError::new(e, Some(tool_dir))))?;
         info!("Downloading {tool_name} from {url}...");
-        let temp_tar_dir = tempfile::tempdir_in(&cache_dir).map_err(|e| {
-            LoaderError::IO(IoError {
-                error: e,
-                path: Some(cache_dir.clone()),
-            })
-        })?;
+        let cache_dir = tool_dir.parent().unwrap();
+        let temp_tar_dir = tempfile::tempdir_in(cache_dir)
+            .map_err(|e| LoaderError::IO(IoError::new(e, Some(cache_dir))))?;
         let temp_tar_path = temp_tar_dir.path().join(filename);
 
         let status = Command::new("curl")
@@ -1594,24 +1527,7 @@ impl Loader {
         }
 
         info!("Extracting {tool_name} to {}...", tool_dir.display());
-        Self::extract_tar_gz_with_strip(&temp_tar_path, &tool_dir)?;
-
-        fs::write(tool_dir.join(".version"), version).ok();
-
-        for exe in possible_exes {
-            let tool_exe = tool_dir.join("bin").join(exe);
-            if tool_exe.exists() {
-                return Ok(tool_exe);
-            }
-        }
-
-        Err(LoaderError::WasmTool(WasmToolError {
-            exe: tool_name,
-            toolchain,
-            tool_dir: tool_dir.to_string_lossy().to_string(),
-            possible_executables: possible_exes.to_vec(),
-            download: true,
-        }))?
+        Self::extract_tar_gz_with_strip(&temp_tar_path, tool_dir)
     }
 
     #[must_use]
@@ -1864,6 +1780,31 @@ impl Loader {
         let path = src_path.join("scanner.c");
         path.exists().then_some(path)
     }
+}
+
+fn path_hash(path: &Path) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn lock_cache(name: &str) -> LoaderResult<fs::File> {
+    let dir = etcetera::choose_base_strategy()?
+        .cache_dir()
+        .join("tree-sitter/lock");
+    fs::create_dir_all(&dir).map_err(|e| LoaderError::IO(IoError::new(e, Some(&dir))))?;
+    let path = dir.join(name);
+    // Keep the lock file: unlinking it can split waiters across different inodes.
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|e| LoaderError::IO(IoError::new(e, Some(&path))))?;
+    file.lock()
+        .map_err(|e| LoaderError::IO(IoError::new(e, Some(&path))))?;
+    Ok(file)
 }
 
 fn needs_recompile(lib_path: &Path, paths_to_check: &[PathBuf]) -> LoaderResult<bool> {
