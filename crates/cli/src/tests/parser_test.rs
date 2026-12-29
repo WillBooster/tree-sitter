@@ -5962,7 +5962,35 @@ fn test_parsing_with_timeout_when_error_detected() {
     assert!(tree.is_none());
 }
 
-// Included Ranges
+#[test]
+fn test_reusing_included_ranges() {
+    use tree_sitter::ffi;
+
+    let ranges = [0, 2, 4].map(|start| Range {
+        start_byte: start,
+        end_byte: start + 1,
+        start_point: Point::new(0, start),
+        end_point: Point::new(0, start + 1),
+    });
+    let mut parser = Parser::new();
+    parser.set_included_ranges(&ranges).unwrap();
+    for offset in [0, 1] {
+        let raw = parser.into_raw();
+        let mut count = 0;
+        // The Rust getter copies the ranges. Only the C API exposes the parser's own list.
+        unsafe {
+            let current = ffi::ts_parser_included_ranges(raw, &mut count);
+            parser = Parser::from_raw(raw);
+            assert_eq!(count, 3);
+            assert!(ffi::ts_parser_set_included_ranges(
+                raw,
+                current.add(offset),
+                count - offset as u32,
+            ));
+        }
+        assert_eq!(parser.included_ranges(), &ranges[offset..]);
+    }
+}
 
 #[test]
 fn test_parsing_with_one_included_range() {

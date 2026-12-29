@@ -1024,10 +1024,15 @@ bool wb_ts_lexer_set_included_ranges(
     }
   } else {
     size_t size = count * sizeof(TSRange);
-    TSRange *allocated = self->included_ranges == &wb_ts_default_range
-      ? ts_malloc(size)
-      : ts_realloc((void *)self->included_ranges, size);
-    memcpy(allocated, ranges, size);
+    TSRange *allocated = (TSRange *)self->included_ranges;
+    if (allocated == &wb_ts_default_range) {
+      allocated = ts_malloc(size);
+    } else if (count > self->included_range_count) {
+      allocated = ts_realloc(allocated, size);
+    }
+    // A caller can pass back a slice of the current ranges. Move it before shrinking the buffer.
+    memmove(allocated, ranges, size);
+    if (count < self->included_range_count) allocated = ts_realloc(allocated, size);
     self->included_ranges = allocated;
   }
   self->included_range_count = count;
