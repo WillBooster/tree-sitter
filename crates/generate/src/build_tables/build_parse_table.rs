@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- cohesive LR(1)/GLR parse table builder and conflict resolver
 use std::{
     cmp::Ordering,
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     hash::{BuildHasher as _, BuildHasherDefault},
     num::NonZeroU32,
 };
@@ -37,9 +37,21 @@ use crate::{
     },
 };
 
-// For conflict reporting, each parse state is associated with an example
-// sequence of symbols that could lead to that parse state.
-type SymbolSequence = Vec<Symbol>;
+struct StatePath {
+    incoming: Option<(ParseStateId, Symbol)>,
+    length: u32,
+    auxiliary_context: Option<AuxiliaryContextId>,
+}
+
+fn preceding_symbols(paths: &[StatePath], mut id: ParseStateId) -> Vec<Symbol> {
+    let mut symbols = Vec::with_capacity(paths[id as usize].length as usize);
+    while let Some((parent, symbol)) = paths[id as usize].incoming {
+        symbols.push(symbol);
+        id = parent;
+    }
+    symbols.reverse();
+    symbols
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct AuxiliaryContextId(NonZeroU32);
@@ -217,12 +229,16 @@ impl AuxiliarySymbolContexts {
 pub struct ParseStateInfo<'a> {
     #[cfg(feature = "load")]
     pub surviving_productions: FxHashSet<u32>,
-    pub preceding_symbols_by_id: Vec<SymbolSequence>,
+    paths: Vec<StatePath>,
     item_sets_by_ids: IndexMap<ParseItemSet<'a>, ParseStateId, BuildHasherDefault<FxHasher>>,
     pub lookaheads: LookaheadSetPool,
 }
 
 impl<'a> ParseStateInfo<'a> {
+    pub(super) fn preceding_symbols(&self, id: ParseStateId) -> Vec<Symbol> {
+        preceding_symbols(&self.paths, id)
+    }
+
     #[must_use]
     pub fn item_set(&self, id: ParseStateId) -> &ParseItemSet<'a> {
         self.item_sets_by_ids.get_index(id as usize).unwrap().0
@@ -405,11 +421,6 @@ impl TerminalEntryBuilder {
     }
 }
 
-struct ParseStateQueueEntry {
-    state_id: ParseStateId,
-    preceding_auxiliary_context: Option<AuxiliaryContextId>,
-}
-
 struct ParseTableBuilder<'a> {
     item_set_builder: ParseItemSetBuilder<'a>,
     syntax_grammar: &'a SyntaxGrammar,
@@ -417,10 +428,9 @@ struct ParseTableBuilder<'a> {
     variable_info: &'a [VariableInfo],
     core_ids_by_core: FxHashMap<ParseItemSetCore<'a>, u32>,
     state_ids_by_item_set: IndexMap<ParseItemSet<'a>, ParseStateId, BuildHasherDefault<FxHasher>>,
-    preceding_symbols_by_id: Vec<SymbolSequence>,
+    paths: Vec<StatePath>,
     production_info_ids_by_prod_id: Vec<Option<ProductionInfoId>>,
     production_info_ids: HashTable<ProductionInfoId>,
-    parse_state_queue: VecDeque<ParseStateQueueEntry>,
     auxiliary_contexts: AuxiliarySymbolContexts,
     non_terminal_extra_states: Vec<(Symbol, ParseStateId)>,
     actual_conflicts: FxHashSet<Vec<Symbol>>,
@@ -656,10 +666,9 @@ impl<'a> ParseTableBuilder<'a> {
             non_terminal_extra_states: Vec::new(),
             state_ids_by_item_set: IndexMap::default(),
             core_ids_by_core: FxHashMap::default(),
-            preceding_symbols_by_id: Vec::new(),
+            paths: Vec::new(),
             production_info_ids_by_prod_id: vec![None; syntax_grammar.productions.len()],
             production_info_ids: HashTable::new(),
-            parse_state_queue: VecDeque::new(),
             auxiliary_contexts: AuxiliarySymbolContexts::default(),
             actual_conflicts: syntax_grammar.expected_conflicts.iter().cloned().collect(),
             parse_table: ParseTable {
@@ -696,12 +705,12 @@ impl<'a> ParseTableBuilder<'a> {
         );
 
         // Add the error state at index 0.
-        self.add_parse_state(&Vec::new(), None, &ParseItemSet::default());
+        let error_state = self.add_parse_state(None, None, &ParseItemSet::default());
 
         // Add the starting state at index 1.
         let end_lookaheads = self.item_set_builder.lookaheads.singleton(Symbol::end());
         self.add_parse_state(
-            &Vec::new(),
+            None,
             None,
             &ParseItemSet {
                 entries: vec![ParseItemSetEntry {
@@ -746,9 +755,8 @@ impl<'a> ParseTableBuilder<'a> {
         let non_terminal_sets_len = non_terminal_extra_item_sets_by_first_terminal.len();
         self.non_terminal_extra_states
             .reserve(non_terminal_sets_len);
-        self.preceding_symbols_by_id.reserve(non_terminal_sets_len);
+        self.paths.reserve(non_terminal_sets_len);
         self.parse_table.states.reserve(non_terminal_sets_len);
-        self.parse_state_queue.reserve(non_terminal_sets_len);
         // Add a state for each starting terminal of a non-terminal extra rule.
         for (terminal, item_set) in non_terminal_extra_item_sets_by_first_terminal {
             if terminal.is_non_terminal() {
@@ -757,27 +765,24 @@ impl<'a> ParseTableBuilder<'a> {
                 ))?;
             }
 
-            let state_id = self.add_parse_state(&vec![terminal], None, &item_set);
+            let state_id = self.add_parse_state(Some((error_state, terminal)), None, &item_set);
             self.non_terminal_extra_states.push((terminal, state_id));
         }
 
-        while let Some(entry) = self.parse_state_queue.pop_front() {
+        let mut state_id = 0;
+        while (state_id as usize) < self.paths.len() {
             // The dedup-map key is each state's kernel (the GOTO result, pre closure).
             // Two states are identical iff their kernels match.
             let kernel = self
                 .state_ids_by_item_set
-                .get_index(entry.state_id as usize)
+                .get_index(state_id as usize)
                 // Invariant: `state_id` is the map's insertion index
                 .unwrap()
                 .0;
             let item_set = self.item_set_builder.transitive_closure(kernel);
 
-            self.add_actions(
-                self.preceding_symbols_by_id[entry.state_id as usize].clone(),
-                entry.preceding_auxiliary_context,
-                entry.state_id,
-                &item_set,
-            )?;
+            self.add_actions(state_id, &item_set)?;
+            state_id += 1;
         }
 
         if !self.actual_conflicts.is_empty() {
@@ -797,7 +802,7 @@ impl<'a> ParseTableBuilder<'a> {
                 surviving_productions: self
                     .item_set_builder
                     .equivalent_productions(&self.surviving_reduction_keys),
-                preceding_symbols_by_id: self.preceding_symbols_by_id,
+                paths: self.paths,
                 item_sets_by_ids: self.state_ids_by_item_set,
                 lookaheads: self.item_set_builder.lookaheads,
             },
@@ -806,7 +811,7 @@ impl<'a> ParseTableBuilder<'a> {
 
     fn add_parse_state(
         &mut self,
-        preceding_symbols: &SymbolSequence,
+        incoming: Option<(ParseStateId, Symbol)>,
         preceding_auxiliary_context: Option<AuxiliaryContextId>,
         item_set: &ParseItemSet<'a>,
     ) -> ParseStateId {
@@ -829,7 +834,12 @@ impl<'a> ParseTableBuilder<'a> {
                 let core_id = *self.core_ids_by_core.entry(core).or_insert(core_count);
 
                 let state_id = self.parse_table.states.len() as u32;
-                self.preceding_symbols_by_id.push(preceding_symbols.clone());
+                self.paths.push(StatePath {
+                    incoming,
+                    length: incoming
+                        .map_or(0, |(parent, _)| self.paths[parent as usize].length + 1),
+                    auxiliary_context: preceding_auxiliary_context,
+                });
 
                 self.parse_table.states.push(ParseState {
                     id: state_id,
@@ -843,10 +853,6 @@ impl<'a> ParseTableBuilder<'a> {
                     core_id,
                     has_eof_gated_reduce: false,
                 });
-                self.parse_state_queue.push_back(ParseStateQueueEntry {
-                    state_id,
-                    preceding_auxiliary_context,
-                });
                 v.insert_hashed_nocheck(hash, item_set.clone(), state_id);
                 state_id
             }
@@ -855,8 +861,6 @@ impl<'a> ParseTableBuilder<'a> {
 
     fn add_actions(
         &mut self,
-        mut preceding_symbols: SymbolSequence,
-        preceding_auxiliary_context: Option<AuxiliaryContextId>,
         state_id: ParseStateId,
         item_set: &ParseItemSet<'a>,
     ) -> BuildTableResult<()> {
@@ -1025,9 +1029,10 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
 
+        let path = &self.paths[state_id as usize];
         let auxiliary_context = self.auxiliary_contexts.push(
-            preceding_auxiliary_context,
-            preceding_symbols.len(),
+            path.auxiliary_context,
+            path.length as usize,
             auxiliary_uses,
         );
 
@@ -1040,10 +1045,8 @@ impl<'a> ParseTableBuilder<'a> {
             successors.partition_point(|(symbol, _)| symbol.non_terminal_index().is_none()),
         );
         for &(symbol, ref next_item_set) in terminal_successors {
-            preceding_symbols.push(symbol);
             let next_state_id =
-                self.add_parse_state(&preceding_symbols, auxiliary_context, next_item_set);
-            preceding_symbols.pop();
+                self.add_parse_state(Some((state_id, symbol)), auxiliary_context, next_item_set);
 
             let entry = self
                 .terminal_entries
@@ -1061,10 +1064,11 @@ impl<'a> ParseTableBuilder<'a> {
         let gotos = non_terminal_successors
             .iter()
             .map(|(symbol, next_item_set)| {
-                preceding_symbols.push(*symbol);
-                let next_state_id =
-                    self.add_parse_state(&preceding_symbols, auxiliary_context, next_item_set);
-                preceding_symbols.pop();
+                let next_state_id = self.add_parse_state(
+                    Some((state_id, *symbol)),
+                    auxiliary_context,
+                    next_item_set,
+                );
                 (*symbol, GotoAction::Goto(next_state_id))
             })
             .collect::<Vec<_>>();
@@ -1087,7 +1091,7 @@ impl<'a> ParseTableBuilder<'a> {
                 .filter(|entry| entry.item.step_index > 0 || entry.item.is_done())
                 .collect::<Vec<_>>();
             for symbol in lookaheads_with_conflicts.iter() {
-                self.handle_conflict(&candidates, &preceding_symbols, auxiliary_context, symbol)?;
+                self.handle_conflict(&candidates, state_id, auxiliary_context, symbol)?;
             }
         }
 
@@ -1254,7 +1258,7 @@ impl<'a> ParseTableBuilder<'a> {
     fn handle_conflict(
         &mut self,
         candidates: &[&ParseItemSetEntry],
-        preceding_symbols: &SymbolSequence,
+        state_id: ParseStateId,
         auxiliary_context: Option<AuxiliaryContextId>,
         conflicting_lookahead: Symbol,
     ) -> BuildTableResult<()> {
@@ -1409,11 +1413,9 @@ impl<'a> ParseTableBuilder<'a> {
             return Ok(());
         }
 
-        let legacy_conflict = self.conflict_symbols(
-            &conflicting_items,
-            auxiliary_context,
-            preceding_symbols.len(),
-        );
+        let path_length = self.paths[state_id as usize].length as usize;
+        let legacy_conflict =
+            self.conflict_symbols(&conflicting_items, auxiliary_context, path_length);
         conflicting_items.retain(|item| {
             !item.is_done()
                 || reduction_info.reductions.iter().any(|reduction| {
@@ -1421,11 +1423,8 @@ impl<'a> ParseTableBuilder<'a> {
                         && reduction.production_index == item.prod_id
                 })
         });
-        let actual_conflict = self.conflict_symbols(
-            &conflicting_items,
-            auxiliary_context,
-            preceding_symbols.len(),
-        );
+        let actual_conflict =
+            self.conflict_symbols(&conflicting_items, auxiliary_context, path_length);
 
         for conflict in [&actual_conflict, &legacy_conflict] {
             if self.syntax_grammar.expected_conflicts.contains(conflict) {
@@ -1434,15 +1433,16 @@ impl<'a> ParseTableBuilder<'a> {
             }
         }
 
+        let preceding_symbols = preceding_symbols(&self.paths, state_id);
         let mut conflict_error = ConflictError {
             repetition_rules: self.repetition_owners(
-                preceding_symbols,
+                &preceding_symbols,
                 &conflicting_items,
                 auxiliary_context,
             ),
             ..ConflictError::default()
         };
-        for &symbol in preceding_symbols {
+        for &symbol in &preceding_symbols {
             conflict_error
                 .symbol_sequence
                 .push(self.symbol_name(symbol));

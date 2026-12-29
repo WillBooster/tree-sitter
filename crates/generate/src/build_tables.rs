@@ -917,12 +917,12 @@ fn report_state_info<'a>(
         for state_index in state_indices {
             info!("state index: {state_index}");
             for &id in &states[state_index].item_sets {
-                let preceding_symbols = &parse_state_info.preceding_symbols_by_id[id as usize];
                 let item_set = parse_state_info.item_set(id);
                 info!("state id: {id}");
                 info!(
                     "symbol sequence: {}",
-                    preceding_symbols
+                    parse_state_info
+                        .preceding_symbols(id)
                         .iter()
                         .map(|symbol| {
                             if symbol.is_terminal() {
