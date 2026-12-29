@@ -1161,7 +1161,7 @@ fn test_simple_parse_allocation_budget() {
         parser.set_language(&language).unwrap();
         assert!(!parser.parse("[1, 2]").unwrap().root_node().has_error());
     });
-    assert!(bytes < 48 * 1024, "allocated {bytes} bytes");
+    assert!(bytes < 32 * 1024, "allocated {bytes} bytes");
 }
 
 #[test]
@@ -1174,7 +1174,6 @@ fn test_parser_that_never_parses_allocates_no_table_cache() {
         let mut parser = Parser::new();
         parser.set_language(&language).unwrap();
     });
-    // The allowance is smaller than the parse-table cache, which a parser that only holds a language must not allocate.
     assert!(
         with_language < without_language + 16 * 1024,
         "without language: {without_language} bytes, with language: {with_language} bytes"

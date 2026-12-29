@@ -16,8 +16,12 @@ static bool valid_block_action(const BlockActions *actions, uint32_t word) {
   if (type > TSParseActionTypeReduceExtra) return false;
   if (type == TSParseActionTypeShift) return ts_packed_shift_state(word) < language->state_count;
   if (ts_packed_parse_action_is_reduce(word)) {
-    uint32_t offset = ts_packed_reduce_offset(actions->layout, word);
-    if (offset >= actions->words || actions->words - offset < 2) return false;
+    if (word & TS_PARSE_ACTION_INLINE_REDUCE) {
+      if (type != TSParseActionTypeReduce) return false;
+    } else {
+      uint32_t offset = ts_packed_reduce_offset(actions->layout, word);
+      if (offset >= actions->words || actions->words - offset < 2) return false;
+    }
     ReduceAction action = ts_language_reduce_action(language, actions->layout, word);
     return action.symbol < language->symbol_count && action.production_id < language->production_id_count;
   }

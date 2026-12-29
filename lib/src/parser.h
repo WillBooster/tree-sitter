@@ -147,7 +147,8 @@ typedef struct {
 // 0-2. On shifts, bit 3 marks an extra, bit 4 opens an extra context, bit 5 snapshots the leading identifier's role,
 // bit 6 checks the sole guarded reduction in the destination state before shifting, and bit 7
 // marks shifts whose snapshots and guards read only file roles.
-// Bits 8-23 hold the shift destination or the word index of an ordinary reduction record.
+// On reductions, bit 3 selects an inline symbol (bits 4-13), child count (14-16) and production id
+// (17-23) with zero dynamic precedence. Otherwise bits 8-23 hold the record index or shift destination.
 // The first word of a list also holds its action count in bits 25-31; an empty list is a single zero word.
 // Terminal parse-table cells store the action list index in bits 0-14 and `reusable` in bit 15. A reduce record
 // is two words: the symbol and child count, then the dynamic precedence and production id.
@@ -159,6 +160,7 @@ typedef struct {
 #define TS_BLOCK_TABLE_ABI 0x57420011u
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
+#define TS_PARSE_ACTION_INLINE_REDUCE 0x8u
 #define TS_PARSE_ACTION_EXTRA 0x8u
 #define TS_PARSE_ACTION_EXTRA_START 0x10u
 #define TS_PARSE_ACTION_ROLE_SNAPSHOT 0x20u
@@ -270,6 +272,11 @@ static inline bool set_contains(const TSCharacterRange *ranges, uint32_t len, in
 
 #define SHIFT_EXTRA_START(state_value) (SHIFT(state_value) | TS_PARSE_ACTION_EXTRA_START)
 #define SHIFT_EXTRA() (TSParseActionTypeShift | TS_PARSE_ACTION_EXTRA)
+
+#define REDUCE_INLINE(symbol_name, children, prod_id)                  \
+  (TSParseActionTypeReduce | TS_PARSE_ACTION_INLINE_REDUCE |          \
+   ((uint32_t)(symbol_name) << 4) | ((uint32_t)(children) << 14) |    \
+   ((uint32_t)(prod_id) << 17))
 
 #define REDUCE(record) (TSParseActionTypeReduce | ((uint32_t)(record) << 8))
 

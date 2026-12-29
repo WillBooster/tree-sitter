@@ -238,6 +238,13 @@ static inline uint32_t ts_packed_reduce_offset(ActionLayout layout, uint32_t act
 }
 
 static inline ReduceAction ts_language_reduce_action(const TSLanguage *self, ActionLayout layout, uint32_t action) {
+  if (action & TS_PARSE_ACTION_INLINE_REDUCE) {
+    return (ReduceAction){
+      .symbol = (action >> 4) & 0x3ffu,
+      .child_count = (action >> 14) & 7u,
+      .production_id = (action >> 17) & 0x7fu,
+    };
+  }
   const uint32_t *record = self->parse_actions + ts_packed_reduce_offset(layout, action);
   return (ReduceAction){
     .symbol = (uint16_t)record[0],
