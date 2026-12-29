@@ -342,13 +342,14 @@ static wasm_trap_t *callback__noop(
   return NULL;
 }
 
+static void ts_wasm_store__sync_lookahead(TSWasmStore *store, wasmtime_caller_t *caller);
+
 static wasm_trap_t *callback__lexer_advance(
   void *env,
   wasmtime_caller_t* caller,
   wasmtime_val_raw_t *args_and_results,
   size_t args_and_results_len
 ) {
-  wasmtime_context_t *context = wasmtime_caller_context(caller);
   ts_assert(args_and_results_len == 2);
 
   TSWasmStore *store = env;
@@ -356,8 +357,7 @@ static wasm_trap_t *callback__lexer_advance(
   bool skip = args_and_results[1].i32;
   lexer->advance(lexer, skip);
 
-  uint8_t *memory = wasmtime_memory_data(context, &store->memory);
-  memcpy(&memory[store->lexer_address], &lexer->lookahead, sizeof(lexer->lookahead));
+  ts_wasm_store__sync_lookahead(store, caller);
   return NULL;
 }
 
@@ -371,8 +371,7 @@ static wasm_trap_t *callback__lexer_scan_block_comment(
   TSWasmStore *store = env;
   TSLexer *lexer = store->current_lexer;
   args[0].i32 = (int32_t)lexer->scan_block_comment(lexer, (uint32_t)args[1].i32);
-  uint8_t *memory = wasmtime_memory_data(wasmtime_caller_context(caller), &store->memory);
-  memcpy(&memory[store->lexer_address], &lexer->lookahead, sizeof(lexer->lookahead));
+  ts_wasm_store__sync_lookahead(store, caller);
   return NULL;
 }
 
@@ -498,7 +497,10 @@ static wasm_trap_t *callback__lexer_get_mark_end_checkpoint(
   return callback__lexer_position(env, caller, args, LexerCheckpointMarkEnd);
 }
 
-// The input lives outside Wasm memory, so a scanner in Wasm gets no units and reads characters one at a time.
+static uint32_t ts_wasm_store__serialization_buffer_address(TSWasmStore *self);
+
+static const void *ts_wasm_store__scanner_units(TSLexer *lexer, uint32_t *count, uint32_t *width);
+
 static wasm_trap_t *callback__lexer_peek_units(
   void *env,
   wasmtime_caller_t *caller,
@@ -507,16 +509,62 @@ static wasm_trap_t *callback__lexer_peek_units(
 ) {
   TSWasmStore *store = env;
   wasmtime_context_t *context = wasmtime_caller_context(caller);
-  uint32_t address = args[1].i32;
+  uint32_t count_address = args[1].i32;
+  uint32_t width_address = args[2].i32;
   size_t size = wasmtime_memory_data_size(context, &store->memory);
-  const uint32_t count = 0;
-  if (size < sizeof(count) || address > size - sizeof(count)) {
-    const char message[] = "Lexer unit count is outside Wasm memory";
+  uint32_t count, width;
+  if (size < sizeof(count) || count_address > size - sizeof(count) || width_address > size - sizeof(width)) {
+    const char message[] = "Lexer unit metadata is outside Wasm memory";
     return wasmtime_trap_new(message, sizeof(message) - 1);
   }
-  memcpy(wasmtime_memory_data(context, &store->memory) + address, &count, sizeof(count));
-  args[0].i32 = 0;
+  const void *units = ts_wasm_store__scanner_units(store->current_lexer, &count, &width);
+  uint8_t *memory = wasmtime_memory_data(context, &store->memory);
+  memcpy(memory + count_address, &count, sizeof(count));
+  memcpy(memory + width_address, &width, sizeof(width));
+  // Scanning and serializing never overlap. The next scanner invocation must peek again.
+  uint32_t address = count ? ts_wasm_store__serialization_buffer_address(store) : 0;
+  if (count) memcpy(memory + address, units, count * width);
+  args[0].i32 = address;
   return NULL;
+}
+
+static wasm_trap_t *callback__lexer_advance_units(
+  void *env,
+  wasmtime_caller_t *caller,
+  wasmtime_val_raw_t *args,
+  size_t len
+) {
+  TSWasmStore *store = env;
+  TSLexer *lexer = store->current_lexer;
+  uint32_t count = args[1].i32, lines = args[2].i32, tail = args[3].i32;
+  if (!count) return NULL;
+  uint32_t available, width;
+  ts_wasm_store__scanner_units(lexer, &available, &width);
+  if (count > available || lines > count || (lines && tail > count - lines)) {
+    const char message[] = "Invalid lexer unit advance";
+    return wasmtime_trap_new(message, sizeof(message) - 1);
+  }
+  lexer->advance_units(lexer, count, lines, tail);
+  ts_wasm_store__sync_lookahead(store, caller);
+  return NULL;
+}
+
+static void ts_wasm_store__sync_lookahead(TSWasmStore *store, wasmtime_caller_t *caller) {
+  TSLexer *lexer = store->current_lexer;
+  uint8_t *memory = wasmtime_memory_data(wasmtime_caller_context(caller), &store->memory);
+  memcpy(memory + store->lexer_address, &lexer->lookahead, sizeof(lexer->lookahead));
+}
+
+static const void *ts_wasm_store__scanner_units(TSLexer *lexer, uint32_t *count, uint32_t *width) {
+  if (!lexer) {
+    *count = *width = 0;
+    return NULL;
+  }
+  const void *units = lexer->peek_units(lexer, count, width);
+  if (*count && *count > TREE_SITTER_SERIALIZATION_BUFFER_SIZE / *width) {
+    *count = TREE_SITTER_SERIALIZATION_BUFFER_SIZE / *width;
+  }
+  return units;
 }
 
 static wasm_trap_t *callback__lexer_get_display_column(
@@ -948,7 +996,7 @@ TSWasmStore *wb_ts_wasm_store_new(TSWasmEngine *engine, TSWasmError *wasm_error)
     },
     {
       &lexer.advance_units,
-      callback__noop,
+      callback__lexer_advance_units,
       wasm_functype_new_4_0(wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32())
     },
     {
