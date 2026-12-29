@@ -1001,13 +1001,15 @@ impl Minimizer<'_> {
                 &mut positions,
                 indexer,
             );
-            let nonterminal_action = |state: &ParseState, symbol: Symbol| {
-                positions[indexer.index(symbol)].map(|position| {
-                    let (entry_symbol, action) =
-                        state.nonterminal_entries.get_index(position).unwrap();
-                    debug_assert_eq!(*entry_symbol, symbol);
-                    *action
-                })
+            let unit_target = |state: &ParseState, target: ParseStateId| {
+                let symbol = unit_reduction_symbols_by_state.get(&target)?;
+                let position = positions[indexer.index(*symbol)]?;
+                let (entry_symbol, action) = state.nonterminal_entries.get_index(position).unwrap();
+                debug_assert_eq!(entry_symbol, symbol);
+                match *action {
+                    GotoAction::Goto(next) if next != target => Some(next),
+                    _ => None,
+                }
             };
             let mut done = false;
             while !done {
@@ -1019,39 +1021,33 @@ impl Minimizer<'_> {
                 } = self.parse_table;
                 let state = &mut states[state_index];
 
-                state.update_nonterminal_references(|other_state_id, state| {
-                    unit_reduction_symbols_by_state.get(&other_state_id).map_or(
-                        other_state_id,
-                        |symbol| {
-                            done = false;
-                            match nonterminal_action(state, *symbol) {
-                                Some(GotoAction::Goto(state_id)) => state_id,
-                                _ => other_state_id,
-                            }
-                        },
-                    )
+                state.update_nonterminal_references(|target, state| {
+                    let next = unit_target(state, target);
+                    done &= next.is_none();
+                    next.unwrap_or(target)
                 });
 
                 for i in 0..state.terminal_entries.len() {
                     let old_id = state.terminal_entries.get_index(i).unwrap().1;
-                    let mut actions = ActionList::from_slice(action_lists.get(*old_id));
-                    let mut changed = false;
-                    for action in &mut *actions {
-                        // A Shift onto a unit-reduction state (one whose only action reduces a
-                        // single `symbol`) can skip it. Shift then reduce then goto is equivalent
-                        // to shifting straight to the the goto target for `symbol` in this case.
-                        if let ParseAction::Shift { state: target, .. } = action
-                            && let Some(symbol) = unit_reduction_symbols_by_state.get(target)
-                            && let Some(GotoAction::Goto(new_target)) =
-                                nonterminal_action(state, *symbol)
-                            && new_target != *target
+                    let actions = action_lists.get(*old_id);
+                    let mut updated = None;
+                    for (j, action) in actions.iter().enumerate() {
+                        if let ParseAction::Shift {
+                            state: target,
+                            starts_extra,
+                        } = *action
+                            && let Some(next) = unit_target(state, target)
                         {
-                            *target = new_target;
-                            changed = true;
-                            done = false;
+                            let list =
+                                updated.get_or_insert_with(|| ActionList::from_slice(actions));
+                            list[j] = ParseAction::Shift {
+                                state: next,
+                                starts_extra,
+                            };
                         }
                     }
-                    if changed {
+                    if let Some(actions) = updated {
+                        done = false;
                         let index = action_lists.intern(&mut action_list_ids, actions);
                         *state.terminal_entries.get_index_mut(i).unwrap().1 =
                             ActionListId::new(index, old_id.reusable());

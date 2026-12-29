@@ -29,14 +29,14 @@ pub struct LexTables {
     pub keyword_lex_table: LexTable,
 }
 
-struct LexStateGroup {
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct LexStateKey {
     raw_reservations: TokenSet,
     tokens: TokenSet,
     guard_keywords: TokenSet,
     keywords_after_extra: TokenSet,
     preserve_fallback: bool,
     accepts_word: bool,
-    parse_state_ids: Vec<ParseStateId>,
 }
 
 #[expect(
@@ -70,7 +70,8 @@ pub fn build_lex_table(
         LexTable::default()
     };
 
-    let mut parse_state_ids_by_token_set = Vec::<LexStateGroup>::new();
+    let mut groups = Vec::<(LexStateKey, Vec<ParseStateId>)>::new();
+    let mut group_ids = FxHashMap::default();
     let starting_chars = token_conflict_map.starting_chars();
     let word_start_chars: CharacterSet = syntax_grammar
         .word_token
@@ -298,70 +299,51 @@ pub fn build_lex_table(
             TokenSet::new()
         };
 
-        let has_terminals = tokens.iter().any(Symbol::is_terminal);
-        let mut did_merge = false;
-        for entry in &mut parse_state_ids_by_token_set {
-            let group_has_terminals = entry.tokens.iter().any(Symbol::is_terminal);
-            let terminal_free = !has_terminals || !group_has_terminals;
-            if entry.raw_reservations == raw_reservations
-                && entry.keywords_after_extra == keywords_after_extra
-                && (terminal_free
-                    || (entry.guard_keywords == guard_keywords
-                        && entry.preserve_fallback == preserve_fallback
-                        && entry.accepts_word == accepts_word))
-                && (entry.tokens == tokens
-                    || (raw_reservations.is_empty()
-                        && (terminal_free || guard_keywords.is_empty())
-                        && merge_token_set(
-                            &mut entry.tokens,
-                            &tokens,
-                            &end_sensitive_tokens,
-                            token_conflict_map,
-                            coincident_token_index,
-                        )))
-            {
-                if !group_has_terminals {
-                    entry.guard_keywords = guard_keywords.clone();
-                    entry.preserve_fallback = preserve_fallback;
-                    entry.accepts_word = accepts_word;
+        let key = LexStateKey {
+            raw_reservations,
+            tokens,
+            guard_keywords,
+            keywords_after_extra,
+            preserve_fallback,
+            accepts_word,
+        };
+        let group_id = group_ids.entry(key).or_insert_with_key(|key| {
+            let has_terminals = key.tokens.terminals().next().is_some();
+            for (id, (group, _)) in groups.iter_mut().enumerate() {
+                if group.merge(
+                    key,
+                    has_terminals,
+                    &end_sensitive_tokens,
+                    token_conflict_map,
+                    coincident_token_index,
+                ) {
+                    return id;
                 }
-                did_merge = true;
-                entry.parse_state_ids.push(i as u32);
-                break;
             }
-        }
-
-        if !did_merge {
-            parse_state_ids_by_token_set.push(LexStateGroup {
-                raw_reservations,
-                tokens,
-                guard_keywords,
-                keywords_after_extra,
-                preserve_fallback,
-                accepts_word,
-                parse_state_ids: vec![i as u32],
-            });
-        }
+            groups.push((key.clone(), Vec::new()));
+            groups.len() - 1
+        });
+        groups[*group_id].1.push(i as u32);
         for &symbol in state.terminal_entries.keys() {
             entries_by_symbol[indexer.index(symbol)] = None;
         }
     }
 
+    drop(group_ids);
     let mut builder = LexTableBuilder::new(lexical_grammar, str_pool);
     builder.word_token = syntax_grammar
         .word_token
         .filter(|token| token.is_terminal());
     builder.immediate_keywords = immediate_keywords.clone();
-    for LexStateGroup {
-        raw_reservations,
-        tokens,
-        guard_keywords,
-        keywords_after_extra,
-        preserve_fallback,
-        accepts_word,
-        parse_state_ids,
-    } in parse_state_ids_by_token_set
-    {
+    for (key, parse_state_ids) in groups {
+        let LexStateKey {
+            raw_reservations,
+            tokens,
+            guard_keywords,
+            keywords_after_extra,
+            preserve_fallback,
+            accepts_word,
+        } = key;
         let lex_state_id = builder.add_state_for_tokens_with_word_guard(
             &tokens,
             &guard_keywords,
@@ -432,6 +414,51 @@ pub fn build_lex_table(
     LexTables {
         main_lex_table,
         keyword_lex_table,
+    }
+}
+
+impl LexStateKey {
+    fn merge(
+        &mut self,
+        other: &Self,
+        other_has_terminals: bool,
+        end_sensitive_tokens: &EndSensitiveTokens,
+        token_conflict_map: &TokenConflictMap,
+        coincident_token_index: &CoincidentTokenIndex,
+    ) -> bool {
+        if self.raw_reservations != other.raw_reservations
+            || self.keywords_after_extra != other.keywords_after_extra
+        {
+            return false;
+        }
+        let has_terminals = self.tokens.terminals().next().is_some();
+        let both_have_terminals = has_terminals && other_has_terminals;
+        if both_have_terminals
+            && (self.guard_keywords != other.guard_keywords
+                || self.preserve_fallback != other.preserve_fallback
+                || self.accepts_word != other.accepts_word)
+        {
+            return false;
+        }
+        if self.tokens != other.tokens
+            && (!self.raw_reservations.is_empty()
+                || (both_have_terminals && !other.guard_keywords.is_empty())
+                || !merge_token_set(
+                    &mut self.tokens,
+                    &other.tokens,
+                    end_sensitive_tokens,
+                    token_conflict_map,
+                    coincident_token_index,
+                ))
+        {
+            return false;
+        }
+        if !has_terminals {
+            self.guard_keywords.clone_from(&other.guard_keywords);
+            self.preserve_fallback = other.preserve_fallback;
+            self.accepts_word = other.accepts_word;
+        }
+        true
     }
 }
 
