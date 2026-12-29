@@ -3,6 +3,7 @@ use std::{
     fs,
     path::Path,
     process::{Command, Output},
+    time::{Duration, SystemTime},
 };
 
 const GRAMMAR_JSON: &str = r#"{
@@ -122,6 +123,48 @@ fn test_commands_with_lib_path_leave_the_parser_cache_alone() {
         cached.iter().all(|name| name.starts_with("numbers")) && !cached.is_empty(),
         "test with grammars besides the library cached {cached:?}"
     );
+}
+
+#[test]
+fn relative_parser_directories_track_external_files_in_the_cache() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let root = temp_dir.path();
+    let cache = root.join("cache");
+    let grammar = root.join("parsers/tree-sitter-words");
+    fs::create_dir_all(grammar.join("src")).unwrap();
+    fs::write(grammar.join("src/grammar.json"), GRAMMAR_JSON).unwrap();
+    let mut manifest: serde_json::Value = serde_json::from_str(TREE_SITTER_JSON).unwrap();
+    manifest["grammars"][0]["external-files"] = serde_json::json!(["src/tree_sitter/parser.h"]);
+    fs::write(grammar.join("tree-sitter.json"), manifest.to_string()).unwrap();
+    run(&grammar, &cache, &["generate", "src/grammar.json"]);
+    fs::write(
+        root.join("config.json"),
+        r#"{"parser-directories":["parsers"]}"#,
+    )
+    .unwrap();
+    fs::write(root.join("input.words"), "ab cd").unwrap();
+
+    let args = ["parse", "--config-path", "config.json", "input.words"];
+    let parse = || run(root, &cache, &args);
+    parse();
+    let library = cache.join(format!("words.{DLL_EXTENSION}"));
+    let modified = || fs::metadata(&library).unwrap().modified().unwrap();
+    let advance = |path: &Path, after: SystemTime| {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(after + Duration::from_secs(3600))
+            .unwrap();
+    };
+    advance(&library, SystemTime::now());
+    let cached = modified();
+    parse();
+    assert_eq!(modified(), cached);
+
+    advance(&grammar.join("src/tree_sitter/parser.h"), cached);
+    parse();
+    assert_ne!(modified(), cached);
 }
 
 fn run(dir: &Path, cache_dir: &Path, args: &[&str]) -> Output {
