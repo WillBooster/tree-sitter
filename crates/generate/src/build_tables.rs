@@ -838,24 +838,20 @@ fn remove_shadowed_keywords(
         .collect::<TokenSet>()
 }
 
-// code-gauge-allow functionCognitiveComplexity -- checks pairwise overlap among terminal lookaheads in each parse state
 fn mark_fragile_tokens(parse_table: &mut ParseTable, token_conflict_map: &TokenConflictMap) {
-    let mut valid_terminal_indices = Vec::new();
+    let mut fragile = vec![0u64; token_conflict_map.row_words];
     for state in &mut parse_table.states {
-        valid_terminal_indices.clear();
-        for token in state.terminal_entries.keys() {
-            if token.is_terminal() {
-                valid_terminal_indices.push(token.index);
+        fragile.fill(0);
+        for token in state.terminal_entries.keys().filter(|t| t.is_terminal()) {
+            let overlaps = token_conflict_map.overlaps(token.index as usize);
+            for (word, bits) in fragile.iter_mut().zip(overlaps) {
+                *word |= bits;
             }
         }
         for (token, id) in state.terminal_entries.iter_mut() {
-            if token.is_terminal() {
-                for &i in &valid_terminal_indices {
-                    if token_conflict_map.does_overlap(i as usize, token.index as usize) {
-                        id.set_reusable(false);
-                        break;
-                    }
-                }
+            let index = token.index as usize;
+            if token.is_terminal() && fragile[index / 64] & (1u64 << (index % 64)) != 0 {
+                id.set_reusable(false);
             }
         }
     }
