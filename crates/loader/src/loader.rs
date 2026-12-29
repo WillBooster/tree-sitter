@@ -956,17 +956,44 @@ impl Loader {
     }
 
     pub fn load_language_at_path(&self, mut config: CompileConfig) -> LoaderResult<Language> {
-        let grammar_path = config.src_path.join("grammar.json");
-        config.name = Self::grammar_json_name(&grammar_path)?;
+        config.name.clear();
         self.load_language_at_path_with_name(config)
+    }
+
+    pub fn load_language_at_path_with_name(&self, config: CompileConfig) -> LoaderResult<Language> {
+        if config.output_path.is_some() {
+            return self.load_parser(config);
+        }
+        let source = config
+            .src_path
+            .canonicalize()
+            .map_err(|e| LoaderError::IO(IoError::new(e, Some(config.src_path))))?;
+        let resolve = |path: &Path| match path.strip_prefix(config.src_path) {
+            Ok(relative) => source.join(relative),
+            Err(_) => path.to_owned(),
+        };
+        let headers: Vec<_> = config.header_paths.iter().map(|p| resolve(p)).collect();
+        let externals: Vec<_> = config
+            .external_files
+            .unwrap_or_default()
+            .iter()
+            .map(|p| resolve(p))
+            .collect();
+        self.load_parser(CompileConfig {
+            src_path: &source,
+            parser_path: resolve(&config.parser_path),
+            header_paths: headers.iter().map(PathBuf::as_path).collect(),
+            external_files: Some(&externals),
+            ..config
+        })
     }
 
     // code-gauge-allow functionCognitiveComplexity -- both compilation backends share the cache checks around the file lock
     // code-gauge-allow functionNcss -- keep the lock lifetime visible from the second timestamp check through compilation
-    pub fn load_language_at_path_with_name(
-        &self,
-        mut config: CompileConfig,
-    ) -> LoaderResult<Language> {
+    fn load_parser(&self, mut config: CompileConfig) -> LoaderResult<Language> {
+        if config.name.is_empty() {
+            config.name = Self::grammar_json_name(&config.src_path.join("grammar.json"))?;
+        }
         let language_fn_name = format!("tree_sitter_{}", config.name.replace('-', "_"));
         config.sanitize |= self.sanitize_build;
         let force_recompile = self.force_rebuild || config.output_path.is_some();
@@ -978,10 +1005,6 @@ impl Loader {
         let output_path = if let Some(path) = config.output_path {
             path
         } else {
-            let source = config
-                .src_path
-                .canonicalize()
-                .map_err(|e| LoaderError::IO(IoError::new(e, Some(config.src_path))))?;
             fs::create_dir_all(&self.parser_lib_path).map_err(|e| {
                 LoaderError::IO(IoError::new(e, Some(self.parser_lib_path.as_path())))
             })?;
@@ -996,13 +1019,13 @@ impl Loader {
                 self.optimization_level.map_or("", OptimizationLevel::flag),
                 if self.debug_build { ".debug" } else { "" },
                 if config.sanitize { ".sanitize" } else { "" },
-                path_hash(&source),
+                path_hash(config.src_path),
             ))
         };
         config.output_path = Some(output_path.clone());
 
         config.scanner_path = self.get_scanner_path(config.src_path);
-        let mut paths_to_check = vec![config.src_path.join("parser.c")];
+        let mut paths_to_check = vec![config.parser_path.clone()];
         paths_to_check.extend_from_slice(config.scanner_path.as_slice());
         paths_to_check.extend_from_slice(config.external_files.unwrap_or_default());
         let recompile = force_recompile || needs_recompile(&output_path, &paths_to_check)?;
