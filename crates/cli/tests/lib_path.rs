@@ -23,8 +23,32 @@ const TREE_SITTER_JSON: &str = r#"{
 const CORPUS: &str =
     "==========\nWords\n==========\n\nab cd\n\n---\n\n(source_file (word) (word))\n";
 
-// `--lib-path` names the parser to use, so the commands must neither compile the grammar in the
-// current directory into the parser cache nor load a parser from it.
+#[test]
+fn listing_languages_preserves_the_macos_parser_cache() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("Library/Caches");
+    let lib = cache.join("tree-sitter/lib");
+    fs::create_dir_all(&lib).unwrap();
+    let parser = lib.join("words.dylib");
+    fs::write(&parser, b"cached parser").unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_tree-sitter"))
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("XDG_CACHE_HOME", cache)
+        .env("TREE_SITTER_DIR", home.path())
+        .env_remove("TREE_SITTER_LIBDIR")
+        .arg("dump-languages")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(parser).unwrap(), b"cached parser");
+}
+
 #[test]
 fn test_commands_with_lib_path_leave_the_parser_cache_alone() {
     let temp_dir = tempfile::tempdir().unwrap();
@@ -65,7 +89,6 @@ fn test_commands_with_lib_path_leave_the_parser_cache_alone() {
         assert_cache_is_empty(&cache_dir, &args.join(" "));
     }
 
-    // The grammar files in the current directory do not matter, even when they cannot be read.
     let corpus_dir = temp_dir.path().join("broken");
     fs::create_dir_all(corpus_dir.join("src")).unwrap();
     fs::create_dir_all(corpus_dir.join("test/corpus")).unwrap();
