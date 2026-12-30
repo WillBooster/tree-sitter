@@ -36,7 +36,7 @@ fn listing_languages_preserves_the_macos_parser_cache() {
         .current_dir(home.path())
         .env("HOME", home.path())
         .env("XDG_CACHE_HOME", cache)
-        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("TREE_SITTER_DIR", home.path())
         .env_remove("TREE_SITTER_LIBDIR")
         .arg("dump-languages")
         .output()
