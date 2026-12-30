@@ -685,17 +685,6 @@ impl Loader {
         let parser_lib_path = if let Ok(path) = env::var("TREE_SITTER_LIBDIR") {
             PathBuf::from(path)
         } else {
-            if cfg!(target_os = "macos") {
-                let legacy_apple_path = etcetera::base_strategy::Apple::new()?
-                    .cache_dir() // `$HOME/Library/Caches/`
-                    .join("tree-sitter");
-                if legacy_apple_path.exists() && legacy_apple_path.is_dir() {
-                    std::fs::remove_dir_all(&legacy_apple_path).map_err(|e| {
-                        LoaderError::IO(IoError::new(e, Some(legacy_apple_path.as_path())))
-                    })?;
-                }
-            }
-
             etcetera::choose_base_strategy()?
                 .cache_dir()
                 .join("tree-sitter")
