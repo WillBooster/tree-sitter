@@ -13,7 +13,6 @@
 #include "./lexer.h"
 #include "./wasm-stdlib/external_scanner_stdlib.h"
 #include "./wasm_store.h"
-#include "./wasm_block_table.h"
 
 #include <string.h>
 #include <wasm.h>
@@ -641,14 +640,7 @@ static bool wasm_memory__read(const WasmMemory *memory, int32_t address, void *r
 }
 
 static bool wasm_memory__language(const WasmMemory *memory, int32_t address, LanguageInWasmMemory *result) {
-  memset(result, 0, sizeof(*result));
-  uint32_t abi;
-  if (!wasm_memory__read(memory, address, &abi, sizeof(abi))) {
-    return false;
-  }
-  size_t size =
-    abi >= TS_NAME_ROLES_ABI ? sizeof(*result) : offsetof(LanguageInWasmMemory, name_role_word_count);
-  return wasm_memory__read(memory, address, result, size);
+  return wasm_memory__read(memory, address, result, sizeof(*result));
 }
 
 static bool wasm_memory__string_length(const WasmMemory *memory, int32_t address, size_t *length) {
@@ -680,7 +672,6 @@ static void *copy_unsized_static_array(
   int32_t start_address,
   const int32_t all_addresses[],
   size_t address_count,
-  size_t *copied_size,
   bool *ok
 ) {
   if (!*ok || start_address == 0) return NULL;
@@ -706,7 +697,6 @@ static void *copy_unsized_static_array(
   }
   void *result = ts_malloc(size);
   memcpy(result, &memory->data[start_address], size);
-  if (copied_size) *copied_size = size;
   return result;
 }
 
@@ -1700,9 +1690,15 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     goto invalid_language_memory;
   }
 
-  if (abi_version >= TS_NAME_ROLES_ABI &&
-      (wasm_language.flags & ~(TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS))) {
-    goto invalid_language_memory;
+  uint32_t unsupported_flags = wasm_language.flags & ~TS_LANGUAGE_GENERATED_FLAGS;
+  if (unsupported_flags) {
+    wasm_error->kind = TSWasmErrorKindInstantiate;
+    format(
+      &wasm_error->message,
+      "unsupported language layout flags 0x%x; regenerate the parser",
+      unsupported_flags
+    );
+    goto error;
   }
 
   if (wasm_language.state_count > UINT16_MAX + 1u ||
@@ -1749,7 +1745,6 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   };
   uint32_t address_count = array_len(addresses);
 
-  size_t action_bytes = 0;
   result = ts_calloc(1, sizeof(TSWasmLanguage));
   language = &result->language;
   *language = (TSLanguage) {
@@ -1770,8 +1765,7 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     .max_reserved_word_set_size = wasm_language.max_reserved_word_set_size,
     .string_data_size = wasm_language.string_data_size,
     .keyword_capture_token = wasm_language.keyword_capture_token,
-    .flags = TS_LANGUAGE_FLAG_WASM |
-      (wasm_language.flags & (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS)),
+    .flags = TS_LANGUAGE_FLAG_WASM | wasm_language.flags,
     .metadata = wasm_language.metadata,
     .parse_table = copy(
       &wasm_memory,
@@ -1784,7 +1778,6 @@ const TSLanguage *wb_ts_wasm_store_load_language(
       wasm_language.parse_actions,
       addresses,
       address_count,
-      &action_bytes,
       &valid_wasm_memory
     ),
     .string_data = copy(
@@ -1959,19 +1952,16 @@ const TSLanguage *wb_ts_wasm_store_load_language(
   }
 
   if (language->state_count > language->large_state_count || language->symbol_count > language->token_count) {
-    size_t bytes = 0;
     language->small_parse_table = copy_unsized_static_array(
       &wasm_memory,
       wasm_language.small_parse_table,
       addresses,
       address_count,
-      &bytes,
       &valid_wasm_memory
     );
     if (!valid_wasm_memory || !language->small_parse_table) goto invalid_language_memory;
-    if (ts_language_uses_block_table(language) && !valid_block_tables(language, bytes, action_bytes)) goto invalid_language_memory;
   }
-  if (!ts_language_uses_block_table(language) && language->state_count > language->large_state_count) {
+  if (language->state_count > language->large_state_count) {
     uint32_t small_state_count = wasm_language.state_count - wasm_language.large_state_count;
     language->small_parse_table_map = copy(
       &wasm_memory,

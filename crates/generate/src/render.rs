@@ -1,5 +1,4 @@
 mod base_selection;
-mod block_table;
 mod scanner_states;
 
 use std::{
@@ -49,6 +48,7 @@ const UNBASED_DESCRIPTOR_WORDS: usize = 4;
 const SMALL_STATE_BITMAP_FLAG: usize = 0x4000_0000;
 const SMALL_STATE_DEFAULT_GOTO_FLAG: usize = SMALL_STATE_DESCRIPTOR_FLAG | SMALL_STATE_BITMAP_FLAG;
 const SMALL_STATE_PAIR_FLAG: usize = 0x8000_0000;
+const SHORT_SET_REFERENCE: u16 = 0x8000;
 const SMALL_STATE_SET_FLAG: usize = SMALL_STATE_BITMAP_FLAG | SMALL_STATE_PAIR_FLAG;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -167,6 +167,7 @@ struct RowBases {
     rows: Vec<(usize, Vec<(usize, u32)>)>,
     rows_by_entry: FxHashMap<(usize, u32), Vec<u32>>,
     ids: FxHashMap<usize, u32>,
+    scores: Vec<u32>,
 }
 
 impl RowBases {
@@ -209,23 +210,36 @@ enum SetPlan {
 
 enum SharedRow {
     Full { sets: Vec<Vec<u16>>, words: usize },
-    Reference { offset: usize, count: usize },
+    Reference { header: [u16; 3], count: usize },
+}
+
+fn set_reference(index: usize, offset: usize) -> [u16; 3] {
+    let distance = index - offset;
+    if distance < usize::from(SHORT_SET_REFERENCE) {
+        [SHORT_SET_REFERENCE | distance as u16, 0, 0]
+    } else {
+        [0, offset as u16, (offset >> 16) as u16]
+    }
+}
+
+fn reference_words(header: &[u16; 3]) -> &[u16] {
+    if header[0] == 0 { header } else { &header[..1] }
 }
 
 impl SharedRow {
     fn words(&self) -> usize {
         match self {
             Self::Full { words, .. } => *words,
-            Self::Reference { count, .. } => 3 + count,
+            Self::Reference { header, count } => reference_words(header).len() + count,
         }
     }
 
     fn record_savings(self, words: usize, tables: &mut SmallTables) {
         if let Self::Full { sets, words: full } = self
-            && sets.len() > 1
+            && !sets.is_empty()
             && let Some(SetPlan::Measure { sets: savings, .. }) = &mut tables.set_plan
         {
-            let reference = 3 + sets.len();
+            let reference = 1 + sets.len();
             if words > reference {
                 let setup = full - reference;
                 *savings.entry(sets).or_insert(-(setup as isize)) += (words - reference) as isize;
@@ -234,10 +248,13 @@ impl SharedRow {
     }
 
     fn encode(self, groups: &[SmallStateGroup], tables: &mut SmallTables) -> RenderResult<usize> {
-        let mut values = Vec::new();
+        let mut values = Vec::with_capacity(match &self {
+            Self::Full { sets, .. } => 1 + 3 * sets.len(),
+            Self::Reference { .. } => self.words(),
+        });
         match self {
-            Self::Reference { offset, .. } => {
-                values.extend([0, offset as u16, (offset >> 16) as u16]);
+            Self::Reference { header, .. } => {
+                values.extend_from_slice(reference_words(&header));
                 values.extend(groups.iter().map(|((value, _), _)| *value as u16));
             }
             Self::Full { sets, .. } => {
@@ -253,7 +270,7 @@ impl SharedRow {
                     offsets.push(offset);
                     values.extend([*value as u16, offset as u16, (offset >> 16) as u16]);
                 }
-                if offsets.len() > 1 {
+                if !offsets.is_empty() {
                     tables.set_rows.insert(offsets, tables.next_index);
                 }
             }
@@ -279,7 +296,6 @@ struct Generator {
     large_state_count: usize,
     token_count: usize,
     wide_actions: bool,
-    uses_block_table: bool,
     track_extra_callers: bool,
     string_data_size: usize,
     /// The most common goto value of each nonterminal, by its position after the tokens.
@@ -757,12 +773,7 @@ impl Generator {
                 for &(_, value) in row {
                     *groups.entry(value).or_insert(0usize) += 1;
                 }
-                let span_blocks = row
-                    .first()
-                    .zip(row.last())
-                    .map_or(0, |(&(first, _), &(last, _))| last / 64 - first / 64 + 1);
-                let (_, words) =
-                    Self::small_state_encoding(groups.values().copied(), span_blocks, false);
+                let (_, words) = Self::small_state_encoding(row, groups.values().copied(), false);
                 row_bytes.push(words * size_of::<u16>());
                 next_id
             });
@@ -1596,23 +1607,10 @@ impl Generator {
             let gotos = self.smallest_rows(&groups, 1, terminals.next_index)?;
             [terminals, gotos]
         };
-        let next_index = gotos.next_index;
         let terminal_map = &terminals.map[self.large_state_count..];
         let goto_by_state = gotos.map;
         let mut rows = terminals.rows;
         rows.extend(gotos.rows);
-        self.uses_block_table = false;
-        if let Some(values) = self.block_table(
-            parse_table_entries,
-            next_parse_action_list_index,
-            next_index + 2 * terminal_map.len(),
-        ) {
-            self.uses_block_table = true;
-            add_line!(self, "static const uint16_t ts_small_parse_table[] = {{");
-            self.add_small_parse_row(&SmallParseRow { index: 0, values });
-            add_line!(self, "}};\n");
-            return Ok(());
-        }
         let goto_map_words = non_empty_goto_states
             .into_iter()
             .flat_map(|state_id| {
@@ -1764,6 +1762,7 @@ impl Generator {
             map,
         };
         let dictionaries = SmallTables {
+            next_index: tables.next_index,
             symbol_sets: tables.symbol_sets,
             bitmap_headers: tables.bitmap_headers,
             set_rows: tables.set_rows,
@@ -1875,7 +1874,7 @@ impl Generator {
         if described && !is_base {
             let plain_words = self.plain_row_words(groups, &entries, minimize, tables);
             let base_value = |_: usize| 0;
-            let delta = Self::best_delta(&tables.bases, base, &entries, &entries, base_value);
+            let delta = Self::best_delta(&mut tables.bases, base, &entries, &entries, base_value);
             if let Some((base, diff)) = delta {
                 let set = self.order_set(entries.iter().map(|&(order, _)| order));
                 let set_words = if tables.symbol_sets.contains_key(&set) {
@@ -1961,7 +1960,7 @@ impl Generator {
             None
         } else {
             Self::best_delta(
-                &tables.bases,
+                &mut tables.bases,
                 mode.base,
                 &entries,
                 &exceptions,
@@ -2180,7 +2179,9 @@ impl Generator {
         allow_many_groups: bool,
         tables: &SmallTables,
     ) -> Option<SharedRow> {
-        if groups.len() > 4 && !allow_many_groups {
+        if groups.len() >= usize::from(SHORT_SET_REFERENCE)
+            || (groups.len() > 4 && !allow_many_groups)
+        {
             return None;
         }
         let sets = groups
@@ -2200,7 +2201,7 @@ impl Generator {
             && let Some(&offset) = tables.set_rows.get(&offsets)
         {
             return Some(SharedRow::Reference {
-                offset,
+                header: set_reference(tables.next_index, offset),
                 count: groups.len(),
             });
         }
@@ -2208,7 +2209,7 @@ impl Generator {
             && let Some(SetPlan::Share { sets: shared, .. }) = &tables.set_plan
             && shared.contains(&sets)
         {
-            3 + sets.len()
+            1 + sets.len()
         } else {
             1 + sets.len() * 3 + new_words
         };
@@ -2242,13 +2243,16 @@ impl Generator {
     }
 
     fn best_delta(
-        bases: &RowBases,
+        bases: &mut RowBases,
         chosen: Option<usize>,
         entries: &[(usize, u32)],
         probes: &[(usize, u32)],
         base_value: impl Fn(usize) -> u32,
     ) -> Option<(usize, Vec<(usize, u32)>)> {
-        let mut scores = FxHashMap::<u32, u32>::default();
+        const LIMIT: usize = 8;
+        let scores = &mut bases.scores;
+        scores.resize(bases.rows.len(), 0);
+        let mut candidates = Vec::new();
         for entry in probes {
             for &base in bases
                 .rows_by_entry
@@ -2258,15 +2262,24 @@ impl Generator {
                 .rev()
                 .take(64)
             {
-                *scores.entry(base).or_default() += 1;
+                let score = &mut scores[base as usize];
+                if *score == 0 {
+                    candidates.push(base);
+                }
+                *score += 1;
             }
         }
-        let mut candidates = scores.into_iter().collect::<Vec<_>>();
-        candidates.sort_unstable_by_key(|&(base, score)| (cmp::Reverse(score), base));
+        if candidates.len() > LIMIT {
+            candidates.select_nth_unstable_by_key(LIMIT, |&base| {
+                (cmp::Reverse(scores[base as usize]), base)
+            });
+        }
+        for &base in &candidates {
+            scores[base as usize] = 0;
+        }
         candidates
             .into_iter()
-            .take(8)
-            .map(|(base, _)| base)
+            .take(LIMIT)
             .chain(chosen.and_then(|offset| bases.ids.get(&offset).copied()))
             .map(|base| {
                 let row = &bases.rows[base as usize].1;
@@ -2302,22 +2315,20 @@ impl Generator {
         for &(_, value) in entries {
             *counts.entry(value).or_default() += 1;
         }
-        Self::small_state_encoding(counts.into_values(), Self::span_blocks64(entries), true).1
+        Self::small_state_encoding(entries, counts.into_values(), true).1
     }
 
     fn small_state_encoding(
+        entries: &[(usize, u32)],
         group_sizes: impl Iterator<Item = usize>,
-        span_blocks: usize,
         minimize: bool,
     ) -> (usize, usize) {
-        let sizes = group_sizes.collect::<Vec<_>>();
-        let entry_count = sizes.iter().sum::<usize>();
-        let bitmap_words = if span_blocks == 0 {
+        let bitmap_words = if entries.is_empty() {
             usize::MAX
         } else {
-            4 + 5 * span_blocks + entry_count
+            4 + 5 * Self::span_blocks64(entries) + entries.len()
         };
-        Self::choose_small_state_encoding(sizes.into_iter(), bitmap_words, minimize)
+        Self::choose_small_state_encoding(group_sizes, bitmap_words, minimize)
     }
 
     fn choose_small_state_encoding(
@@ -2696,7 +2707,7 @@ impl Generator {
         if self.has_small_parse_table() {
             add_line!(self, ".small_parse_table = ts_small_parse_table,");
         }
-        if !self.uses_block_table && self.large_state_count < self.parse_table.states.len() {
+        if self.large_state_count < self.parse_table.states.len() {
             add_line!(self, ".small_parse_table_map = ts_small_parse_table_map,");
         }
         add_line!(self, ".parse_actions = ts_parse_actions,");
@@ -2710,9 +2721,6 @@ impl Generator {
         }
         if self.track_extra_callers {
             flags.push("TS_LANGUAGE_FLAG_EXTRA_RETURNS");
-        }
-        if self.uses_block_table {
-            flags.push("TS_LANGUAGE_FLAG_BLOCK_TABLE");
         }
         if self.name_roles.is_some() {
             flags.push("TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS");
@@ -3075,7 +3083,7 @@ fn profitable<T: Eq + std::hash::Hash>(savings: FxHashMap<T, isize>) -> FxHashSe
 mod tests {
     use super::{
         Generator, ParseAction, ReduceRecords, SMALL_STATE_BITMAP_FLAG, SMALL_STATE_PAIR_FLAG,
-        Symbol, SymbolType,
+        Symbol, SymbolType, reference_words, set_reference,
     };
 
     #[test]
@@ -3166,8 +3174,18 @@ mod tests {
         });
         let start = 1 << 16;
         let rows = generator.smallest_rows(&states, 0, start).unwrap();
-        assert_eq!(rows.next_index - start, 13 + 2 * 5);
-        assert_eq!(rows.rows[3].values, [0, 6, 1, 2, 5]);
-        assert_eq!(rows.rows[4].values, [0, 6, 1, 3, 6]);
+        assert_eq!(rows.next_index - start, 13 + 2 * 3);
+        assert_eq!(rows.rows[3].values, [0x8007, 2, 5]);
+        assert_eq!(rows.rows[4].values, [0x800a, 3, 6]);
+    }
+
+    #[test]
+    fn set_references_switch_to_absolute_offsets_at_32k_words() {
+        let base = 0x12345;
+        assert_eq!(
+            reference_words(&set_reference(base + 0x7fff, base)),
+            [0xffff]
+        );
+        assert_eq!(set_reference(base + 0x8000, base), [0, 0x2345, 1]);
     }
 }

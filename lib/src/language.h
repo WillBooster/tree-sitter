@@ -1,4 +1,3 @@
-// code-gauge-allow-file fileNcss -- Sparse lookup and lookahead iteration share inline row decoders.
 #ifndef TREE_SITTER_LANGUAGE_H_
 #define TREE_SITTER_LANGUAGE_H_
 
@@ -12,8 +11,6 @@ extern "C" {
 
 #define ts_builtin_sym_error_repeat (ts_builtin_sym_error - 1)
 
-// In block ABIs two 32-bit offsets locate the goto blocks and lookahead sets. Terminal blocks follow
-// these offsets. The sparse layout below applies to the other ABIs.
 // Each sparse state has one `small_parse_table_map` entry for its terminal row. Nonterminal gotos for all
 // states start `small_parse_table`: per-nonterminal defaults, then a 64-state directory bitmap, then the
 // 32-bit map entries of non-empty goto rows. Bits 29-31 of a map entry identify its encoding: grouped (`0`),
@@ -35,8 +32,6 @@ typedef struct {
   uint16_t cell;
 } TableEntry;
 
-// Where a language's terminal cells and reductions keep their action offsets (see `parser.h`). The parser derives
-// it once per language: comparing ABI versions on every table lookup measurably slowed parsing.
 typedef struct {
   uint16_t list_mask;
   uint8_t record_shift;
@@ -44,31 +39,16 @@ typedef struct {
 } ActionLayout;
 
 static inline bool ts_language_has_name_roles(const TSLanguage *language) {
-  return language->abi_version == TS_NAME_ROLES_ABI ||
-    (language->abi_version > TS_NAME_ROLES_ABI && (language->flags & TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS));
-}
-
-static inline bool ts_language_uses_block_table(const TSLanguage *language) {
-  return language->abi_version >= TS_NAME_ROLES_ABI
-    ? (language->flags & TS_LANGUAGE_FLAG_BLOCK_TABLE) != 0
-    : language->abi_version >= TS_BLOCK_TABLE_ABI;
-}
-
-static inline uint32_t ts_language_action_abi(const TSLanguage *language) {
-  if (language->abi_version >= TS_NAME_ROLES_ABI) {
-    if (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) return TS_EXTRA_RETURN_ABI;
-    return language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS ? TS_WIDE_ACTION_ABI : TS_WIDE_ACTION_ABI-1;
-  }
-  return ts_language_uses_block_table(language) ? language->abi_version-3 : language->abi_version;
+  return (language->flags & TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS) != 0;
 }
 
 static inline ActionLayout ts_language_action_layout(const TSLanguage *language) {
-  uint32_t action_abi = ts_language_action_abi(language);
-  bool wide = action_abi >= TS_WIDE_ACTION_ABI;
+  bool extra_returns = (language->flags & TS_LANGUAGE_FLAG_EXTRA_RETURNS) != 0;
+  bool wide = extra_returns || (language->flags & TS_LANGUAGE_FLAG_WIDE_ACTIONS);
   return (ActionLayout){
     .list_mask = wide ? UINT16_MAX : TS_PARSE_TABLE_ACTION_MASK,
     .record_shift = wide ? 4 : 8,
-    .extra_returns = action_abi >= TS_EXTRA_RETURN_ABI,
+    .extra_returns = extra_returns,
   };
 }
 
@@ -117,7 +97,6 @@ typedef struct {
   uint16_t group_count;
   const uint16_t *descriptor;
   bool is_small_state;
-  bool is_block_state;
   bool is_pair_state;
   bool is_bitmap_state;
   bool is_set_state;
@@ -149,12 +128,17 @@ static inline uint32_t ts_language__small_offset(const uint16_t *words) {
   return words[0] | (uint32_t)words[1] << 16;
 }
 
-// A zero group count introduces an offset to a full row followed by replacement values
-// in that row's group order. References never point to another reference.
+// A set row starts with its group count. References replace that count with a backward
+// distance tagged in bit 15, or zero and an absolute offset for a distant row. The
+// following values belong to the referenced groups in order. References never chain.
 static inline const uint16_t *ts_language_set_row(
   const TSLanguage *self, uint32_t offset, const uint16_t **values
 ) {
   const uint16_t *row = self->small_parse_table + offset;
+  if ((*row & 0x8000u) && self->abi_version >= 0x57420019u) {
+    *values = row + 1;
+    return row - (*row & 0x7fffu);
+  }
   if (*row) {
     *values = NULL;
     return row;
@@ -188,7 +172,7 @@ static inline uint16_t ts_language_lookup_with_descriptor(const TSLanguage *self
   return ts_language_lookup_described(self, descriptor, symbol);
 }
 
-TS_SPEED_INLINE uint16_t ts_language_lookup_small_row(const TSLanguage *self, uint32_t index, TSSymbol symbol) {
+static inline uint16_t ts_language_lookup_small_row(const TSLanguage *self, uint32_t index, TSSymbol symbol) {
   uint32_t encoding = index & SMALL_STATE_ENCODING_MASK;
   if (encoding == SMALL_STATE_DEFAULT_GOTO_FLAG) {
     return ts_language_small_set_contains(self, index & SMALL_STATE_OFFSET_MASK, symbol)
@@ -278,22 +262,6 @@ static inline uint16_t ts_language_lex_mode_id(const TSLanguage *self, uint32_t 
     : ((const uint16_t *)self->lex_mode_ids)[state];
 }
 
-static inline uint16_t ts_language_block_lookup(
-  const uint16_t *table, uint32_t columns, TSStateId state, TSSymbol symbol
-) {
-  uint32_t column = table[symbol];
-  uint32_t levels = table[columns];
-  const uint16_t *descriptor = table + columns + 1;
-  uint32_t id = descriptor[5 * levels + state];
-  for (; levels; levels--, descriptor += 5) {
-    uint32_t width = descriptor[3];
-    uint32_t index = id * width + ((column >> descriptor[2]) & (width - 1));
-    const uint16_t *values = table + ts_language__small_offset(descriptor);
-    id = descriptor[4] ? ts_language__small_offset(values + 2 * index) : values[index];
-  }
-  return (uint16_t)id;
-}
-
 // Look up the terminal parse-table cell for `(state, symbol)`.
 static inline uint16_t ts_language_lookup(
   const TSLanguage *self,
@@ -302,9 +270,6 @@ static inline uint16_t ts_language_lookup(
 ) {
   if (symbol >= self->token_count) return 0;
   if (state >= self->large_state_count) {
-    if (ts_language_uses_block_table(self)) {
-      return ts_language_block_lookup(self->small_parse_table + 4, self->token_count, state - self->large_state_count, symbol);
-    }
     uint32_t index = self->small_parse_table_map[state - self->large_state_count];
     return ts_language_lookup_small_row(self, index, symbol);
   }
@@ -318,11 +283,6 @@ static inline TSStateId ts_language_lookup_goto(
   TSSymbol symbol
 ) {
   uint32_t nonterm_count = self->symbol_count - self->token_count;
-  if (ts_language_uses_block_table(self)) {
-    const uint16_t *table = self->small_parse_table + ts_language__small_offset(self->small_parse_table);
-    uint16_t target = ts_language_block_lookup(table, nonterm_count, state, symbol - self->token_count);
-    return target == UINT16_MAX ? state : target;
-  }
   const uint16_t *dir = &self->small_parse_table[nonterm_count];
   uint32_t block = state / 64u;
   const uint16_t *blk = &dir[block * 6u];
@@ -374,7 +334,7 @@ static inline void ts_lookahead_iterator__start_small_row(LookaheadIterator *sel
 }
 
 // Iterate over all terminal symbols that have actions in `state`.
-static inline LookaheadIterator ts_language_lookaheads(
+static TS_NOINLINE LookaheadIterator ts_language_lookaheads(
   const TSLanguage *self,
   TSStateId state
 ) {
@@ -382,22 +342,12 @@ static inline LookaheadIterator ts_language_lookaheads(
     .language = self,
     .layout = ts_language_action_layout(self),
     .is_small_state = state >= self->large_state_count,
-    .is_block_state = state >= self->large_state_count && ts_language_uses_block_table(self),
     .state = state,
     .phase = LookaheadFresh,
     .symbol = UINT16_MAX,
   };
   if (result.is_small_state) {
-    if (result.is_block_state) {
-      const uint16_t *sets = self->small_parse_table + ts_language__small_offset(self->small_parse_table + 2);
-      uint32_t words = (self->token_count + 15) / 16;
-      uint32_t id = sets[state - self->large_state_count];
-      result.set_data = sets + (self->state_count - self->large_state_count) + id * words;
-      result.group_end = result.set_data + words;
-      result.set_symbol = 0u - 16u;
-    } else {
-      ts_lookahead_iterator__start_small_row(&result);
-    }
+    ts_lookahead_iterator__start_small_row(&result);
   } else if (self->token_count > 0) {
     result.data = &self->parse_table[(uint32_t)state * self->token_count];
   }
@@ -405,7 +355,7 @@ static inline LookaheadIterator ts_language_lookaheads(
 }
 
 static inline bool ts_lookahead_iterator__is_grouped(const LookaheadIterator *self) {
-  return self->is_small_state && !self->is_block_state && !self->descriptor && !self->is_bitmap_state && !self->is_pair_state;
+  return self->is_small_state && !self->descriptor && !self->is_bitmap_state && !self->is_pair_state;
 }
 
 static inline void ts_lookahead_iterator__skip_action_group(LookaheadIterator *self) {
@@ -424,7 +374,7 @@ static inline bool ts_lookahead_iterator__next_set(LookaheadIterator *self);
 static inline bool ts_lookahead_iterator__next_bitmap(LookaheadIterator *self);
 static inline bool ts_lookahead_iterator__next_group(LookaheadIterator *self);
 
-static inline bool ts_lookahead_iterator__next(LookaheadIterator *self) {
+static TS_NOINLINE bool ts_lookahead_iterator__next(LookaheadIterator *self) {
   if (self->phase == LookaheadDone) return false;
   if (!ts_lookahead_iterator__advance(self)) {
     self->phase = LookaheadDone;
@@ -453,7 +403,7 @@ static inline TSStateId ts_lookahead_iterator__next_shift(LookaheadIterator *sel
 }
 
 static inline bool ts_lookahead_iterator__advance(LookaheadIterator *self) {
-  if (self->is_block_state || self->descriptor) return ts_lookahead_iterator__next_bitset(self);
+  if (self->descriptor) return ts_lookahead_iterator__next_bitset(self);
   if (self->is_set_state) return ts_lookahead_iterator__next_set(self);
   if (self->is_bitmap_state) return ts_lookahead_iterator__next_bitmap(self);
   if (self->is_pair_state) {
@@ -486,9 +436,7 @@ static inline bool ts_lookahead_iterator__next_bitset(LookaheadIterator *self) {
   }
   self->symbol = self->set_symbol + ts_language__trailing_zeros(self->set_bits);
   self->set_bits &= self->set_bits - 1;
-  self->table_value = self->descriptor
-    ? ts_language_lookup_described(self->language, self->descriptor, self->symbol)
-    : ts_language_lookup(self->language, self->state, self->symbol);
+  self->table_value = ts_language_lookup_described(self->language, self->descriptor, self->symbol);
   return true;
 }
 

@@ -61,8 +61,6 @@ pub const LANGUAGE_VERSION: usize = ffi::TREE_SITTER_LANGUAGE_VERSION as usize;
 
 /// The earliest ABI version that is supported by the current version of the
 /// library.
-///
-/// Scanners using this ABI read one input character at a time.
 #[doc(alias = "TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION")]
 pub const MIN_COMPATIBLE_LANGUAGE_VERSION: usize =
     ffi::TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION as usize;
@@ -236,9 +234,9 @@ impl Language {
         Self(unsafe { builder.into_raw()().cast() })
     }
 
-    /// Check whether this language has a supported ABI and a lexer available
-    /// in this instance. [`Parser::set_language`] validates generated name-role
-    /// tables during assignment.
+    /// Check whether this language uses a supported ABI, sparse parse tables and
+    /// only supported flags, and has a lexer available in this instance.
+    /// [`Parser::set_language`] validates generated name-role tables during assignment.
     ///
     /// When Tree-sitter is compiled to WebAssembly, languages obtained from a
     /// syntax tree can be used for parsing only within the same WebAssembly
@@ -262,9 +260,8 @@ impl Language {
     /// Get the ABI version number of this [`Language`].
     ///
     /// The library loads only languages whose number is from
-    /// [`MIN_COMPATIBLE_LANGUAGE_VERSION`] to [`LANGUAGE_VERSION`], which the CLI
-    /// of this fork assigns. Any other number comes from a parser
-    /// that another CLI generated.
+    /// [`MIN_COMPATIBLE_LANGUAGE_VERSION`] to [`LANGUAGE_VERSION`] and whose
+    /// parse tables use the sparse layout.
     #[doc(alias = "ts_language_abi_version")]
     #[must_use]
     pub fn abi_version(&self) -> usize {

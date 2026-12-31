@@ -83,16 +83,14 @@ void wb_ts_language_delete(const TSLanguage *self) {
 bool wb_ts_language_is_parseable(const TSLanguage *self) {
   return self && ts_language_has_supported_abi(self) &&
     self->lex_table != NULL &&
-    !(self->flags & TS_LANGUAGE_FLAG_UNPARSEABLE);
+    !(self->flags & ~(TS_LANGUAGE_FLAG_WASM | TS_LANGUAGE_GENERATED_FLAGS));
 }
 
 const TSLanguage *wb_ts_language_copy_without_callbacks(const TSLanguage *self) {
 #ifdef __wasm__
   if (self && wb_ts_language_is_parseable(self)) {
     TSUnparseableLanguage *result = ts_calloc(1, sizeof(TSUnparseableLanguage));
-    memcpy(&result->language, self,
-           self->abi_version >= TS_NAME_ROLES_ABI ? sizeof(TSLanguage)
-                                                  : offsetof(TSLanguage, name_role_word_count));
+    result->language = *self;
     result->language.lex_table = NULL;
     result->language.keyword_lex_table = NULL;
     result->language.flags =
@@ -510,9 +508,6 @@ bool wb_ts_language_name_roles_valid(const TSLanguage *language) {
   if (!ts_language_has_name_roles(language)) {
     return true;
   }
-  if (!(language->flags & TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS) ||
-      (language->flags & ~(TS_LANGUAGE_FLAG_WASM | TS_LANGUAGE_FLAG_UNPARSEABLE | TS_LANGUAGE_FLAG_WIDE_ACTIONS |
-                           TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_BLOCK_TABLE | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS))) return false;
   const uint16_t *words = language->name_roles;
   uint32_t length = language->name_role_word_count;
   uint32_t symbols = language->symbol_count + language->alias_count;
