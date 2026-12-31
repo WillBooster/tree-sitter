@@ -1690,8 +1690,15 @@ const TSLanguage *wb_ts_wasm_store_load_language(
     goto invalid_language_memory;
   }
 
-  if (wasm_language.flags & ~TS_LANGUAGE_GENERATED_FLAGS) {
-    goto invalid_language_memory;
+  uint32_t unsupported_flags = wasm_language.flags & ~TS_LANGUAGE_GENERATED_FLAGS;
+  if (unsupported_flags) {
+    wasm_error->kind = TSWasmErrorKindInstantiate;
+    format(
+      &wasm_error->message,
+      "unsupported language layout flags 0x%x; regenerate the parser",
+      unsupported_flags
+    );
+    goto error;
   }
 
   if (wasm_language.state_count > UINT16_MAX + 1u ||

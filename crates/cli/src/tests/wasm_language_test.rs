@@ -385,26 +385,35 @@ fn test_reset_wasm_store() {
 }
 
 #[test]
-fn test_load_wasm_rejects_other_abi_versions() {
+fn test_load_wasm_rejects_unsupported_layouts() {
     let grammar = serde_json::json!({
         "name": "wasm_other_abi_versions",
         "rules": {"program": {"type": "STRING", "value": "x"}}
     });
     let (name, code) = generate_parser(&grammar.to_string()).unwrap();
-    let define = code
-        .split_inclusive('\n')
-        .find(|line| line.starts_with("#define LANGUAGE_VERSION "))
-        .unwrap();
     let directory = tempfile::tempdir_in(scratch_dir()).unwrap();
     let src = directory.path();
     fs::create_dir(src.join("tree_sitter")).unwrap();
     fs::write(src.join("tree_sitter/parser.h"), tree_sitter::PARSER_HEADER).unwrap();
     let output = src.join("parser.wasm");
     let loader = Loader::with_parser_lib_path(src.to_path_buf());
-    for version in [15, 16] {
+    for (layout, message) in [
+        (
+            ".abi_version = 15,",
+            format!(
+                "incompatible language ABI version 0xf; expected {:#x} to {:#x}",
+                tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION,
+                tree_sitter::LANGUAGE_VERSION
+            ),
+        ),
+        (
+            ".abi_version = 0x57420018, .flags = 0x10,",
+            "unsupported language layout flags 0x10; regenerate the parser".into(),
+        ),
+    ] {
         fs::write(
             src.join("parser.c"),
-            code.replace(define, &format!("#define LANGUAGE_VERSION {version}\n")),
+            code.replace(".abi_version = LANGUAGE_VERSION,", layout),
         )
         .unwrap();
         loader
@@ -417,11 +426,7 @@ fn test_load_wasm_rejects_other_abi_versions() {
                 .unwrap_err(),
             WasmError {
                 kind: WasmErrorKind::Instantiate,
-                message: format!(
-                    "incompatible language ABI version {version:#x}; expected {:#x} to {:#x}",
-                    tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION,
-                    tree_sitter::LANGUAGE_VERSION
-                ),
+                message,
             }
         );
     }
