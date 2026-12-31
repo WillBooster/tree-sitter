@@ -234,9 +234,9 @@ impl Language {
         Self(unsafe { builder.into_raw()().cast() })
     }
 
-    /// Check whether this language has a supported ABI and a lexer available
-    /// in this instance. [`Parser::set_language`] validates generated name-role
-    /// tables during assignment.
+    /// Check whether this language uses a supported ABI, sparse parse tables and
+    /// only supported flags, and has a lexer available in this instance.
+    /// [`Parser::set_language`] validates generated name-role tables during assignment.
     ///
     /// When Tree-sitter is compiled to WebAssembly, languages obtained from a
     /// syntax tree can be used for parsing only within the same WebAssembly

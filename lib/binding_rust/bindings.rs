@@ -541,7 +541,7 @@ unsafe extern "C" {
     pub fn ts_language_delete(self_: *const TSLanguage);
 }
 unsafe extern "C" {
-    #[doc = " Check whether this language has a supported ABI and a lexer available in\n this instance. [`ts_parser_set_language`] validates generated name-role\n tables during assignment.\n\n Languages obtained from a syntax tree may be used to inspect that tree, but\n are not necessarily usable for parsing. When Tree-sitter is compiled to\n WebAssembly, a language obtained from a tree can be used for parsing only\n within the same WebAssembly instance that created the tree, because lexer\n function pointers are local to a WebAssembly instance."]
+    #[doc = " Check whether this language uses a supported ABI, sparse parse tables and\n only supported flags, and has a lexer available in this instance.\n [`ts_parser_set_language`] validates generated name-role tables during assignment.\n\n Languages obtained from a syntax tree may be used to inspect that tree, but\n are not necessarily usable for parsing. When Tree-sitter is compiled to\n WebAssembly, a language obtained from a tree can be used for parsing only\n within the same WebAssembly instance that created the tree, because lexer\n function pointers are local to a WebAssembly instance."]
     #[link_name = "wb_ts_language_is_parseable"]
     pub fn ts_language_is_parseable(self_: *const TSLanguage) -> bool;
 }

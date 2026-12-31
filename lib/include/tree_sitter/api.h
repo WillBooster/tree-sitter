@@ -734,9 +734,9 @@ const TSLanguage *wb_ts_language_copy(const TSLanguage *self);
 void wb_ts_language_delete(const TSLanguage *self);
 
 /**
- * Check whether this language has a supported ABI and a lexer available in
- * this instance. [`wb_ts_parser_set_language`] validates generated name-role
- * tables during assignment.
+ * Check whether this language uses a supported ABI, sparse parse tables and
+ * only supported flags, and has a lexer available in this instance.
+ * [`wb_ts_parser_set_language`] validates generated name-role tables during assignment.
  *
  * Languages obtained from a syntax tree may be used to inspect that tree, but
  * are not necessarily usable for parsing. When Tree-sitter is compiled to
