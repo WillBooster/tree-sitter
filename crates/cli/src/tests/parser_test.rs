@@ -1887,6 +1887,19 @@ fn test_languages_with_other_abi_versions_are_rejected() {
     });
     assert_eq!(earliest_tree, supported_tree);
     assert_eq!(earliest.name(), Some("other_abi_versions"));
+    let block_table = get_test_language_with_header(
+        &name,
+        &code.replace(
+            ".abi_version = LANGUAGE_VERSION,",
+            ".abi_version = 0x57420018, .flags = 0x10,",
+        ),
+        tree_sitter_generate::PARSER_HEADER,
+    );
+    assert!(!block_table.is_parseable());
+    assert_eq!(
+        parser.set_language(&block_table),
+        Err(LanguageError::NotParseable)
+    );
     for version in [
         13,
         15,

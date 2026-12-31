@@ -95,7 +95,7 @@ export let LANGUAGE_VERSION: number;
 
 /**
  * The earliest ABI version that is supported by the current version of the
- * library. External scanners can read input in units starting at ABI 0x5742000e.
+ * library.
  */
 export let MIN_COMPATIBLE_VERSION: number;
 

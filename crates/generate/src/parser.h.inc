@@ -49,8 +49,8 @@ typedef uint8_t TSSymbolMetadata;
 #define TS_LANGUAGE_FLAG_UNPARSEABLE 0x02u
 #define TS_LANGUAGE_FLAG_WIDE_ACTIONS 0x04u
 #define TS_LANGUAGE_FLAG_EXTRA_RETURNS 0x08u
-#define TS_LANGUAGE_FLAG_BLOCK_TABLE 0x10u
 #define TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS 0x20u
+#define TS_LANGUAGE_GENERATED_FLAGS (TS_LANGUAGE_FLAG_WIDE_ACTIONS | TS_LANGUAGE_FLAG_EXTRA_RETURNS | TS_LANGUAGE_FLAG_ROLE_SITE_OFFSETS)
 
 typedef struct TSLexer TSLexer;
 
@@ -156,10 +156,6 @@ typedef struct {
 // An action list stores its count in bits 25-31 of its first word. An empty list is a single zero word.
 // Narrow actions use terminal cell bits 0-14 for the list offset and bit 15 for reuse.
 // Wide actions use the entire cell for the offset and bit 24 of the first action for reuse.
-#define TS_WIDE_ACTION_ABI 0x5742000fu
-#define TS_NAME_ROLES_ABI 0x57420014u
-#define TS_EXTRA_RETURN_ABI 0x57420010u
-#define TS_BLOCK_TABLE_ABI 0x57420011u
 #define TS_PARSE_ACTION_REUSABLE 0x1000000u
 #define TS_PARSE_ACTION_TYPE_MASK 0x7u
 #define TS_PARSE_ACTION_INLINE_REDUCE 0x8u
