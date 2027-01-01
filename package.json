@@ -42,7 +42,8 @@
   },
   "overrides": {
     "@semantic-release/npm": "npm:@willbooster/wb@26.0.4",
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.4"
   },
   "prettier": "@willbooster/prettier-config"
 }
