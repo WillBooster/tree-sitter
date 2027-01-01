@@ -134,7 +134,7 @@
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "@willbooster/oxlint-config": "1.4.9",
-    "@willbooster/wb": "26.0.4",
+    "@willbooster/wb": "26.0.11",
     "esbuild": "0.28.2",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
