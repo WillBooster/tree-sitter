@@ -31,7 +31,7 @@
     "@types/bun": "1.5.0",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/prettier-config": "10.4.0",
-    "@willbooster/wb": "26.0.4",
+    "@willbooster/wb": "26.5.1",
     "lefthook": "2.3.3",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
@@ -41,7 +41,7 @@
     "toml-eslint-parser": "1.0.3"
   },
   "overrides": {
-    "@semantic-release/npm": "npm:@willbooster/wb@26.0.4",
+    "@semantic-release/npm": "npm:@willbooster/wb@26.5.1",
     "cross-spawn": "7.1.2",
     "ws": "8.23.4"
   },
