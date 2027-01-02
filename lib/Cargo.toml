@@ -48,7 +48,7 @@ default-features = false
 features = [ "cranelift", "gc", "gc-null" ]
 optional = true
 package = "wasmtime-c-api-impl"
-version = "51.0.0"
+version = "52.0.0"
 
 [build-dependencies]
 bindgen = { default-features = false, features = [
